@@ -4,6 +4,7 @@ package server_test
 
 import (
 	"bufio"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -21,6 +22,7 @@ import (
 	"github.com/whiteravens20/darknode/internal/config"
 	"github.com/whiteravens20/darknode/internal/game"
 	"github.com/whiteravens20/darknode/internal/server"
+	"github.com/whiteravens20/darknode/internal/store"
 	"github.com/whiteravens20/darknode/internal/store/storetest"
 	"github.com/whiteravens20/darknode/internal/world"
 )
@@ -64,21 +66,26 @@ type testServer struct {
 	t    *testing.T
 	now  time.Time
 	http *http.Client
+	db   *store.Store
 }
 
-func newTestServer(t *testing.T) *testServer {
+// testSecret is the server secret of every test server.
+var testSecret = []byte("0123456789abcdef0123456789abcdef")
+
+// newTestServer starts a server; opts change its settings before it starts.
+func newTestServer(t *testing.T, opts ...func(*server.Options)) *testServer {
 	t.Helper()
 	db := storetest.Open(t)
 	w, err := world.Load(testWorldFS)
 	if err != nil {
 		t.Fatal(err)
 	}
-	ts := &testServer{t: t, now: time.Date(2026, 10, 16, 12, 0, 0, 0, time.UTC)}
+	ts := &testServer{t: t, now: time.Date(2026, 10, 16, 12, 0, 0, 0, time.UTC), db: db}
 	now := func() time.Time { return ts.now }
 
 	cfg := config.Config{
 		Listen:       ":0",
-		Secret:       []byte("0123456789abcdef0123456789abcdef"),
+		Secret:       testSecret,
 		Registration: config.RegistrationOpen,
 		PowBits:      4, // cheap: the point here is the flow, not the cost
 		CookieSecure: false,
@@ -89,7 +96,7 @@ func newTestServer(t *testing.T) *testServer {
 		Clock: game.Clock{Epoch: w.Epoch, Launched: ts.now},
 		Now:   now,
 	}
-	srv := server.New(server.Options{
+	o := server.Options{
 		Config: cfg, Store: db, Game: env,
 		// Cheap hashing: these tests check the flow, not the cost of a hash.
 		Hasher: auth.NewHasher(auth.Argon2Params{MemoryKiB: 8 * 1024, Time: 1, Threads: 1}, 2),
@@ -100,7 +107,11 @@ func newTestServer(t *testing.T) *testServer {
 		Logger:  slog.New(slog.NewTextHandler(io.Discard, nil)),
 		Version: "test",
 		Now:     now,
-	})
+	}
+	for _, opt := range opts {
+		opt(&o)
+	}
+	srv := server.New(o)
 
 	ts.Server = httptest.NewServer(srv.Handler())
 	t.Cleanup(ts.Close)
@@ -749,5 +760,47 @@ func TestSignInsSentAtOnceAreSlowedDown(t *testing.T) {
 	})
 	if checked := count(statuses, http.StatusUnauthorized); checked != 3 {
 		t.Errorf("of twelve wrong passwords at once %d were checked (%v), want the 3 free ones", checked, statuses)
+	}
+}
+
+// TestAnInviteIsCheckedBeforeTheName: on an invite-only instance a code that
+// does not work is refused before anything else, so without one nothing says
+// which names are taken, and wrong codes are slowed down.
+func TestAnInviteIsCheckedBeforeTheName(t *testing.T) {
+	ts := newTestServer(t, func(o *server.Options) { o.Config.Registration = config.RegistrationInvite })
+	ctx := context.Background()
+	if _, err := ts.db.CreateAccount(ctx, store.NewAccount{
+		Username: "taken", PasswordHash: "x", SessionHash: []byte("s"),
+		SessionStarted: ts.now, SessionExpires: ts.now.Add(time.Hour),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	for i := range 3 {
+		if status, code := ts.tryRegister("taken", "correct horse battery", "AAAA-BBBB-CCCC"); status != http.StatusForbidden || code != "invite" {
+			t.Fatalf("wrong code %d for a taken name: %d %s, want 403 invite", i+1, status, code)
+		}
+	}
+	if status, _ := ts.tryRegister("newcomer", "correct horse battery", "AAAA-BBBB-CCCC"); status != http.StatusTooManyRequests {
+		t.Errorf("a fourth wrong code right after the others: %d, want to be slowed down", status)
+	}
+
+	code := auth.NewCode()
+	normalized, err := auth.NormalizeCode(code)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := ts.db.CreateInvites(ctx, [][]byte{auth.CodeMAC(testSecret, auth.InviteCode, normalized)}); err != nil {
+		t.Fatal(err)
+	}
+	ts.now = ts.now.Add(time.Minute)
+	if status, why := ts.tryRegister("taken", "correct horse battery", code); status != http.StatusConflict {
+		t.Errorf("a taken name with a working code: %d %s, want 409", status, why)
+	}
+	if status, why := ts.tryRegister("newcomer", "correct horse battery", code); status != http.StatusOK {
+		t.Fatalf("a working code: %d %s", status, why)
+	}
+	if status, why := ts.tryRegister("another", "correct horse battery", code); status != http.StatusForbidden {
+		t.Errorf("a used code: %d %s, want 403", status, why)
 	}
 }

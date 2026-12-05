@@ -151,6 +151,21 @@ func (s *Server) recoverAccount(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "internal", "Something went wrong.")
 		return
 	}
+	// The code is looked up before the new password is hashed: a wrong code
+	// costs the server a lookup, not a hash, close to what an unknown name
+	// costs, so the time of the answer does not tell the two apart.
+	codeMAC := auth.CodeMAC(s.Config.Secret, auth.RecoveryCode, normalized)
+	usable, err := s.Store.RecoveryCodeUsable(r.Context(), acct.ID, codeMAC)
+	if err != nil {
+		s.Logger.Error("check a recovery code", "account", acct.ID, "err", err)
+		writeError(w, http.StatusInternalServerError, "internal", "Something went wrong.")
+		return
+	}
+	if !usable {
+		writeError(w, http.StatusUnauthorized, "recovery_failed", failed)
+		return
+	}
+
 	hash, err := s.Hasher.Hash(r.Context(), req.Password)
 	if err != nil {
 		s.Logger.Error("hash password", "err", err)
@@ -158,9 +173,9 @@ func (s *Server) recoverAccount(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	token := auth.NewSessionToken()
-	err = s.Store.Recover(r.Context(), acct.ID,
-		auth.CodeMAC(s.Config.Secret, auth.RecoveryCode, normalized),
-		hash, auth.TokenHash(token), now, now.Add(sessionIdle))
+	// Recover uses the code up in its own transaction, so a code used by
+	// another request in the meantime is refused here.
+	err = s.Store.Recover(r.Context(), acct.ID, codeMAC, hash, auth.TokenHash(token), now, now.Add(sessionIdle))
 	if errors.Is(err, store.ErrCodeInvalid) {
 		writeError(w, http.StatusUnauthorized, "recovery_failed", failed)
 		return

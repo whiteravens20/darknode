@@ -112,6 +112,15 @@ func (s *Store) Recover(ctx context.Context, accountID int64, codeMAC []byte, ha
 	})
 }
 
+// RecoveryCodeUsable reports whether the account holds this recovery code,
+// by its HMAC, still unused. It only looks: Recover is what uses one up.
+func (s *Store) RecoveryCodeUsable(ctx context.Context, accountID int64, codeMAC []byte) (bool, error) {
+	var ok bool
+	err := s.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM recovery_code
+		WHERE account_id = $1 AND code_mac = $2 AND used_at IS NULL)`, accountID, codeMAC).Scan(&ok)
+	return ok, err
+}
+
 // RecoveryCodesLeft counts the account's unused recovery codes.
 func (s *Store) RecoveryCodesLeft(ctx context.Context, accountID int64) (int, error) {
 	var n int

@@ -20,6 +20,15 @@ func (s *Store) LaunchedAt(ctx context.Context) (time.Time, error) {
 	return t, err
 }
 
+// InviteUsable reports whether an invite code, by its HMAC, was made and has
+// not been used. It only looks: CreateAccount is what uses one up.
+func (s *Store) InviteUsable(ctx context.Context, codeMAC []byte) (bool, error) {
+	var ok bool
+	err := s.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM invite
+		WHERE code_mac = $1 AND used_at IS NULL)`, codeMAC).Scan(&ok)
+	return ok, err
+}
+
 // CreateInvites stores the HMACs of new invite codes, all or none.
 func (s *Store) CreateInvites(ctx context.Context, macs [][]byte) error {
 	return s.tx(ctx, func(tx pgx.Tx) error {

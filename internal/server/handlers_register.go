@@ -3,6 +3,7 @@
 package server
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"strings"
@@ -103,6 +104,31 @@ func (s *Server) register(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	var inviteMAC []byte
+	if s.Config.Registration == config.RegistrationInvite {
+		// The code is checked before anything costs the server real work, and
+		// before the name is looked at: without a code that works, nothing
+		// here says which names are taken. Wrong codes from one network are
+		// slowed down like wrong passwords.
+		netKey := s.limitKey(r)
+		if wait := s.inviteBackoff.Attempt(netKey, s.Now()); wait > 0 {
+			writeRetryAfter(w, wait)
+			return
+		}
+		mac, usable, err := s.usableInvite(r.Context(), req.Invite)
+		if err != nil {
+			s.Logger.Error("check an invite code", "err", err)
+			writeError(w, http.StatusInternalServerError, "internal", "Something went wrong.")
+			return
+		}
+		if !usable {
+			writeError(w, http.StatusForbidden, "invite", "This instance needs a valid invite code.")
+			return
+		}
+		s.inviteBackoff.Reset(netKey)
+		inviteMAC = mac
+	}
+
 	release, ok := s.reserveRegistration(r)
 	if !ok {
 		writeError(w, http.StatusTooManyRequests, "rate", "Too many accounts from here lately. Try again later.")
@@ -114,16 +140,6 @@ func (s *Server) register(w http.ResponseWriter, r *http.Request) {
 			release()
 		}
 	}()
-
-	var inviteMAC []byte
-	if s.Config.Registration == config.RegistrationInvite {
-		mac, err := s.inviteMAC(req.Invite)
-		if err != nil {
-			writeError(w, http.StatusForbidden, "invite", "This instance needs a valid invite code.")
-			return
-		}
-		inviteMAC = mac
-	}
 
 	hash, err := s.Hasher.Hash(r.Context(), req.Password)
 	if err != nil {
@@ -212,12 +228,17 @@ func (s *Server) newRecoveryCodes() (codes []string, macs [][]byte) {
 	return codes, macs
 }
 
-func (s *Server) inviteMAC(code string) ([]byte, error) {
+// usableInvite reads the invite code a registration brought, and reports its
+// HMAC and whether it is one that was made and not used yet. Using it up is
+// the account's own transaction.
+func (s *Server) usableInvite(ctx context.Context, code string) ([]byte, bool, error) {
 	normalized, err := auth.NormalizeCode(code)
 	if err != nil {
-		return nil, err
+		return nil, false, nil
 	}
-	return auth.CodeMAC(s.Config.Secret, auth.InviteCode, normalized), nil
+	mac := auth.CodeMAC(s.Config.Secret, auth.InviteCode, normalized)
+	usable, err := s.Store.InviteUsable(ctx, mac)
+	return mac, usable, err
 }
 
 func (s *Server) limitKey(r *http.Request) string {
