@@ -222,9 +222,9 @@ func (e *Engine) tick(ctx context.Context, dt time.Duration, now time.Time) {
 		})
 	}
 	for _, d := range dropped {
-		// The player stopped watching and the grace ran out: what they left
-		// in the logs is read by whoever owns them, exactly as if they had
-		// typed `disconnect`.
+		// The grace ran out with nobody watching, or an administrator cut the
+		// connection: what the player left in the logs is read by whoever
+		// owns them, exactly as if they had typed `disconnect`.
 		run, err := e.env.Store.ActiveRun(ctx, d.account)
 		if err != nil || run == nil {
 			if err != nil && ctx.Err() == nil {
@@ -265,8 +265,9 @@ type copiedFile struct {
 	at      time.Time
 }
 
-// droppedConnection is a connection the grace ran out on. It counts as a
-// disconnect in every way, logs included, so whatever was left in them is
+// droppedConnection is a connection that ended without the player typing
+// `disconnect`: the grace ran out on it, or an administrator cut it. It counts
+// as a disconnect in every way, logs included, so whatever was left in them is
 // now somebody's to read.
 type droppedConnection struct {
 	account int64
@@ -386,6 +387,9 @@ func (e *Engine) step(dt time.Duration, now time.Time) ([]finishedTool, []busted
 				alerts = append(alerts, alert{account,
 					fmt.Sprintf("An administrator on %s cut your connection. The trace is still coming.",
 						r.conn.Target.Name), KindError})
+				// Being cut off is a disconnect too: what the player left in
+				// the logs is now the organisation's to read.
+				dropped = append(dropped, droppedConnection{account: account, conn: r.conn})
 				r.conn = nil
 				connected = append(connected, account)
 			}

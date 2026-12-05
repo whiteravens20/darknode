@@ -443,3 +443,19 @@ func TestAfterTheKickClosingTheTabDoesNotStopTheTrace(t *testing.T) {
 		t.Error("a trace is still live after the run it ended")
 	}
 }
+
+// TestTheKickOpensAnInvestigation: being cut off is a disconnect, so what the
+// player left in the logs is read like after any other.
+func TestTheKickOpensAnInvestigation(t *testing.T) {
+	env, _, _, _, run := cutOff(t)
+	walks, err := env.Store.InvestigationsOfRun(context.Background(), run.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(walks) != 1 || walks[0].Target != "fort-main" {
+		t.Fatalf("after the kick the investigations are %+v, want one into fort-main", walks)
+	}
+	if want := []string{"relay-2", "relay-1"}; strings.Join(walks[0].Route, ",") != strings.Join(want, ",") {
+		t.Errorf("the walk goes %v, want %v", walks[0].Route, want)
+	}
+}
