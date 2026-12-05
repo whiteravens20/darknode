@@ -7,7 +7,6 @@ import (
 	"errors"
 	"net/http"
 	"strings"
-	"unicode"
 
 	"github.com/whiteravens20/darknode/internal/auth"
 	"github.com/whiteravens20/darknode/internal/config"
@@ -204,14 +203,17 @@ func (s *Server) registrationClosedMessage() string {
 
 // normalizeUsername checks a name and returns it trimmed. Names are compared
 // without case by the store, so the stored spelling is the one the player chose.
+// Only ASCII letters and digits are taken, with _ and -: a digit of another
+// script looks like one of these and would let a name pass for another.
 func normalizeUsername(name string) (string, bool) {
 	name = strings.TrimSpace(name)
-	n := len([]rune(name))
-	if n < minUsername || n > maxUsername {
+	if n := len(name); n < minUsername || n > maxUsername {
 		return "", false
 	}
 	for _, r := range name {
-		if !(unicode.IsLetter(r) && r < unicode.MaxASCII) && !unicode.IsDigit(r) && r != '_' && r != '-' {
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9', r == '_', r == '-':
+		default:
 			return "", false
 		}
 	}

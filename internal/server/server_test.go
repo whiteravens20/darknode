@@ -804,3 +804,15 @@ func TestAnInviteIsCheckedBeforeTheName(t *testing.T) {
 		t.Errorf("a used code: %d %s, want 403", status, why)
 	}
 }
+
+// TestNamesAreASCIILettersAndDigits: a digit of another script looks like an
+// ASCII one, and a name made with it would pass for somebody else's.
+func TestNamesAreASCIILettersAndDigits(t *testing.T) {
+	ts := newTestServer(t)
+	ts.registerPlayer("agent3", "correct horse battery")
+	for _, name := range []string{"agent\uff13", "agent\u0663", "\u0430gent"} {
+		if status, code := ts.tryRegister(name, "correct horse battery", ""); status != http.StatusBadRequest || code != "username" {
+			t.Errorf("%q: %d %s, want 400 username", name, status, code)
+		}
+	}
+}
