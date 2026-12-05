@@ -16,9 +16,12 @@ paid to, clear your traces, and get out before anyone works out where you are.
 Everything you break into is fiction, and it lives on the server you or
 somebody else runs.
 
-> **Early development.** The world, the contracts and the trace are being
-> built. What works today is the account, the gateway, a run, and the terminal
-> that shows them. There is no release yet.
+> **Early development.** There is no release yet. What works today is the
+> core of the game: contracts that pay for taking or destroying a file, a
+> route through relays, the layers a program opens one by one, a trace that
+> comes down the route while you work, logs to clear on every hop, and an
+> investigation that follows what you left behind. More kinds of work, the
+> darknet, the stock market and the story come later.
 
 ## Features
 
@@ -88,8 +91,9 @@ and they are the only way back into the account — and you are at a terminal.
 
 ```
 help              what you can type
-run new           start a run: a gateway, a little money, two programs
+run new           start a run: a gateway, a little money, five programs
 status            what you have
+missions          the work on offer, and what it pays
 servers           the addresses you know
 about             licence and source
 ```
@@ -144,11 +148,14 @@ server is checked for formatting and tidy module files, vetted, built, and its
 tests run with the race detector against a real PostgreSQL, so the tests that
 are about the schema really meet one; every file Prettier reads, the docs and
 the workflows included, is checked against one formatting config; the client is
-linted with ESLint, type-checked and built; a browser walks the path a new
-player walks — sign up, keep the recovery codes, start a run, read it, sign out
-and come back to it — against the server, a real PostgreSQL and the built
-client, so a client that asks the server for something it does not have cannot
-pass; and the image is built and then checked to hold no shell and no package
+linted with ESLint, type-checked and built; a browser plays against the
+server, a real PostgreSQL and the built client — the path a new player walks
+(sign up, keep the recovery codes, start a run, break into the practice
+machine, sign out and come back to it), and two break-ins through a relay: a
+contract done with the logs cleared on the target and the relay, until it
+pays, and a file taken from a bank with the logs left standing, until a fine
+arrives — so a client that asks the server for something it does not have
+cannot pass; and the image is built and then checked to hold no shell and no package
 manager and not to run as root.
 [security.yml](.github/workflows/security.yml) runs govulncheck and staticcheck
 on the server, `npm audit` and a signature check on the client's packages, the
