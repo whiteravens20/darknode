@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 // ErrRunActive is returned when an account that already has an active run
@@ -613,17 +614,58 @@ func (s *Store) MissionsOfRun(ctx context.Context, runID int64) ([]Mission, erro
 		})
 }
 
-// SetMissionState moves a contract along: accepted, with the online time and
-// the moment it was taken on, or finished one way or the other.
-func (s *Store) SetMissionState(ctx context.Context, id int64, state string,
-	acceptedExposure *int64, acceptedAt *time.Time) error {
-	_, err := s.pool.Exec(ctx, `UPDATE mission SET state = $2, accepted_at_exposure = $3,
-		accepted_at = $4 WHERE id = $1`, id, state, acceptedExposure, acceptedAt)
-	return err
+// ErrMissionMoved is returned when a contract is no longer in the state a
+// change starts from: something else moved it first.
+var ErrMissionMoved = errors.New("the contract has moved on")
+
+// A contract moves only from the state it is in, and each change below says
+// which one in its own UPDATE. The state is the gate: two requests for the
+// same change cannot both pass it, so a contract is never accepted, closed or
+// paid twice.
+
+// AcceptMission takes a contract off the board, with the online time and the
+// moment it was taken on.
+func (s *Store) AcceptMission(ctx context.Context, runID, id, exposure int64, at time.Time) error {
+	return moveMission(ctx, s.pool, `UPDATE mission SET state = $3, accepted_at_exposure = $4, accepted_at = $5
+		WHERE id = $1 AND run_id = $2 AND state = $6`, id, runID, MissionAccepted, exposure, at, MissionAvailable)
 }
 
-// AddReputation adds to what the run has earned.
-func (s *Store) AddReputation(ctx context.Context, runID int64, points int) error {
-	_, err := s.pool.Exec(ctx, "UPDATE run SET reputation = reputation + $2 WHERE id = $1", runID, points)
-	return err
+// FailMission closes a contract the run held without paying for it: out of
+// time, or dropped.
+func (s *Store) FailMission(ctx context.Context, runID, id int64) error {
+	return moveMission(ctx, s.pool, `UPDATE mission SET state = $3
+		WHERE id = $1 AND run_id = $2 AND state = $4`, id, runID, MissionFailed, MissionAccepted)
+}
+
+// CompleteMission closes a contract the run held as done and pays for it in
+// the same transaction: the clean reward into the primary account, and the
+// reputation it earns.
+func (s *Store) CompleteMission(ctx context.Context, runID, id, reward int64, reputation int) error {
+	return s.tx(ctx, func(tx pgx.Tx) error {
+		if err := moveMission(ctx, tx, `UPDATE mission SET state = $3
+			WHERE id = $1 AND run_id = $2 AND state = $4`, id, runID, MissionDone, MissionAccepted); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE bank_account SET balance_clean = balance_clean + $2
+			WHERE run_id = $1 AND is_primary`, runID, reward); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, "UPDATE run SET reputation = reputation + $2 WHERE id = $1", runID, reputation)
+		return err
+	})
+}
+
+// moveMission runs one guarded change of a contract's state and reports
+// ErrMissionMoved when the contract was not where the change starts from.
+func moveMission(ctx context.Context, db interface {
+	Exec(context.Context, string, ...any) (pgconn.CommandTag, error)
+}, sql string, args ...any) error {
+	tag, err := db.Exec(ctx, sql, args...)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() != 1 {
+		return ErrMissionMoved
+	}
+	return nil
 }

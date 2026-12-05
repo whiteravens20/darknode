@@ -4,6 +4,7 @@ package game
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math/rand/v2"
 	"strconv"
@@ -313,8 +314,11 @@ func (e *Env) missionAccept(ctx context.Context, c cmd, m store.Mission, all []s
 		return errorResult(fmt.Sprintf("You are holding %d contracts already.", held)), nil
 	}
 
-	exposure, at := c.run.ExposureSeconds, e.Now()
-	if err := e.Store.SetMissionState(ctx, m.ID, store.MissionAccepted, &exposure, &at); err != nil {
+	err := e.Store.AcceptMission(ctx, c.run.ID, m.ID, c.run.ExposureSeconds, e.Now())
+	if errors.Is(err, store.ErrMissionMoved) {
+		return errorResult("That contract is not on the board."), nil
+	}
+	if err != nil {
 		return Result{}, err
 	}
 	// The contract comes with the address: a client who wants something from
@@ -348,7 +352,11 @@ func (e *Env) missionSubmit(ctx context.Context, c cmd, m store.Mission) (Result
 	// Out of time is out of time, whatever was done.
 	if m.Deadline > 0 && m.AcceptedAtExposure != nil &&
 		c.run.ExposureSeconds > *m.AcceptedAtExposure+m.Deadline {
-		if err := e.Store.SetMissionState(ctx, m.ID, store.MissionFailed, m.AcceptedAtExposure, m.AcceptedAt); err != nil {
+		err := e.Store.FailMission(ctx, c.run.ID, m.ID)
+		if errors.Is(err, store.ErrMissionMoved) {
+			return errorResult("That contract is not one of yours."), nil
+		}
+		if err != nil {
 			return Result{}, err
 		}
 		return Result{Changed: true, Lines: []Line{
@@ -363,13 +371,14 @@ func (e *Env) missionSubmit(ctx context.Context, c cmd, m store.Mission) (Result
 	if !done {
 		return errorResult(why), nil
 	}
-	if err := e.Store.Credit(ctx, c.run.ID, m.Reward, 0); err != nil {
-		return Result{}, err
+	// Closing the contract and paying for it are one step, and the contract
+	// has to still be open for it: a second submit of the same work finds it
+	// closed and is paid nothing.
+	err = e.Store.CompleteMission(ctx, c.run.ID, m.ID, m.Reward, m.ReputationGain)
+	if errors.Is(err, store.ErrMissionMoved) {
+		return errorResult("That contract is not one of yours."), nil
 	}
-	if err := e.Store.AddReputation(ctx, c.run.ID, m.ReputationGain); err != nil {
-		return Result{}, err
-	}
-	if err := e.Store.SetMissionState(ctx, m.ID, store.MissionDone, m.AcceptedAtExposure, m.AcceptedAt); err != nil {
+	if err != nil {
 		return Result{}, err
 	}
 	return Result{Changed: true, Lines: []Line{
@@ -423,7 +432,11 @@ func (e *Env) missionAbandon(ctx context.Context, c cmd, m store.Mission) (Resul
 	if m.State != store.MissionAccepted {
 		return errorResult("That contract is not one of yours."), nil
 	}
-	if err := e.Store.SetMissionState(ctx, m.ID, store.MissionFailed, m.AcceptedAtExposure, m.AcceptedAt); err != nil {
+	err := e.Store.FailMission(ctx, c.run.ID, m.ID)
+	if errors.Is(err, store.ErrMissionMoved) {
+		return errorResult("That contract is not one of yours."), nil
+	}
+	if err != nil {
 		return Result{}, err
 	}
 	return Result{Changed: true, Lines: []Line{

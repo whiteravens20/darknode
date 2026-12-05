@@ -248,3 +248,75 @@ func TestOneActiveRunPerAccount(t *testing.T) {
 		t.Fatalf("exposure = %d, want 5", r.ExposureSeconds)
 	}
 }
+
+// TestAContractMovesOnlyFromTheStateItIsIn is what keeps a contract from
+// being paid twice: each change names the state it starts from, so the second
+// of two identical requests finds the contract moved on and changes nothing,
+// the money included.
+func TestAContractMovesOnlyFromTheStateItIsIn(t *testing.T) {
+	s := storetest.Open(t)
+	ctx := context.Background()
+	start := func(name string) (int64, int64) {
+		a, err := s.CreateAccount(ctx, newAccount(name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		run, err := s.CreateRun(ctx, store.NewRun{
+			AccountID: a.ID,
+			Gateway:   store.Gateway{CPUMHz: 2000, RAMMB: 4096, ModemMbps: 100, StorageMB: 256000, NICCount: 2, Security: 1},
+			Bank:      "home-bank",
+			Balance:   100,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return a.ID, run
+	}
+	account, run := start("player")
+	_, other := start("somebody-else")
+	if err := s.AddMissions(ctx, []store.Mission{{
+		RunID: run, Kind: "STEAL_FILE", Target: "test-1", File: "/data/ledger.db", Client: "Somebody",
+		Difficulty: "TRIVIAL", Reward: 900, ReputationGain: 2, State: store.MissionAvailable, CreatedAt: time.Now(),
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	missions, err := s.MissionsOfRun(ctx, run)
+	if err != nil || len(missions) != 1 {
+		t.Fatalf("missions: %+v %v", missions, err)
+	}
+	id := missions[0].ID
+	moved := func(err error, what string) {
+		t.Helper()
+		if !errors.Is(err, store.ErrMissionMoved) {
+			t.Errorf("%s: got %v, want ErrMissionMoved", what, err)
+		}
+	}
+
+	moved(s.CompleteMission(ctx, run, id, 900, 2), "paying for a contract still on the board")
+	moved(s.AcceptMission(ctx, other, id, 0, time.Now()), "another run taking the contract")
+	if err := s.AcceptMission(ctx, run, id, 10, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	moved(s.AcceptMission(ctx, run, id, 10, time.Now()), "taking the contract a second time")
+	if err := s.CompleteMission(ctx, run, id, 900, 2); err != nil {
+		t.Fatal(err)
+	}
+	moved(s.CompleteMission(ctx, run, id, 900, 2), "paying for the contract a second time")
+	moved(s.FailMission(ctx, run, id), "dropping a contract that is done")
+
+	r, err := s.ActiveRun(ctx, account)
+	if err != nil || r == nil {
+		t.Fatalf("active run: %+v %v", r, err)
+	}
+	if r.Accounts[0].Clean != 100+900 || r.Reputation != 2 {
+		t.Errorf("after one payout the run has $%d and reputation %d, want $1000 and 2",
+			r.Accounts[0].Clean, r.Reputation)
+	}
+	missions, err = s.MissionsOfRun(ctx, run)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m := missions[0]; m.State != store.MissionDone || m.AcceptedAtExposure == nil || *m.AcceptedAtExposure != 10 {
+		t.Errorf("the contract ended as %s, accepted at %v", m.State, m.AcceptedAtExposure)
+	}
+}

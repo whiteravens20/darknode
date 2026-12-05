@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -414,5 +415,74 @@ func TestNothingIsOfferedOnAFileThisRunDestroyed(t *testing.T) {
 		if m.File != spared {
 			t.Errorf("a contract asks for %s on %s, which this run destroyed", m.File, m.Target)
 		}
+	}
+}
+
+// together runs the same command line from several requests at once, the way
+// two windows or a script could send it, and returns what each printed.
+func together(t *testing.T, env *Env, p Player, line string, n int) []string {
+	t.Helper()
+	outs := make([]string, n)
+	errs := make([]error, n)
+	var wg sync.WaitGroup
+	start := make(chan struct{})
+	for i := range n {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			<-start
+			r, err := env.Execute(context.Background(), p, line)
+			outs[i], errs[i] = text(r), err
+		}()
+	}
+	close(start)
+	wg.Wait()
+	for _, err := range errs {
+		if err != nil {
+			t.Fatalf("%q: %v", line, err)
+		}
+	}
+	return outs
+}
+
+// TestAContractIsPaidOnceHoweverOftenItIsSubmitted sends the same submit from
+// sixteen requests at once: one is paid, the others find the contract closed.
+func TestAContractIsPaidOnceHoweverOftenItIsSubmitted(t *testing.T) {
+	env, now, accounts := engineEnv(t, "agent")
+	e := NewEngine(env, &recorder{}, quietLogger())
+	ctx := context.Background()
+	account := accounts[0]
+	p := Player{AccountID: account, Username: "agent"}
+	run, err := env.Store.ActiveRun(ctx, account)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := env.Store.AddMissions(ctx, []store.Mission{{
+		RunID: run.ID, Kind: MissionSteal, Target: "fort-main", File: "/data/ledger.db",
+		Client: "Somebody", Difficulty: "TRIVIAL", Reward: 900, ReputationGain: 1,
+		State: store.MissionAvailable, CreatedAt: env.Now(),
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	say(t, env, p, ctx, "mission accept 1")
+	onTarget(t, env, e, now, account, "fort-main")
+	say(t, env, p, ctx, "cp /data/ledger.db")
+	tickFor(env, e, now, time.Second)
+
+	delivered := 0
+	for _, out := range together(t, env, p, "mission submit 1", 16) {
+		if strings.Contains(out, "Delivered") {
+			delivered++
+		} else if !strings.Contains(out, "not one of yours") {
+			t.Errorf("a submit that was not paid said:\n%s", out)
+		}
+	}
+	after, err := env.Store.ActiveRun(ctx, account)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if delivered != 1 || balance(after) != StartBalance+900 || after.Reputation != 1 {
+		t.Errorf("%d submits were paid: the run has $%d and reputation %d, want one payout ($%d, reputation 1)",
+			delivered, balance(after), after.Reputation, StartBalance+900)
 	}
 }
