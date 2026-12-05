@@ -52,13 +52,18 @@ These are the controls the code keeps, so you know what to test against.
 - **Sessions** live in a table on the server, named by a cookie the page
   cannot read. The cookie is HttpOnly, SameSite=Lax, and over HTTPS it carries
   the `__Host-` prefix. A session ends after two weeks unused, and after sixty
-  days whatever happens. Recovering an account ends every other session.
+  days whatever happens. Recovering an account ends every other session, and
+  an open state stream ends with its session, wherever that was ended.
 - **Recovery and invite codes** are stored as HMACs keyed with a secret that
   only the server holds. A copy of the database does not reveal a code.
 - **Sign-ups** are behind a proof-of-work the browser computes, limits per
   network, and a trap field. No third-party service is involved.
 - **Sign-ins** slow down after repeated failures rather than locking an
-  account, so nobody can lock another player out.
+  account. A browser that has signed in to an account before carries a mark
+  the server signed for that account and its current password, in an HttpOnly
+  cookie of its own, and is slowed only by its own failures: failures in a
+  player's name sent from anywhere else cannot keep them out of a browser they
+  have signed in from before. A new password ends every mark given before it.
 - **Addresses** are used only for short-lived rate limits, in memory, and are
   never written down. `X-Forwarded-For` is believed only from a proxy the
   operator named.
