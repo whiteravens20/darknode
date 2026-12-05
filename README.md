@@ -161,7 +161,8 @@ manager and not to run as root.
 on the server, `npm audit` and a signature check on the client's packages, the
 formatter's and the browser test's, Trivy over the tree and over the image, and
 two checks that every action is pinned to the commit of the version named
-beside it. [codeql.yml](.github/workflows/codeql.yml) analyses the Go and the
+beside it, and zizmor over the workflows themselves.
+[codeql.yml](.github/workflows/codeql.yml) analyses the Go and the
 TypeScript. test.yml also runs daily, because the tests carry clocks and a date
 passing can turn them red with nothing changed in the repository; security.yml
 and codeql.yml run weekly, so a vulnerability published after a change still
