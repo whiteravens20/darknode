@@ -103,10 +103,17 @@ func (s *Server) register(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if !s.allowRegistration(r) {
+	release, ok := s.reserveRegistration(r)
+	if !ok {
 		writeError(w, http.StatusTooManyRequests, "rate", "Too many accounts from here lately. Try again later.")
 		return
 	}
+	made := false
+	defer func() {
+		if !made {
+			release()
+		}
+	}()
 
 	var inviteMAC []byte
 	if s.Config.Registration == config.RegistrationInvite {
@@ -150,7 +157,7 @@ func (s *Server) register(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	s.recordRegistration(r)
+	made = true
 	s.setSessionCookie(w, token)
 	s.Logger.Info("account created", "account", acct.ID)
 	writeJSON(w, http.StatusOK, registerResponse{Username: acct.Username, RecoveryCodes: codes})
@@ -217,18 +224,29 @@ func (s *Server) limitKey(r *http.Request) string {
 	return auth.LimitKey(auth.ClientIP(r, s.Config.TrustedProxies))
 }
 
-func (s *Server) allowRegistration(r *http.Request) bool {
+// reserveRegistration takes a place in the registration limits, the
+// network's and the instance's, in one step with the check and before any of
+// the work: requests sent at the same moment cannot all pass a check that
+// nothing has been counted against yet. A registration that then fails gives
+// its place back with release, so only accounts made are counted.
+func (s *Server) reserveRegistration(r *http.Request) (release func(), ok bool) {
 	key := s.limitKey(r)
 	now := s.Now()
-	return s.regHour.Allowed(key, now) && s.regDay.Allowed(key, now) && s.regGlobal.Allowed("", now)
-}
-
-func (s *Server) recordRegistration(r *http.Request) {
-	key := s.limitKey(r)
-	now := s.Now()
+	s.regMu.Lock()
+	defer s.regMu.Unlock()
+	if !s.regHour.Allowed(key, now) || !s.regDay.Allowed(key, now) || !s.regGlobal.Allowed("", now) {
+		return nil, false
+	}
 	s.regHour.Add(key, now)
 	s.regDay.Add(key, now)
 	s.regGlobal.Add("", now)
+	return func() {
+		s.regMu.Lock()
+		defer s.regMu.Unlock()
+		s.regHour.Remove(key, now)
+		s.regDay.Remove(key, now)
+		s.regGlobal.Remove("", now)
+	}, true
 }
 
 func writeBadRequest(w http.ResponseWriter, err error) {

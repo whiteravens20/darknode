@@ -37,7 +37,15 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	acctKey := strings.ToLower(name)
 	now := s.Now()
 
-	if wait := maxWait(s.loginBackoff.Wait(acctKey, now), s.loginNetBackoff.Wait(netKey, now)); wait > 0 {
+	// Each attempt is counted before the password is checked, and a success
+	// takes it back: requests sent at the same moment cannot all pass a check
+	// that nothing has been counted against yet. The network is asked first,
+	// so one that is being slowed down costs the account nothing.
+	if wait := s.loginNetBackoff.Attempt(netKey, now); wait > 0 {
+		writeRetryAfter(w, wait)
+		return
+	}
+	if wait := s.loginBackoff.Attempt(acctKey, now); wait > 0 {
 		writeRetryAfter(w, wait)
 		return
 	}
@@ -47,7 +55,6 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		// Spend the time of a real check, so an unknown name does not
 		// answer faster than a wrong password.
 		s.Hasher.VerifyNothing(r.Context(), req.Password)
-		s.failLogin(acctKey, netKey, now)
 		writeError(w, http.StatusUnauthorized, "sign_in_failed", signInFailed)
 		return
 	}
@@ -64,7 +71,6 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !ok {
-		s.failLogin(acctKey, netKey, now)
 		writeError(w, http.StatusUnauthorized, "sign_in_failed", signInFailed)
 		return
 	}
@@ -87,11 +93,6 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	s.loginNetBackoff.Reset(netKey)
 	s.setSessionCookie(w, token)
 	writeJSON(w, http.StatusOK, loginResponse{Username: acct.Username})
-}
-
-func (s *Server) failLogin(acctKey, netKey string, now time.Time) {
-	s.loginBackoff.Fail(acctKey, now)
-	s.loginNetBackoff.Fail(netKey, now)
 }
 
 func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
@@ -123,25 +124,25 @@ func (s *Server) recoverAccount(w http.ResponseWriter, r *http.Request) {
 	name := strings.TrimSpace(req.Username)
 	netKey := s.limitKey(r)
 	now := s.Now()
-	if wait := s.recoverBackoff.Wait(netKey, now); wait > 0 {
-		writeRetryAfter(w, wait)
-		return
-	}
 	if n := len([]rune(req.Password)); n < minPassword || n > maxPassword {
 		writeError(w, http.StatusBadRequest, "password", "A password is 8 to 128 characters.")
+		return
+	}
+	// Counted before anything is looked at, like a sign-in; a recovery that
+	// works takes it back.
+	if wait := s.recoverBackoff.Attempt(netKey, now); wait > 0 {
+		writeRetryAfter(w, wait)
 		return
 	}
 
 	const failed = "That name and recovery code do not match."
 	normalized, err := auth.NormalizeCode(req.Code)
 	if err != nil {
-		s.recoverBackoff.Fail(netKey, now)
 		writeError(w, http.StatusUnauthorized, "recovery_failed", failed)
 		return
 	}
 	acct, err := s.Store.AccountByUsername(r.Context(), name)
 	if errors.Is(err, store.ErrNotFound) {
-		s.recoverBackoff.Fail(netKey, now)
 		writeError(w, http.StatusUnauthorized, "recovery_failed", failed)
 		return
 	}
@@ -150,7 +151,6 @@ func (s *Server) recoverAccount(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "internal", "Something went wrong.")
 		return
 	}
-
 	hash, err := s.Hasher.Hash(r.Context(), req.Password)
 	if err != nil {
 		s.Logger.Error("hash password", "err", err)
@@ -162,7 +162,6 @@ func (s *Server) recoverAccount(w http.ResponseWriter, r *http.Request) {
 		auth.CodeMAC(s.Config.Secret, auth.RecoveryCode, normalized),
 		hash, auth.TokenHash(token), now, now.Add(sessionIdle))
 	if errors.Is(err, store.ErrCodeInvalid) {
-		s.recoverBackoff.Fail(netKey, now)
 		writeError(w, http.StatusUnauthorized, "recovery_failed", failed)
 		return
 	}
@@ -202,11 +201,4 @@ func writeRetryAfter(w http.ResponseWriter, wait time.Duration) {
 	w.Header().Set("Retry-After", fmt.Sprint(seconds))
 	writeError(w, http.StatusTooManyRequests, "slow_down",
 		fmt.Sprintf("Too many attempts. Wait %d seconds and try again.", seconds))
-}
-
-func maxWait(a, b time.Duration) time.Duration {
-	if a > b {
-		return a
-	}
-	return b
 }

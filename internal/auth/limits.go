@@ -41,6 +41,25 @@ func (w *Window) Add(key string, now time.Time) {
 	w.events[key] = ev
 }
 
+// Remove forgets one event recorded for key at the moment at, when what it
+// counted did not happen after all. An event already forgotten is left so.
+func (w *Window) Remove(key string, at time.Time) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	ev := w.events[key]
+	for i := len(ev) - 1; i >= 0; i-- {
+		if ev[i].Equal(at) {
+			ev = append(ev[:i], ev[i+1:]...)
+			break
+		}
+	}
+	if len(ev) == 0 {
+		delete(w.events, key)
+		return
+	}
+	w.events[key] = ev
+}
+
 // Count returns how many events key had within the period before now.
 func (w *Window) Count(key string, now time.Time) int {
 	w.mu.Lock()
@@ -97,41 +116,33 @@ func NewBackoff(free int, max, forget time.Duration) *Backoff {
 	return &Backoff{free: free, max: max, forget: forget, state: map[string]backoffState{}}
 }
 
-// Wait returns how long key must still wait before its next attempt. Zero
-// means it may try now.
-func (b *Backoff) Wait(key string, now time.Time) time.Duration {
+// Attempt asks whether key may try now, and returns how long it must still
+// wait when it may not. An attempt that may go ahead is counted as a failure
+// at once, before any of the work, and a success takes it back with Reset.
+// Counted only once it had failed, requests sent at the same moment would all
+// pass the check before any of them was written down.
+func (b *Backoff) Attempt(key string, now time.Time) time.Duration {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	s, ok := b.state[key]
 	if !ok || now.Sub(s.last) >= b.forget {
-		return 0
+		s = backoffState{}
 	}
-	if s.fails < b.free {
-		return 0
-	}
-	delay := b.max
-	if shift := s.fails - b.free; shift < 16 {
-		if d := time.Second << shift; d < b.max {
-			delay = d
+	if s.fails >= b.free {
+		delay := b.max
+		if shift := s.fails - b.free; shift < 16 {
+			if d := time.Second << shift; d < b.max {
+				delay = d
+			}
 		}
-	}
-	if left := delay - now.Sub(s.last); left > 0 {
-		return left
-	}
-	return 0
-}
-
-// Fail records a failed attempt for key.
-func (b *Backoff) Fail(key string, now time.Time) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	s := b.state[key]
-	if now.Sub(s.last) >= b.forget {
-		s.fails = 0
+		if left := delay - now.Sub(s.last); left > 0 {
+			return left
+		}
 	}
 	s.fails++
 	s.last = now
 	b.state[key] = s
+	return 0
 }
 
 // Reset forgets key's failures, after a successful attempt.

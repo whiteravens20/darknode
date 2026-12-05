@@ -8,6 +8,7 @@ import (
 	"context"
 	"log/slog"
 	"net/http"
+	"sync"
 	"time"
 
 	"github.com/whiteravens20/darknode/internal/auth"
@@ -41,7 +42,9 @@ type Options struct {
 type Server struct {
 	Options
 
-	// Registration limits, per network and in total.
+	// Registration limits, per network and in total. regMu makes the check
+	// and the count against all three one step.
+	regMu                      sync.Mutex
 	regHour, regDay, regGlobal *auth.Window
 	// Sign-in and recovery slow-downs, per account and network, and per network.
 	loginBackoff, loginNetBackoff, recoverBackoff *auth.Backoff

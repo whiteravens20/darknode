@@ -3,6 +3,8 @@
 package auth
 
 import (
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -50,47 +52,83 @@ func TestBackoffDoublesUpToTheCeiling(t *testing.T) {
 	b := NewBackoff(3, 30*time.Second, 15*time.Minute)
 	now := t0
 	for i := 0; i < 3; i++ {
-		if w := b.Wait("k", now); w != 0 {
-			t.Fatalf("free failure %d had to wait %v", i+1, w)
+		if w := b.Attempt("k", now); w != 0 {
+			t.Fatalf("free attempt %d had to wait %v", i+1, w)
 		}
-		b.Fail("k", now)
 	}
-	// After three failures: 1s, then 2s, 4s, 8s, 16s, then the 30s ceiling.
+	// After three failed attempts: 1s, then 2s, 4s, 8s, 16s, then the 30s
+	// ceiling. A refused attempt is not counted; the one after the wait is.
 	for _, want := range []time.Duration{1, 2, 4, 8, 16, 30, 30} {
 		want *= time.Second
-		if got := b.Wait("k", now); got != want {
+		if got := b.Attempt("k", now); got != want {
 			t.Fatalf("wait %v, want %v", got, want)
 		}
 		now = now.Add(want)
-		if got := b.Wait("k", now); got != 0 {
+		if got := b.Attempt("k", now); got != 0 {
 			t.Fatalf("still waiting %v after the delay passed", got)
 		}
-		b.Fail("k", now)
 	}
 }
 
 func TestBackoffResetAndForget(t *testing.T) {
 	b := NewBackoff(1, 30*time.Second, 15*time.Minute)
-	b.Fail("k", t0)
-	if b.Wait("k", t0) == 0 {
-		t.Fatal("no wait after a failure past the free ones")
+	if b.Attempt("k", t0) != 0 {
+		t.Fatal("the free attempt had to wait")
 	}
-	b.Reset("k")
-	if b.Wait("k", t0) != 0 {
+	if b.Attempt("k", t0) == 0 {
+		t.Fatal("no wait after an attempt past the free ones")
+	}
+	b.Reset("k") // the attempt succeeded
+	if b.Attempt("k", t0) != 0 {
 		t.Fatal("reset did not clear the wait")
 	}
-	b.Fail("k", t0)
-	b.Fail("k", t0)
 	later := t0.Add(15 * time.Minute)
-	if b.Wait("k", later) != 0 {
+	if b.Attempt("k", later) != 0 {
 		t.Fatal("failures were not forgotten after the forget period")
 	}
-	b.Fail("k", later)
-	if got := b.Wait("k", later); got != time.Second {
-		t.Fatalf("a failure after forgetting counts as the first again: wait %v, want 1s", got)
+	if got := b.Attempt("k", later); got != time.Second {
+		t.Fatalf("an attempt after forgetting counts as the first again: wait %v, want 1s", got)
 	}
 	b.Prune(later.Add(16 * time.Minute))
 	if len(b.state) != 0 {
 		t.Fatalf("prune left %d keys", len(b.state))
+	}
+}
+
+// TestBackoffLetsOnlyTheFreeAttemptsThroughAtOnce sends twenty attempts at
+// the same moment: an attempt is counted when it starts, so only the free
+// ones get through, however the requests interleave.
+func TestBackoffLetsOnlyTheFreeAttemptsThroughAtOnce(t *testing.T) {
+	b := NewBackoff(3, 30*time.Second, 15*time.Minute)
+	var passed atomic.Int32
+	var wg sync.WaitGroup
+	for range 20 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if b.Attempt("k", t0) == 0 {
+				passed.Add(1)
+			}
+		}()
+	}
+	wg.Wait()
+	if got := passed.Load(); got != 3 {
+		t.Errorf("%d attempts got through at once, want the 3 free ones", got)
+	}
+}
+
+func TestWindowForgetsAnEventThatDidNotHappen(t *testing.T) {
+	w := NewWindow(1, time.Hour)
+	w.Add("a", t0)
+	if w.Allowed("a", t0) {
+		t.Fatal("the window let a second event in")
+	}
+	w.Remove("a", t0)
+	if !w.Allowed("a", t0) {
+		t.Fatal("a removed event still counts")
+	}
+	w.Remove("a", t0) // nothing left to remove
+	if len(w.events) != 0 {
+		t.Fatalf("an emptied key was kept: %v", w.events)
 	}
 }

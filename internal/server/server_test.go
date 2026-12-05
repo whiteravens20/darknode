@@ -5,12 +5,14 @@ package server_test
 import (
 	"bufio"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"testing/fstest"
 	"time"
@@ -615,5 +617,137 @@ func TestTheStreamFollowsTheConnection(t *testing.T) {
 	}
 	if data["connection"] != nil {
 		t.Errorf("after disconnecting the stream still reports %v", data["connection"])
+	}
+}
+
+// solvedChallenge asks for a puzzle and solves it, and returns its id, the
+// solution and how long the server wants the form to have taken.
+func (ts *testServer) solvedChallenge() (string, string, time.Duration) {
+	ts.t.Helper()
+	status, challenge := ts.do(http.MethodPost, "/api/auth/challenge", "{}")
+	if status != http.StatusOK {
+		ts.t.Fatalf("challenge: %d %v", status, challenge)
+	}
+	id, _ := challenge["id"].(string)
+	bits, _ := challenge["bits"].(float64)
+	minAge, _ := challenge["min_age_ms"].(float64)
+	return id, auth.Solve(id, int(bits)), time.Duration(minAge) * time.Millisecond
+}
+
+// post sends one JSON request without failing the test, so that it can run
+// beside others in goroutines, and returns the status and the error code.
+func (ts *testServer) post(path string, body any) (int, string) {
+	raw, _ := json.Marshal(body)
+	resp, err := ts.http.Post(ts.URL+path, "application/json", strings.NewReader(string(raw)))
+	if err != nil {
+		return 0, err.Error()
+	}
+	defer resp.Body.Close()
+	out := map[string]any{}
+	_ = json.NewDecoder(resp.Body).Decode(&out)
+	code, _ := out["error"].(string)
+	return resp.StatusCode, code
+}
+
+// atOnce runs n requests at the same moment and returns their statuses.
+func atOnce(n int, send func(i int) int) []int {
+	statuses := make([]int, n)
+	var wg sync.WaitGroup
+	start := make(chan struct{})
+	for i := range n {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			<-start
+			statuses[i] = send(i)
+		}()
+	}
+	close(start)
+	wg.Wait()
+	return statuses
+}
+
+func count(statuses []int, status int) int {
+	n := 0
+	for _, s := range statuses {
+		if s == status {
+			n++
+		}
+	}
+	return n
+}
+
+// TestRegistrationsSentAtOnceKeepToTheLimit sends six registrations from one
+// address at the same moment, each with its own solved puzzle. The limit is
+// three an hour, and requests that arrive together cannot all pass a check
+// nothing has been counted against yet.
+func TestRegistrationsSentAtOnceKeepToTheLimit(t *testing.T) {
+	ts := newTestServer(t)
+	type form struct{ id, solution string }
+	var forms []form
+	var wait time.Duration
+	for range 6 {
+		id, solution, minAge := ts.solvedChallenge()
+		forms = append(forms, form{id, solution})
+		wait = max(wait, minAge)
+	}
+	ts.now = ts.now.Add(wait)
+
+	statuses := atOnce(len(forms), func(i int) int {
+		status, _ := ts.post("/api/auth/register", map[string]string{
+			"username": fmt.Sprintf("agent%d", i), "password": "correct horse battery",
+			"challenge": forms[i].id, "solution": forms[i].solution,
+		})
+		return status
+	})
+	if made, refused := count(statuses, http.StatusOK), count(statuses, http.StatusTooManyRequests); made != 3 || refused != 3 {
+		t.Errorf("of six registrations at once %d were made and %d refused (%v), want 3 and 3", made, refused, statuses)
+	}
+}
+
+// TestARegistrationThatFailsGivesItsPlaceBack: only accounts made count
+// against the limit, so a name already taken costs the next try nothing.
+func TestARegistrationThatFailsGivesItsPlaceBack(t *testing.T) {
+	ts := newTestServer(t)
+	ts.registerPlayer("agent", "correct horse battery")
+	for range 3 {
+		if status, code := ts.tryRegister("Agent", "correct horse battery", ""); status != http.StatusConflict {
+			t.Fatalf("a taken name: %d %s", status, code)
+		}
+	}
+	ts.registerPlayer("second", "correct horse battery")
+	ts.registerPlayer("third", "correct horse battery")
+	if status, code := ts.tryRegister("fourth", "correct horse battery", ""); status != http.StatusTooManyRequests {
+		t.Errorf("a fourth account in the hour: %d %s, want the limit", status, code)
+	}
+}
+
+// tryRegister walks a registration with a fresh puzzle and returns the status
+// and the error code, without judging them.
+func (ts *testServer) tryRegister(username, password, invite string) (int, string) {
+	ts.t.Helper()
+	body := map[string]string{"username": username, "password": password, "invite": invite}
+	if invite == "" {
+		id, solution, minAge := ts.solvedChallenge()
+		ts.now = ts.now.Add(minAge)
+		body["challenge"], body["solution"] = id, solution
+	}
+	return ts.post("/api/auth/register", body)
+}
+
+// TestSignInsSentAtOnceAreSlowedDown sends twelve wrong passwords for one
+// account at the same moment. Three are free, and the rest have to wait,
+// however the requests interleave.
+func TestSignInsSentAtOnceAreSlowedDown(t *testing.T) {
+	ts := newTestServer(t)
+	ts.registerPlayer("agent", "correct horse battery")
+	statuses := atOnce(12, func(i int) int {
+		status, _ := ts.post("/api/auth/login", map[string]string{
+			"username": "agent", "password": fmt.Sprintf("wrong guess %d", i),
+		})
+		return status
+	})
+	if checked := count(statuses, http.StatusUnauthorized); checked != 3 {
+		t.Errorf("of twelve wrong passwords at once %d were checked (%v), want the 3 free ones", checked, statuses)
 	}
 }
