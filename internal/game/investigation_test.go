@@ -4,7 +4,9 @@ package game
 
 import (
 	"context"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/whiteravens20/darknode/internal/store"
 	"github.com/whiteravens20/darknode/internal/world"
@@ -305,5 +307,37 @@ func TestANoticedOrganisationTakesLongerToReact(t *testing.T) {
 	}
 	if got := env.hopTime("home-bank"); got != 40 {
 		t.Errorf("a hop through a bank takes %d seconds of play, want 40", got)
+	}
+}
+
+// TestNobodyInvestigatesThePracticeMachine: its own files say nobody watches
+// it, so a break-in there with every line left standing is read by nobody,
+// whatever the route.
+func TestNobodyInvestigatesThePracticeMachine(t *testing.T) {
+	env, now, accounts := engineEnv(t, "agent")
+	e := NewEngine(env, &recorder{}, quietLogger())
+	ctx := context.Background()
+	p := Player{AccountID: accounts[0], Username: "agent"}
+	e.Join(p.AccountID)
+
+	say(t, env, p, ctx, "connect 10.0.0.1") // no route: the gateway's own address in the log
+	tickFor(env, e, now, Handshake+Tick)
+	say(t, env, p, ctx, "run pass_breaker")
+	tickFor(env, e, now, 5*time.Second)
+	if out := say(t, env, p, ctx, "log"); !strings.Contains(out, "stands") {
+		t.Fatalf("the break-in left no line to read:\n%s", out)
+	}
+	say(t, env, p, ctx, "disconnect")
+
+	run, err := env.Store.ActiveRun(ctx, p.AccountID)
+	if err != nil || run == nil {
+		t.Fatalf("active run: %+v %v", run, err)
+	}
+	walks, err := env.Store.InvestigationsOfRun(ctx, run.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(walks) != 0 {
+		t.Errorf("a break-in on the practice machine is being investigated: %+v", walks)
 	}
 }

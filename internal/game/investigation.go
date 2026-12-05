@@ -54,7 +54,7 @@ func investigationStart(t world.ServerType) int64 {
 	case world.TypeISP:
 		return 180
 	}
-	// The test machines, and anything else nobody is paid to watch.
+	// Anything else nobody is paid to watch.
 	return 240
 }
 
@@ -95,7 +95,10 @@ func severityOf(action string, sensitive bool) int {
 //
 // It reports whether a walk was started.
 func (e *Env) OpenInvestigation(ctx context.Context, run *store.Run, target *world.Server, route []*world.Server) (bool, error) {
-	if target.Type().Public() {
+	// A public service has nothing to look into, and nobody watches the
+	// practice machine: it is there to be broken into, as its own files say.
+	// Its trace still runs, which is the lesson worth learning there.
+	if target.Type().Public() || target.Type() == world.TypeDarkNodeTest {
 		return false, nil
 	}
 	lines, err := e.Store.LogsOn(ctx, run.ID, target.ID)
