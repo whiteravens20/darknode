@@ -25,8 +25,8 @@ services:
       # Postgres 18 keeps its data under a version directory, so the volume
       # goes here and not at .../data as it did before.
       - db-data:/var/lib/postgresql
-    # The database is reached only by the game, over the private network of
-    # this file. It publishes no port.
+    # The database is reached only by the game, over a network of this file
+    # with no way out of it. It publishes no port and reaches nothing beyond.
     networks:
       - internal
     # The image starts as root to set its data directory up, then drops to
@@ -83,8 +83,11 @@ services:
     ports:
       # Published on the loopback address only: put a reverse proxy in front.
       - '127.0.0.1:${DARKNODE_PORT:-8080}:8080'
+    # The database over the closed network, and the published port over the
+    # other one: Docker publishes no port from a network with no way out.
     networks:
       - internal
+      - published
     # The game writes nothing to disk: its state is in the database.
     read_only: true
     security_opt:
@@ -94,7 +97,16 @@ services:
     pids_limit: 200
 
 networks:
+  # The game and the database, with no route out: nothing either of them needs
+  # is on the internet. A container here still reaches services the Docker host
+  # itself listens on, through the bridge's gateway.
   internal:
+    driver: bridge
+    internal: true
+  # Only the game, for its published port. This network does lead out, and
+  # Compose cannot close that: an operator who wants the game to reach nothing
+  # drops its outbound traffic in the host's DOCKER-USER chain.
+  published:
     driver: bridge
 
 volumes:
