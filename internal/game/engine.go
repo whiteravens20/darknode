@@ -302,17 +302,25 @@ func (e *Engine) step(dt time.Duration, now time.Time) ([]finishedTool, []busted
 				r.part -= time.Duration(seconds) * time.Second
 			}
 		} else if now.Sub(r.offlineAt) >= OfflineGrace {
-			// The grace is over with nobody watching: what was live is
-			// closed, exactly as a disconnect would close it. An account
-			// that owes nothing and holds nothing live is forgotten.
+			// The grace is over with nobody watching: the connection closes
+			// exactly as a disconnect would close it, and so does the trace
+			// that came down it. A trace an administrator left running is
+			// not the connection's: closing the tab is no way out of it, and
+			// it keeps coming until it reaches the gateway. An account that
+			// owes nothing and has nothing live left is forgotten.
 			if r.conn != nil {
 				dropped = append(dropped, droppedConnection{account: account, conn: r.conn})
 			}
-			r.conn, r.trace = nil, nil
-			if r.owed == 0 {
-				delete(e.live, account)
+			r.conn = nil
+			if r.trace != nil && !r.trace.kicked {
+				r.trace = nil
 			}
-			continue
+			if r.trace == nil {
+				if r.owed == 0 {
+					delete(e.live, account)
+				}
+				continue
+			}
 		}
 		// Through the grace the simulation runs on: closing a tab is not a
 		// way out of a trace that is already coming.

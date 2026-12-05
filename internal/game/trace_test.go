@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/whiteravens20/darknode/internal/store"
 	"github.com/whiteravens20/darknode/internal/world"
 )
 
@@ -349,5 +350,96 @@ func TestMaskingTheMonitorFirstHoldsTheTraceDown(t *testing.T) {
 	// that person still answers the trace at their thresholds.
 	if !tr.admin {
 		t.Error("masking the monitor left the server with nobody watching it")
+	}
+}
+
+// cutOff breaks into the monitored test target through two relays and runs
+// the loop until the administrator cuts the connection, with the trace still
+// well short of the gateway.
+func cutOff(t *testing.T) (*Env, *Engine, *time.Time, Player, *store.Run) {
+	t.Helper()
+	env, now, accounts := engineEnv(t, "agent")
+	e := NewEngine(env, &recorder{}, quietLogger())
+	ctx := context.Background()
+	p := Player{AccountID: accounts[0], Username: "agent"}
+	run, err := env.Store.ActiveRun(ctx, p.AccountID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Through the commands a player types, so the route and the target write
+	// down the lines a real break-in leaves.
+	e.Join(p.AccountID)
+	say(t, env, p, ctx, "bounce add 203.0.113.50")
+	say(t, env, p, ctx, "bounce add 203.0.113.51")
+	say(t, env, p, ctx, "connect 172.16.0.9")
+	*now = now.Add(Handshake)
+	e.tick(ctx, Tick, env.Now())
+	if out := say(t, env, p, ctx, "run proxy_opener"); !strings.Contains(out, "running against") {
+		t.Fatalf("setting the proxy opener to work:\n%s", out)
+	}
+	for range 5000 {
+		*now = now.Add(Tick)
+		e.tick(ctx, Tick, env.Now())
+		if tr, _ := e.Trace(p.AccountID); tr != nil && tr.kicked {
+			break
+		}
+	}
+	tr, _ := e.Trace(p.AccountID)
+	if tr == nil || !tr.kicked || e.Connection(p.AccountID) != nil {
+		t.Fatalf("the administrator never cut the connection: %+v", tr)
+	}
+	if left := (tr.total - tr.done) / tr.rate; left < 2*OfflineGrace.Seconds() {
+		t.Fatalf("only %.1f s of trace left after the kick; the test needs more than the grace", left)
+	}
+	return env, e, now, p, run
+}
+
+// runEnded reports whether the player's run is over.
+func runEnded(t *testing.T, env *Env, p Player) bool {
+	t.Helper()
+	r, err := env.Store.ActiveRun(context.Background(), p.AccountID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return r == nil
+}
+
+// TestAfterTheKickLeavingAnotherServerDoesNotStopTheTrace: once an
+// administrator has cut the player off, the trace belongs to no connection,
+// and connecting somewhere else and leaving it is not a way out.
+func TestAfterTheKickLeavingAnotherServerDoesNotStopTheTrace(t *testing.T) {
+	env, e, now, p, _ := cutOff(t)
+	ctx := context.Background()
+
+	say(t, env, p, ctx, "connect 10.10.10.50") // the public register, which traces nobody
+	if out := say(t, env, p, ctx, "disconnect"); !strings.Contains(out, "Disconnected") {
+		t.Fatalf("leaving the register:\n%s", out)
+	}
+	if tr, _ := e.Trace(p.AccountID); tr == nil {
+		t.Fatal("leaving another server ended the trace the administrator left running")
+	}
+	tickFor(env, e, now, time.Minute)
+	if !runEnded(t, env, p) {
+		t.Error("the run outlived a trace that only a broken trail stops")
+	}
+}
+
+// TestAfterTheKickClosingTheTabDoesNotStopTheTrace: a closed browser is no
+// way out of a trace already coming. With nobody watching, it keeps coming
+// past the grace until it reaches the gateway.
+func TestAfterTheKickClosingTheTabDoesNotStopTheTrace(t *testing.T) {
+	env, e, now, p, _ := cutOff(t)
+
+	e.Leave(p.AccountID)
+	tickFor(env, e, now, OfflineGrace+time.Second)
+	if tr, _ := e.Trace(p.AccountID); tr == nil {
+		t.Fatal("the trace stopped when the grace ran out with nobody watching")
+	}
+	tickFor(env, e, now, time.Minute)
+	if !runEnded(t, env, p) {
+		t.Error("the run outlived the trace because the tab was closed")
+	}
+	if tr, _ := e.Trace(p.AccountID); tr != nil {
+		t.Error("a trace is still live after the run it ended")
 	}
 }
