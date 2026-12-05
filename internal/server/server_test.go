@@ -816,3 +816,25 @@ func TestNamesAreASCIILettersAndDigits(t *testing.T) {
 		}
 	}
 }
+
+// TestAStreamEndsWhenItsSessionIsGone: a session can end where the stream
+// cannot hear of it, such as the operator's recovery reset from another
+// process. The stream reads its session again and ends.
+func TestAStreamEndsWhenItsSessionIsGone(t *testing.T) {
+	ts := newTestServer(t, func(o *server.Options) { o.StreamPing = 50 * time.Millisecond })
+	ts.registerPlayer("agent", "correct horse battery")
+	stream := ts.openStream()
+	if kind, _ := stream.next(); kind != "snapshot" {
+		t.Fatalf("the stream opened with %q", kind)
+	}
+	acct, err := ts.db.AccountByUsername(context.Background(), "agent")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := ts.db.ReplaceRecoveryCodes(context.Background(), acct.ID, nil); err != nil {
+		t.Fatal(err)
+	}
+	if kind, _ := stream.next(); kind != "ended" {
+		t.Errorf("after the session was ended the stream sent %q, want ended", kind)
+	}
+}

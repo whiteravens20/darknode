@@ -36,6 +36,10 @@ type Options struct {
 	Version string
 	// Now returns the real time; tests replace it.
 	Now func() time.Time
+	// StreamPing is how often an open stream is sent a comment, to keep it
+	// open through proxies that close an idle one, and has its session read
+	// again. Zero means 25 seconds; tests make it shorter.
+	StreamPing time.Duration
 }
 
 // Server serves the game.
@@ -63,6 +67,9 @@ type Server struct {
 func New(o Options) *Server {
 	if o.Now == nil {
 		o.Now = time.Now
+	}
+	if o.StreamPing <= 0 {
+		o.StreamPing = 25 * time.Second
 	}
 	s := &Server{
 		Options:         o,

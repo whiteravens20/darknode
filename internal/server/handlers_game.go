@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/whiteravens20/darknode/internal/game"
+	"github.com/whiteravens20/darknode/internal/store"
 )
 
 type commandRequest struct {
@@ -91,10 +92,6 @@ func (s *Server) publishRun(r *http.Request, p game.Player) {
 	s.hub.Publish(p.AccountID, game.DeltaRun, game.RunDelta{Run: run})
 }
 
-// streamPing is how often a comment is sent to keep the connection open
-// through proxies that close an idle one.
-const streamPing = 25 * time.Second
-
 // stream sends the player's state as server-sent events: a snapshot when the
 // stream opens, and a delta for everything that happens afterwards. Each
 // event is numbered, so a browser that misses one can tell.
@@ -155,7 +152,7 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request, sc sessionContex
 		return
 	}
 
-	ping := time.NewTicker(streamPing)
+	ping := time.NewTicker(s.StreamPing)
 	defer ping.Stop()
 	for {
 		select {
@@ -170,6 +167,14 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request, sc sessionContex
 				return
 			}
 		case <-ping.C:
+			// The session is read again at every ping, so a stream does not
+			// outlive a session that ended where it could not hear of it: a
+			// recovery reset by the operator, or the end of its time. A
+			// database that does not answer for a moment ends nothing.
+			if _, err := s.Store.SessionByToken(r.Context(), sc.tokenHash, s.Now()); errors.Is(err, store.ErrNotFound) {
+				write(game.DeltaEnded, struct{}{})
+				return
+			}
 			if _, err := fmt.Fprint(w, ": ping\n\n"); err != nil {
 				return
 			}
