@@ -420,3 +420,62 @@ func TestRootLastsForTheRunButTheLayersDoNot(t *testing.T) {
 		t.Error("the proxy or the firewall was kept; those belong to the connection")
 	}
 }
+
+// TestACommandReadsTheConnectionWhileTheLoopMovesIt runs a command against the
+// connection while the loop finishes a program on it and opens a layer. The
+// command has to work on a copy of its own; the race detector, which CI runs,
+// finds any memory the two still share.
+func TestACommandReadsTheConnectionWhileTheLoopMovesIt(t *testing.T) {
+	env, now, accounts := engineEnv(t, "agent")
+	e := NewEngine(env, &recorder{}, quietLogger())
+	ctx := context.Background()
+	account := accounts[0]
+	p := Player{AccountID: account, Username: "agent"}
+	target, _ := env.World.ServerByID("fort-main") // a proxy and a firewall before the password
+	run, err := env.Store.ActiveRun(ctx, account)
+	if err != nil {
+		t.Fatal(err)
+	}
+	proxy, _ := env.World.SoftwareByID("proxy_opener")
+	e.Join(account)
+	if _, err := e.Connect(account, target, run); err != nil {
+		t.Fatal(err)
+	}
+	*now = now.Add(Handshake)
+	e.tick(ctx, Tick, env.Now())
+	if _, err := e.StartTool(account, run, proxy, 1); err != nil {
+		t.Fatal(err)
+	}
+
+	stop := make(chan struct{})
+	refused := make(chan string, 1)
+	go func() {
+		said := ""
+		for {
+			select {
+			case <-stop:
+				refused <- said
+				return
+			default:
+			}
+			// The proxy, then the firewall, are still in the way: the refusal
+			// names the next layer, read from the connection.
+			if r, err := env.Execute(ctx, p, "run pass_breaker"); err == nil && strings.Contains(text(r), "Not yet") {
+				said = text(r)
+			}
+		}
+	}()
+	// The clock is left alone while the command runs, so the two goroutines
+	// share nothing but the game itself.
+	for range 60 {
+		e.tick(ctx, Tick, env.Now())
+		time.Sleep(5 * time.Millisecond)
+	}
+	close(stop)
+	if said := <-refused; said == "" {
+		t.Fatal("starting the password breaker out of order was never refused")
+	}
+	if c := e.Connection(account); c == nil || !c.open[LayerProxy] {
+		t.Error("the loop never opened the proxy")
+	}
+}

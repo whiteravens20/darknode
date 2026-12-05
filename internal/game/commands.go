@@ -805,6 +805,9 @@ func (e *Env) runTool(ctx context.Context, c cmd) (Result, error) {
 		return errorResult(fmt.Sprintf("This server has no %s layer.", toolLayer[sw.ID])), nil
 	case errors.Is(err, ErrLayerOutOfOrder):
 		conn := live.Connection(c.p.AccountID)
+		if conn == nil {
+			return errorResult("You are not connected to anything. Type `connect <ip>`."), nil
+		}
 		return errorResult(fmt.Sprintf("Not yet: the %s layer is outside it and still closed.", conn.nextLayer())), nil
 	case errors.Is(err, ErrTooManyTools):
 		return errorResult(fmt.Sprintf("Only %d program(s) fit in this gateway's memory at once.",
@@ -820,6 +823,11 @@ func (e *Env) runTool(ctx context.Context, c cmd) (Result, error) {
 	}
 
 	conn := live.Connection(c.p.AccountID)
+	if conn == nil {
+		// The connection was cut between the start and now, and the program
+		// went with it.
+		return errorResult(fmt.Sprintf("Your connection was cut, and %s with it.", sw.Name)), nil
+	}
 	running := len(conn.tools)
 	left := ToolTime(conn.Target.Security, tool.Version, run.Gateway.CPUMHz, running)
 	lines := []Line{{

@@ -4,7 +4,9 @@ package game
 
 import (
 	"errors"
+	"maps"
 	"net/netip"
+	"slices"
 	"time"
 
 	"github.com/whiteravens20/darknode/internal/store"
@@ -187,7 +189,10 @@ func (e *Engine) Disconnect(account int64) (*Connection, error) {
 	return conn, nil
 }
 
-// Connection returns the player's live connection, or nil.
+// Connection returns a copy of the player's live connection, or nil. The copy
+// is the caller's own: the loop goes on changing the live one, opening and
+// closing layers and moving programs on, and nothing read from the copy may
+// race with that.
 func (e *Engine) Connection(account int64) *Connection {
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -195,7 +200,25 @@ func (e *Engine) Connection(account int64) *Connection {
 	if r == nil || r.conn == nil {
 		return nil
 	}
-	copied := *r.conn
+	return r.conn.copy()
+}
+
+// copy returns the connection with its own layers, programs, route and
+// transfer, so that it shares nothing the loop writes. The caller holds the
+// engine's lock.
+func (c *Connection) copy() *Connection {
+	copied := *c
+	copied.open = maps.Clone(c.open)
+	copied.Route = slices.Clone(c.Route)
+	copied.tools = make([]*running, 0, len(c.tools))
+	for _, t := range c.tools {
+		tool := *t
+		copied.tools = append(copied.tools, &tool)
+	}
+	if c.transfer != nil {
+		tr := *c.transfer
+		copied.transfer = &tr
+	}
 	return &copied
 }
 
