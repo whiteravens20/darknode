@@ -77,7 +77,7 @@ func (s *Server) register(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if req.Trap != "" {
-		// A bot filled the hidden field. Answer as success without making one.
+		// A bot filled the hidden field: refuse it, and say no more than that.
 		writeError(w, http.StatusBadRequest, "invalid", "Registration failed.")
 		return
 	}
