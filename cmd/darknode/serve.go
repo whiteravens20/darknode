@@ -17,7 +17,7 @@ import (
 	"github.com/whiteravens20/darknode/internal/world"
 )
 
-// worldDir is where the catalogue's data files are read from.
+// worldDirEnv names the directory the catalogue's data files are read from.
 const worldDirEnv = "DARKNODE_WORLD_DIR"
 
 func serve(ctx context.Context, args []string, getenv func(string) string) error {

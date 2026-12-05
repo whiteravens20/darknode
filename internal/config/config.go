@@ -23,7 +23,7 @@ type RegistrationMode string
 const (
 	// RegistrationOpen lets anyone register, behind proof-of-work and rate limits.
 	RegistrationOpen RegistrationMode = "open"
-	// RegistrationInvite requires an invite code made with `darknode invite create`.
+	// RegistrationInvite requires an invite code made with `darknode invite`.
 	RegistrationInvite RegistrationMode = "invite"
 	// RegistrationClosed refuses every registration; accounts come from the operator.
 	RegistrationClosed RegistrationMode = "closed"
