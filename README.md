@@ -1,13 +1,19 @@
-<img src="web/public/icon.png" alt="" width="96" align="right" />
+<div align="center">
+    <img src="web/public/icon.png" alt="DarkNode logo" width="128">
+<br /><br />
 
 # DarkNode
 
-> A self-hosted hacking simulator for the browser: break in, cover your tracks, outrun the trace.
+A self-hosted hacking simulator for the browser: break in, cover your tracks, outrun the trace.
+
+<br />
 
 [![License](https://img.shields.io/github/license/whiteravens20/darknode)](LICENSE)
 [![Test](https://github.com/whiteravens20/darknode/actions/workflows/test.yml/badge.svg)](https://github.com/whiteravens20/darknode/actions/workflows/test.yml)
 [![CodeQL](https://github.com/whiteravens20/darknode/actions/workflows/codeql.yml/badge.svg)](https://github.com/whiteravens20/darknode/actions/workflows/codeql.yml)
 [![OpenSSF Scorecard](https://api.securityscorecards.dev/projects/github.com/whiteravens20/darknode/badge)](https://scorecard.dev/viewer/?uri=github.com/whiteravens20/darknode)
+
+</div>
 
 DarkNode is a game in the line of _Uplink_ and _Hacker Evolution_. You are an
 agent with one computer and a list of addresses. You take contracts, break
