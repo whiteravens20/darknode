@@ -117,6 +117,9 @@ func (e *Env) Execute(ctx context.Context, p Player, line string) (Result, error
 			return errorResult(fmt.Sprintf("%q is handled by your terminal.", name)), nil
 		}
 	}
+	turn := e.turn(p.AccountID)
+	turn.Lock()
+	defer turn.Unlock()
 	for _, c := range commands {
 		if c.name != name {
 			continue

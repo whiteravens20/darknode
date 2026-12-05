@@ -6,6 +6,7 @@ package game
 
 import (
 	"context"
+	"sync"
 	"time"
 
 	"github.com/whiteravens20/darknode/internal/store"
@@ -24,6 +25,19 @@ type Env struct {
 	// the route a player is building and the connection they are on. It is
 	// set by NewEngine, and is nil in a test that runs no loop.
 	Engine *Engine
+
+	// turns lets one player's commands run only one at a time. A command
+	// reads the run, decides and writes, and two of the same player's
+	// commands interleaved could both act on what only one of them should:
+	// take the same contract's pay twice, or fill the board twice. Players
+	// are spread over a fixed set of locks, which costs nothing per account;
+	// two players who share one only wait out each other's few milliseconds.
+	turns [64]sync.Mutex
+}
+
+// turn is the lock a player's commands take.
+func (e *Env) turn(account int64) *sync.Mutex {
+	return &e.turns[uint64(account)%uint64(len(e.turns))]
 }
 
 // Player is the signed-in account a command or a snapshot is for.

@@ -486,3 +486,31 @@ func TestAContractIsPaidOnceHoweverOftenItIsSubmitted(t *testing.T) {
 			delivered, balance(after), after.Reputation, StartBalance+900)
 	}
 }
+
+// TestTheBoardIsFilledOnceWhenReadTwiceAtOnce reads the board from several
+// requests at the same moment. Each would fill it with the same draw, and the
+// same work standing on it twice would let one copy of a file pay two
+// contracts.
+func TestTheBoardIsFilledOnceWhenReadTwiceAtOnce(t *testing.T) {
+	env, p, ctx := start(t)
+	together(t, env, p, "missions", 12)
+
+	run, err := env.Store.ActiveRun(ctx, p.AccountID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	missions, err := env.Store.MissionsOfRun(ctx, run.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(missions) == 0 || len(missions) > MaxAvailable {
+		t.Fatalf("the board holds %d contracts, want 1 to %d", len(missions), MaxAvailable)
+	}
+	targets := map[string]bool{}
+	for _, m := range missions {
+		if targets[m.Target] {
+			t.Errorf("%s is the target of two contracts on the board", m.Target)
+		}
+		targets[m.Target] = true
+	}
+}
