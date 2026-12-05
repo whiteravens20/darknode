@@ -29,24 +29,29 @@ func spa(dir string) http.Handler {
 
 		name := strings.TrimPrefix(r.URL.Path, "/")
 		// The hashed files of a build never change under their name, so they
-		// may be cached for a long time; index.html must not be.
+		// may be cached for a long time. One that is not there is not found:
+		// the page answered in its place would be cached under its name for
+		// as long, and a browser would never ask again.
 		if strings.HasPrefix(name, "assets/") {
-			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
-		} else {
-			w.Header().Set("Cache-Control", "no-cache")
-		}
-
-		if serveFile(w, r, root, name) {
+			if !serveFile(w, r, root, name, "public, max-age=31536000, immutable") {
+				http.NotFound(w, r)
+			}
 			return
 		}
-		if !serveFile(w, r, root, "index.html") {
+
+		// index.html and the files beside it are asked for again every time.
+		if serveFile(w, r, root, name, "no-cache") {
+			return
+		}
+		if !serveFile(w, r, root, "index.html", "no-cache") {
 			http.Error(w, "the client is not available", http.StatusInternalServerError)
 		}
 	})
 }
 
-// serveFile answers with the named file of root and reports whether it did.
-func serveFile(w http.ResponseWriter, r *http.Request, root *os.Root, name string) bool {
+// serveFile answers with the named file of root, cached as cache says, and
+// reports whether it did. Nothing is written when it did not.
+func serveFile(w http.ResponseWriter, r *http.Request, root *os.Root, name, cache string) bool {
 	if !fs.ValidPath(name) {
 		return false
 	}
@@ -61,6 +66,7 @@ func serveFile(w http.ResponseWriter, r *http.Request, root *os.Root, name strin
 	defer file.Close()
 
 	// ServeContent sets the type from the name and answers a range request.
+	w.Header().Set("Cache-Control", cache)
 	http.ServeContent(w, r, info.Name(), info.ModTime(), file)
 	return true
 }

@@ -88,6 +88,16 @@ func TestStaticCaching(t *testing.T) {
 	if got := header("/"); got != "no-cache" {
 		t.Errorf("the page: %q", got)
 	}
+
+	// An asset that is not there is not found, and nothing is cached for it:
+	// the page in its place would stay under the asset's name for a year.
+	r := httptest.NewRequest(http.MethodGet, "/assets/gone.js", nil)
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	if w.Code != http.StatusNotFound || w.Header().Get("Cache-Control") != "" || w.Body.String() == "page" {
+		t.Errorf("a missing asset: %d, Cache-Control %q, body %q",
+			w.Code, w.Header().Get("Cache-Control"), w.Body.String())
+	}
 }
 
 func TestForLogIsSafe(t *testing.T) {
