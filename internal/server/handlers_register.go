@@ -174,6 +174,7 @@ func (s *Server) register(w http.ResponseWriter, r *http.Request) {
 
 	made = true
 	s.setSessionCookie(w, token)
+	s.setKnownMark(w, acct.Username, hash)
 	s.Logger.Info("account created", "account", acct.ID)
 	writeJSON(w, http.StatusOK, registerResponse{Username: acct.Username, RecoveryCodes: codes})
 }

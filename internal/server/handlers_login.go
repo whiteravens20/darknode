@@ -37,30 +37,49 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	acctKey := strings.ToLower(name)
 	now := s.Now()
 
-	// Each attempt is counted before the password is checked, and a success
-	// takes it back: requests sent at the same moment cannot all pass a check
-	// that nothing has been counted against yet. The network is asked first,
-	// so one that is being slowed down costs the account nothing.
-	if wait := s.loginNetBackoff.Attempt(netKey, now); wait > 0 {
-		writeRetryAfter(w, wait)
-		return
-	}
-	if wait := s.loginBackoff.Attempt(acctKey, now); wait > 0 {
-		writeRetryAfter(w, wait)
+	// The account is read first, because a browser's mark is checked against
+	// the password the account has now.
+	acct, err := s.Store.AccountByUsername(r.Context(), name)
+	found := err == nil
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
+		s.Logger.Error("load account", "err", err)
+		writeError(w, http.StatusInternalServerError, "internal", "Something went wrong.")
 		return
 	}
 
-	acct, err := s.Store.AccountByUsername(r.Context(), name)
-	if errors.Is(err, store.ErrNotFound) {
+	// Each attempt is counted before the password is checked, and a success
+	// takes it back: requests sent at the same moment cannot all pass a check
+	// that nothing has been counted against yet. A browser that signed in to
+	// this account before, under its present password, is held back only by
+	// its own failures, so nobody can keep a player out by failing in their
+	// name; any other is slowed by the failures of its network and of the
+	// account, the network asked first so that one being slowed down costs
+	// the account nothing.
+	known, isKnown := "", false
+	if found {
+		known, isKnown = s.knownBrowser(r, name, acct.PasswordHash)
+	}
+	if isKnown {
+		if wait := s.knownBackoff.Attempt(known, now); wait > 0 {
+			writeRetryAfter(w, wait)
+			return
+		}
+	} else {
+		if wait := s.loginNetBackoff.Attempt(netKey, now); wait > 0 {
+			writeRetryAfter(w, wait)
+			return
+		}
+		if wait := s.loginBackoff.Attempt(acctKey, now); wait > 0 {
+			writeRetryAfter(w, wait)
+			return
+		}
+	}
+
+	if !found {
 		// Spend the time of a real check, so an unknown name does not
 		// answer faster than a wrong password.
 		s.Hasher.VerifyNothing(r.Context(), req.Password)
 		writeError(w, http.StatusUnauthorized, "sign_in_failed", signInFailed)
-		return
-	}
-	if err != nil {
-		s.Logger.Error("load account", "err", err)
-		writeError(w, http.StatusInternalServerError, "internal", "Something went wrong.")
 		return
 	}
 
@@ -75,10 +94,15 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// current is the hash the account holds once this sign-in is done, which
+	// is what the browser's new mark is made for.
+	current := acct.PasswordHash
 	if rehash {
 		if hash, err := s.Hasher.Hash(r.Context(), req.Password); err == nil {
 			if err := s.Store.SetPasswordHash(r.Context(), acct.ID, hash); err != nil {
 				s.Logger.Error("store rehashed password", "account", acct.ID, "err", err)
+			} else {
+				current = hash
 			}
 		}
 	}
@@ -89,9 +113,16 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "internal", "Something went wrong.")
 		return
 	}
-	s.loginBackoff.Reset(acctKey)
-	s.loginNetBackoff.Reset(netKey)
+	// A known browser's success leaves the account's count alone: those are
+	// failures from elsewhere, and they are not forgiven by the owner.
+	if isKnown {
+		s.knownBackoff.Reset(known)
+	} else {
+		s.loginBackoff.Reset(acctKey)
+		s.loginNetBackoff.Reset(netKey)
+	}
 	s.setSessionCookie(w, token)
+	s.setKnownMark(w, acct.Username, current)
 	writeJSON(w, http.StatusOK, loginResponse{Username: acct.Username})
 }
 
@@ -190,6 +221,7 @@ func (s *Server) recoverAccount(w http.ResponseWriter, r *http.Request) {
 	s.recoverBackoff.Reset(netKey)
 	s.loginBackoff.Reset(strings.ToLower(name))
 	s.setSessionCookie(w, token)
+	s.setKnownMark(w, acct.Username, hash)
 	left, err := s.Store.RecoveryCodesLeft(r.Context(), acct.ID)
 	if err != nil {
 		s.Logger.Error("count recovery codes", "account", acct.ID, "err", err)

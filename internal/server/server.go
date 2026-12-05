@@ -51,8 +51,9 @@ type Server struct {
 	regMu                      sync.Mutex
 	regHour, regDay, regGlobal *auth.Window
 	// Slow-downs: sign-in per account and per network, and recovery and
-	// invite codes per network.
-	loginBackoff, loginNetBackoff, recoverBackoff, inviteBackoff *auth.Backoff
+	// invite codes per network. knownBackoff counts the failures of a
+	// browser that signed in to the account before, by its mark, instead.
+	loginBackoff, loginNetBackoff, recoverBackoff, inviteBackoff, knownBackoff *auth.Backoff
 
 	hub *Hub
 	// engine is the simulation: it advances the world and counts the time
@@ -80,6 +81,7 @@ func New(o Options) *Server {
 		loginNetBackoff: auth.NewBackoff(10, 30*time.Second, 15*time.Minute),
 		recoverBackoff:  auth.NewBackoff(3, 30*time.Second, 15*time.Minute),
 		inviteBackoff:   auth.NewBackoff(3, 30*time.Second, 15*time.Minute),
+		knownBackoff:    auth.NewBackoff(5, 30*time.Second, 15*time.Minute),
 		hub:             NewHub(5, 5000),
 		commands:        newCommandLog(),
 	}
@@ -130,7 +132,7 @@ func (s *Server) Background(ctx context.Context) {
 			for _, w := range []*auth.Window{s.regHour, s.regDay, s.regGlobal} {
 				w.Prune(now)
 			}
-			for _, b := range []*auth.Backoff{s.loginBackoff, s.loginNetBackoff, s.recoverBackoff, s.inviteBackoff} {
+			for _, b := range []*auth.Backoff{s.loginBackoff, s.loginNetBackoff, s.recoverBackoff, s.inviteBackoff, s.knownBackoff} {
 				b.Prune(now)
 			}
 			s.Puzzle.Prune(now)

@@ -648,8 +648,13 @@ func (ts *testServer) solvedChallenge() (string, string, time.Duration) {
 // post sends one JSON request without failing the test, so that it can run
 // beside others in goroutines, and returns the status and the error code.
 func (ts *testServer) post(path string, body any) (int, string) {
+	return ts.postWith(ts.http, path, body)
+}
+
+// postWith is post from the browser c.
+func (ts *testServer) postWith(c *http.Client, path string, body any) (int, string) {
 	raw, _ := json.Marshal(body)
-	resp, err := ts.http.Post(ts.URL+path, "application/json", strings.NewReader(string(raw)))
+	resp, err := c.Post(ts.URL+path, "application/json", strings.NewReader(string(raw)))
 	if err != nil {
 		return 0, err.Error()
 	}
@@ -752,8 +757,9 @@ func (ts *testServer) tryRegister(username, password, invite string) (int, strin
 func TestSignInsSentAtOnceAreSlowedDown(t *testing.T) {
 	ts := newTestServer(t)
 	ts.registerPlayer("agent", "correct horse battery")
+	attacker := ts.stranger() // a browser that never signed in to the account
 	statuses := atOnce(12, func(i int) int {
-		status, _ := ts.post("/api/auth/login", map[string]string{
+		status, _ := ts.postWith(attacker, "/api/auth/login", map[string]string{
 			"username": "agent", "password": fmt.Sprintf("wrong guess %d", i),
 		})
 		return status
@@ -836,5 +842,104 @@ func TestAStreamEndsWhenItsSessionIsGone(t *testing.T) {
 	}
 	if kind, _ := stream.next(); kind != "ended" {
 		t.Errorf("after the session was ended the stream sent %q, want ended", kind)
+	}
+}
+
+// stranger returns another browser: a client with cookies of its own.
+func (ts *testServer) stranger() *http.Client {
+	ts.t.Helper()
+	jar, err := cookiejar.New(nil)
+	if err != nil {
+		ts.t.Fatal(err)
+	}
+	return &http.Client{Jar: jar}
+}
+
+// signIn tries a name and a password from the browser c.
+func (ts *testServer) signIn(c *http.Client, username, password string) int {
+	status, _ := ts.postWith(c, "/api/auth/login", map[string]string{"username": username, "password": password})
+	return status
+}
+
+// TestAPlayerCannotBeKeptOutFromElsewhere: wrong passwords sent in a player's
+// name from another browser slow down every browser that has not signed in to
+// the account, but not the player's own, which carries the mark of its last
+// sign-in.
+func TestAPlayerCannotBeKeptOutFromElsewhere(t *testing.T) {
+	ts := newTestServer(t)
+	ts.registerPlayer("agent", "correct horse battery")
+	if status, _ := ts.do(http.MethodPost, "/api/auth/logout", "{}"); status != http.StatusOK {
+		t.Fatalf("sign out: %d", status)
+	}
+
+	attacker := ts.stranger()
+	for i := range 12 {
+		ts.signIn(attacker, "agent", fmt.Sprintf("wrong guess %d", i))
+	}
+	if status := ts.signIn(attacker, "agent", "correct horse battery"); status != http.StatusTooManyRequests {
+		t.Errorf("a browser that never signed in, after the failures: %d, want to be slowed down", status)
+	}
+	if status := ts.signIn(ts.http, "agent", "correct horse battery"); status != http.StatusOK {
+		t.Errorf("the player's own browser was kept out by somebody else's failures: %d", status)
+	}
+}
+
+// TestAKnownBrowserMarkHelpsOnlyItsOwnAccount: a mark is bound to the account
+// it was given for, and is worth nothing for another.
+func TestAKnownBrowserMarkHelpsOnlyItsOwnAccount(t *testing.T) {
+	ts := newTestServer(t)
+	ts.registerPlayer("victim", "correct horse battery")
+	ts.registerPlayer("agent", "correct horse battery") // this browser's mark is now agent's
+
+	attacker := ts.stranger()
+	for i := range 12 {
+		ts.signIn(attacker, "victim", fmt.Sprintf("wrong guess %d", i))
+	}
+	if status := ts.signIn(ts.http, "victim", "correct horse battery"); status != http.StatusTooManyRequests {
+		t.Errorf("agent's mark let a browser past victim's slow-down: %d", status)
+	}
+}
+
+// TestAKnownBrowserIsSlowedByItsOwnFailures: the mark spares a browser the
+// failures of others, not its own.
+func TestAKnownBrowserIsSlowedByItsOwnFailures(t *testing.T) {
+	ts := newTestServer(t)
+	ts.registerPlayer("agent", "correct horse battery")
+	for i := range 5 {
+		if status := ts.signIn(ts.http, "agent", fmt.Sprintf("wrong guess %d", i)); status != http.StatusUnauthorized {
+			t.Fatalf("free failure %d of the known browser: %d", i+1, status)
+		}
+	}
+	if status := ts.signIn(ts.http, "agent", "wrong guess 6"); status != http.StatusTooManyRequests {
+		t.Errorf("a sixth failure right after, from the known browser: %d, want to be slowed down", status)
+	}
+}
+
+// TestAMarkEndsWithThePasswordItWasGivenUnder: a recovery sets a new password,
+// and every mark given under the old one stops counting, so marks gathered by
+// somebody who once knew the password are worth nothing afterwards. The
+// browser that recovered the account gets a mark of its own.
+func TestAMarkEndsWithThePasswordItWasGivenUnder(t *testing.T) {
+	ts := newTestServer(t)
+	registered := ts.registerPlayer("agent", "correct horse battery")
+	codes, _ := registered["recovery_codes"].([]any)
+	code, _ := codes[0].(string)
+
+	recovering := ts.stranger()
+	if status, why := ts.postWith(recovering, "/api/auth/recover", map[string]string{
+		"username": "agent", "code": code, "password": "a new password entirely",
+	}); status != http.StatusOK {
+		t.Fatalf("recover: %d %s", status, why)
+	}
+
+	attacker := ts.stranger()
+	for i := range 12 {
+		ts.signIn(attacker, "agent", fmt.Sprintf("wrong guess %d", i))
+	}
+	if status := ts.signIn(ts.http, "agent", "a new password entirely"); status != http.StatusTooManyRequests {
+		t.Errorf("a mark given under the old password still let a browser past the slow-down: %d", status)
+	}
+	if status := ts.signIn(recovering, "agent", "a new password entirely"); status != http.StatusOK {
+		t.Errorf("the browser that recovered the account was kept out: %d", status)
 	}
 }
