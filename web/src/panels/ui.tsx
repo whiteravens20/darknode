@@ -1,9 +1,13 @@
 // Copyright (C) 2026 White Ravens. AGPL-3.0-only with an additional term; see LICENSE and NOTICE.
 
 import { type ReactNode, useState } from 'react';
+import type { Line } from '../api';
 
 /** Command is what a panel does with a click: it sends the line a player would type. */
 export type Command = (line: string) => void;
+
+/** Ask sends a line whose answer the panel shows itself, and hands the answer back. */
+export type Ask = (line: string) => Promise<Line[]>;
 
 /** PanelButton is a button that sends one command, or asks before one that cannot be undone. */
 export function PanelButton({

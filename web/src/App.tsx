@@ -39,6 +39,7 @@ export function App() {
   // A click in a panel runs through the terminal, as if it had been typed.
   const terminal = useRef<TerminalHandle>(null);
   const send = useCallback((line: string) => terminal.current?.send(line), []);
+  const ask = useCallback((line: string) => terminal.current?.ask(line) ?? Promise.resolve([]), []);
   const focusLine = useCallback(() => terminal.current?.focus(), []);
 
   if (!ready) return <div className="p-6 font-mono text-sm text-neutral-500">Loading…</div>;
@@ -57,7 +58,9 @@ export function App() {
           run={snapshot?.run ?? null}
           ended={snapshot?.ended ?? null}
         />
-        {snapshot?.run && <SidePanel run={snapshot.run} onCommand={send} onFocusLine={focusLine} />}
+        {snapshot?.run && (
+          <SidePanel run={snapshot.run} onCommand={send} onAsk={ask} onFocusLine={focusLine} />
+        )}
       </div>
     </div>
   );

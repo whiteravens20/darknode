@@ -1,14 +1,25 @@
 // Copyright (C) 2026 White Ravens. AGPL-3.0-only with an additional term; see LICENSE and NOTICE.
 
-import type { FileEntry, RunState } from '../api';
-import { AskFirst, type Command, Heading, Note, PanelButton } from './ui';
+import { useState } from 'react';
+import type { FileEntry, Line, RunState } from '../api';
+import { type Ask, AskFirst, type Command, Heading, Note, PanelButton } from './ui';
 
 /**
  * FilesPanel is what `ls` shows of the server the player is on, with a button
  * for each thing the player can do to a file. Destroying one asks first: it
  * cannot be undone, and a contract may need the file.
  */
-export function FilesPanel({ run, onCommand }: { run: RunState; onCommand: Command }) {
+export function FilesPanel({
+  run,
+  onCommand,
+  onAsk,
+}: {
+  run: RunState;
+  onCommand: Command;
+  onAsk: Ask;
+}) {
+  // The file opened in the panel, with what the server answered for it.
+  const [open, setOpen] = useState<{ path: string; lines: Line[] } | null>(null);
   const connection = run.connection;
   if (connection === null) return <Note>Not connected.</Note>;
   const target = run.target;
@@ -23,7 +34,17 @@ export function FilesPanel({ run, onCommand }: { run: RunState; onCommand: Comma
       ) : (
         <ul className="divide-y divide-neutral-900">
           {target.files.map((file) => (
-            <FileRow key={file.path} file={file} root={connection.root} onCommand={onCommand} />
+            <FileRow
+              key={file.path}
+              file={file}
+              root={connection.root}
+              onCommand={onCommand}
+              onRead={() => {
+                void onAsk(`cat ${file.path}`).then((lines) => setOpen({ path: file.path, lines }));
+              }}
+              shown={open?.path === file.path ? open.lines : null}
+              onClose={() => setOpen(null)}
+            />
           ))}
         </ul>
       )}
@@ -35,10 +56,17 @@ function FileRow({
   file,
   root,
   onCommand,
+  onRead,
+  shown,
+  onClose,
 }: {
   file: FileEntry;
   root: boolean;
   onCommand: Command;
+  onRead: () => void;
+  /** shown is what the server answered for the file opened here, or null. */
+  shown: Line[] | null;
+  onClose: () => void;
 }) {
   const marks = [
     file.sensitive && 'sensitive',
@@ -54,9 +82,7 @@ function FileRow({
       </div>
       <p className="text-xs text-neutral-400">{marks.length > 0 ? marks.join(' · ') : 'plain'}</p>
       <div className="mt-1 flex flex-wrap items-center gap-2">
-        {file.readable && !file.encrypted && (
-          <PanelButton onClick={() => onCommand(`cat ${file.path}`)}>Read</PanelButton>
-        )}
+        {file.readable && !file.encrypted && <PanelButton onClick={onRead}>Read</PanelButton>}
         {file.readable && !file.on_gateway && (
           <PanelButton onClick={() => onCommand(`cp ${file.path}`)}>
             Copy to your gateway
@@ -71,6 +97,29 @@ function FileRow({
           />
         )}
       </div>
+      {shown && (
+        <div
+          role="region"
+          aria-label={`Contents of ${file.path}`}
+          className="mt-2 border border-neutral-800 bg-neutral-900/40 p-2"
+        >
+          {/* The first line of the answer is the file's own path; the rest is
+              what is in it, or why it cannot be read. */}
+          <pre className="text-xs whitespace-pre-wrap text-neutral-200">
+            {shown
+              .filter((line) => line.kind !== 'head')
+              .map((line, i) => (
+                <span key={i} className={line.kind === 'error' ? 'text-rose-400' : ''}>
+                  {line.text.replace(/^ {2}/, '')}
+                  {'\n'}
+                </span>
+              ))}
+          </pre>
+          <div className="mt-1">
+            <PanelButton onClick={onClose}>Close</PanelButton>
+          </div>
+        </div>
+      )}
     </li>
   );
 }

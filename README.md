@@ -176,8 +176,9 @@ where the keyboard stays in the command line after a command and a selection
 on the screen survives to be copied; and the panel beside it, where a click on
 a server, a layer, a program, a file, the log, a contract or the shop sends
 the command a player would type, printed in the terminal and kept in its
-history, without taking the keyboard from a line being typed, and destroying
-a file, dropping a contract or spending money asks first; and the map, which
+history, without taking the keyboard from a line being typed, a file read from
+the panel opens there, and destroying a file, dropping a contract or spending
+money asks first; and the map, which
 draws the known servers, the route and the connection, names a server with the
 pointer on it, spreads over the terminal and folds back with Esc, and where a
 server is picked with the mouse or the keyboard — so a client that asks the

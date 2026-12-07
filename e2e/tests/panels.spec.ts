@@ -80,7 +80,14 @@ test('the panel sends the commands a player would type', async ({ page }) => {
     const opening = panel.getByRole('listitem').filter({ hasText: '/pub/opening.txt' });
     await opening.getByRole('button', { name: 'Read' }).click();
     await expect(screen(page).getByText('> cat /pub/opening.txt')).toBeVisible();
-    await expect(screen(page).getByText(/Branch hours and the forms/)).toBeVisible();
+    // What is in the file opens in the panel; the terminal says where it
+    // went, and does not print it twice.
+    const contents = panel.getByRole('region', { name: 'Contents of /pub/opening.txt' });
+    await expect(contents).toContainText('Branch hours and the forms');
+    await expect(screen(page).getByText('Shown in the panel.')).toBeVisible();
+    expect(await terminal(page)).not.toContain('Branch hours and the forms');
+    await contents.getByRole('button', { name: 'Close' }).click();
+    await expect(contents).toBeHidden();
 
     const daybook = panel.getByRole('listitem').filter({ hasText: '/data/daybook.db' });
     await daybook.getByRole('button', { name: 'Copy to your gateway' }).click();

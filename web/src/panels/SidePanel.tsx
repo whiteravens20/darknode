@@ -10,7 +10,7 @@ import { LogPanel } from './Log';
 import { MapPanel } from './Map';
 import { ProgramsPanel } from './Programs';
 import { ServersPanel } from './Servers';
-import type { Command } from './ui';
+import type { Ask, Command } from './ui';
 
 const TABS = [
   { id: 'servers', label: 'Servers' },
@@ -53,10 +53,12 @@ const NETWORK: ReadonlySet<TabId> = new Set<TabId>([
 export function SidePanel({
   run,
   onCommand,
+  onAsk,
   onFocusLine,
 }: {
   run: RunState;
   onCommand: Command;
+  onAsk: Ask;
   onFocusLine: () => void;
 }) {
   const [tab, setTab] = useState<TabId>('servers');
@@ -167,7 +169,7 @@ export function SidePanel({
         {tab === 'servers' && <ServersPanel run={run} onCommand={command} />}
         {tab === 'map' && <MapPanel run={run} onCommand={command} wide={wide} onSpread={spread} />}
         {tab === 'connection' && <ConnectionPanel run={run} onCommand={command} />}
-        {tab === 'files' && <FilesPanel run={run} onCommand={command} />}
+        {tab === 'files' && <FilesPanel run={run} onCommand={command} onAsk={onAsk} />}
         {tab === 'log' && <LogPanel run={run} onCommand={command} />}
         {tab === 'contracts' && <ContractsPanel run={run} onCommand={command} />}
         {tab === 'bank' && <BankPanel run={run} />}

@@ -30,10 +30,24 @@ const kindClass: Record<string, string> = {
 /** Commands the terminal answers itself, without asking the server. */
 const LOCAL = new Set(CLIENT_COMMANDS.map((c) => c.name));
 
+/** Queued is a line waiting its turn, and whoever waits for its answer. */
+interface Queued {
+  line: string;
+  /** toPanel says the answer is shown in a panel, not printed here. */
+  toPanel: boolean;
+  answered: (lines: Line[]) => void;
+}
+
 /** TerminalHandle is what the rest of the page may ask of the terminal. */
 export interface TerminalHandle {
   /** send runs a line as if it had been typed, for a click elsewhere on the page. */
   send: (line: string) => void;
+  /**
+   * ask runs a line for a panel that shows the answer itself: the line is
+   * printed and kept like any other, the answer goes to the panel, and only a
+   * refusal is printed here as well.
+   */
+  ask: (line: string) => Promise<Line[]>;
   /**
    * focus brings the keyboard back to the command line, for a click elsewhere
    * that sends nothing. A selection on the page is left alone, so that it can
@@ -103,7 +117,7 @@ export function Terminal({
   // A line sent while another is still being answered waits here, and the
   // lines go in the order they were typed: none is lost for having been typed
   // quickly.
-  const queue = useRef<string[]>([]);
+  const queue = useRef<Queued[]>([]);
   const running = useRef(false);
 
   function submit(raw: string) {
@@ -112,7 +126,7 @@ export function Terminal({
     setOptions([]);
     setHistoryAt(null);
     if (line === '') return;
-    enqueue(line);
+    void enqueue(line, false);
   }
 
   /**
@@ -123,19 +137,26 @@ export function Terminal({
    */
   function send(line: string) {
     field.current?.focus();
-    enqueue(line);
+    void enqueue(line, false);
+  }
+  function ask(line: string): Promise<Line[]> {
+    field.current?.focus();
+    return enqueue(line, true);
   }
   useImperativeHandle(ref, () => ({
     send,
+    ask,
     focus: () => {
       if (window.getSelection()?.isCollapsed ?? true) field.current?.focus();
     },
   }));
 
-  function enqueue(line: string) {
+  function enqueue(line: string, toPanel: boolean): Promise<Line[]> {
     setHistory((h) => (h[h.length - 1] === line ? h : [...h, line]));
-    queue.current.push(line);
-    if (!running.current) void drain();
+    return new Promise((answered) => {
+      queue.current.push({ line, toPanel, answered });
+      if (!running.current) void drain();
+    });
   }
 
   async function drain() {
@@ -143,7 +164,10 @@ export function Terminal({
     setBusy(true);
     try {
       for (let next = queue.current.shift(); next !== undefined; next = queue.current.shift()) {
-        if (!(await run(next))) {
+        const { go, lines: answer } = await run(next.line, next.toPanel);
+        next.answered(answer);
+        if (!go) {
+          for (const left of queue.current) left.answered([]);
           queue.current = [];
           break;
         }
@@ -156,34 +180,41 @@ export function Terminal({
   }
 
   /**
-   * run prints one line and carries it out. It reports false once the session
-   * is over, so that nothing typed after it is sent.
+   * run prints one line, carries it out and hands back the answer. It reports
+   * go false once the session is over, so that nothing typed after it is sent.
+   * An answer meant for a panel is shown there, and only a refusal is printed
+   * here as well.
    */
-  async function run(line: string): Promise<boolean> {
+  async function run(line: string, toPanel: boolean): Promise<{ go: boolean; lines: Line[] }> {
     print([{ text: `> ${line}` }]);
 
     const word = line.split(/\s+/)[0]?.toLowerCase() ?? '';
     if (LOCAL.has(word)) {
       await clientCommand(word);
-      return word !== 'logout';
+      return { go: word !== 'logout', lines: [] };
     }
 
     try {
       // Each command carries an id of its own, so a request the browser has
       // to repeat cannot run the line twice.
       const { lines: out } = await api.command(line, crypto.randomUUID());
-      print([...out, { text: '' }]);
-      return true;
+      if (toPanel && !out.some((l) => l.kind === 'error')) {
+        print([{ text: '  Shown in the panel.', kind: 'dim' }, { text: '' }]);
+      } else {
+        print([...out, { text: '' }]);
+      }
+      return { go: true, lines: out };
     } catch (e) {
       if (e instanceof ApiError && e.status === 401) {
         onSignedOut();
-        return false;
+        return { go: false, lines: [] };
       }
-      print([
-        { text: e instanceof Error ? e.message : 'Something went wrong.', kind: 'error' },
-        { text: '' },
-      ]);
-      return true;
+      const said: Line = {
+        text: e instanceof Error ? e.message : 'Something went wrong.',
+        kind: 'error',
+      };
+      print([said, { text: '' }]);
+      return { go: true, lines: [said] };
     }
   }
 
