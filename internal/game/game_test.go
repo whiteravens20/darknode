@@ -120,6 +120,7 @@ servers:
   - id: fort-main
     name: Fort Holdings
     ip: 172.16.0.9
+    location: { x: 70, y: 20 }
     security: 2
     proxy: true
     firewall: true
@@ -371,6 +372,15 @@ func TestSnapshot(t *testing.T) {
 	for _, k := range s.Run.Known {
 		if k.IP == "" || k.Name == "" {
 			t.Errorf("a known server without its address or name: %+v", k)
+		}
+	}
+
+	// Each known server is placed on the map where the catalogue puts it.
+	for _, k := range s.Run.Known {
+		ip, _ := addr(k.IP)
+		server, ok := env.World.ServerByIP(ip)
+		if !ok || k.X != server.Location.X || k.Y != server.Location.Y {
+			t.Errorf("%s went out at (%v, %v), want where the catalogue puts it", k.IP, k.X, k.Y)
 		}
 	}
 

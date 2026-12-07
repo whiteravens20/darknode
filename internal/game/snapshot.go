@@ -104,6 +104,10 @@ type KnownView struct {
 	// an address on its own tells a player nothing more than its name.
 	Probe *ProbeView `json:"probe"`
 	Root  bool       `json:"root"`
+	// X and Y are where the server stands on the world map, each from 0 to
+	// 100: the map shows the servers the run knows, and only those.
+	X float64 `json:"x"`
+	Y float64 `json:"y"`
 }
 
 // ProbeView is what a probe shows of a server: its type, its security, and
@@ -153,7 +157,7 @@ func (e *Env) knownViews(r *store.Run) []KnownView {
 		if !ok {
 			continue // a server removed from the catalogue since the run began
 		}
-		v := KnownView{IP: s.IP.String(), Name: s.Name, Root: r.HasRoot(s.ID)}
+		v := KnownView{IP: s.IP.String(), Name: s.Name, Root: r.HasRoot(s.ID), X: s.Location.X, Y: s.Location.Y}
 		if k.Probed {
 			v.Probe = probeView(s)
 		}
