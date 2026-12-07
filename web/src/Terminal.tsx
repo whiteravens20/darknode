@@ -126,7 +126,12 @@ export function Terminal({
   return (
     <div
       className="flex min-h-0 flex-1 cursor-text flex-col bg-neutral-950 p-4 font-mono text-sm"
-      onClick={() => field.current?.focus()}
+      onClick={() => {
+        // A click brings the keyboard back to the command line, but not the
+        // one that ends a selection: that would throw the selected text away
+        // before it could be copied.
+        if (window.getSelection()?.isCollapsed ?? true) field.current?.focus();
+      }}
     >
       <div className="min-h-0 flex-1 overflow-y-auto">
         {lines.map((line, i) => (
