@@ -512,7 +512,9 @@ func (e *Env) connect(ctx context.Context, c cmd) (Result, error) {
 			Text: "  What it keeps to itself is still behind root, like anywhere else.",
 			Kind: KindDim,
 		})
-		return Result{Lines: lines}, nil
+		// A public service is up at once, so its files go out now; any other
+		// server's go out when the loop has finished the handshake.
+		return Result{Changed: true, Lines: lines}, nil
 	}
 	lines = append(lines,
 		Line{Text: fmt.Sprintf("Connected without root. In the way: %s.", probeView(target).layersText()), Kind: KindOK},
@@ -545,7 +547,7 @@ func (e *Env) disconnect(ctx context.Context, c cmd) (Result, error) {
 			Kind: KindDim,
 		})
 	}
-	return Result{Lines: lines}, nil
+	return Result{Changed: true, Lines: lines}, nil
 }
 
 // ls and cat are the two things root is for in this milestone: seeing what a
@@ -556,16 +558,9 @@ func (e *Env) ls(ctx context.Context, c cmd) (Result, error) {
 	if c.conn.State != StateConnected {
 		return errorResult("The connection is still coming up."), nil
 	}
-	// What this run destroyed is not there any more, for this run alone.
-	gone, err := e.Store.DeletedFiles(ctx, c.run.ID, c.conn.Target.ID)
+	files, err := e.filesOn(ctx, c.run, c.conn.Target, c.conn.Root)
 	if err != nil {
 		return Result{}, err
-	}
-	var files []world.File
-	for _, f := range c.conn.Target.Files {
-		if _, deleted := gone[f.Path]; !deleted {
-			files = append(files, f)
-		}
 	}
 	if len(files) == 0 {
 		return Result{Lines: []Line{{Text: "Nothing on this machine.", Kind: KindDim}}}, nil
@@ -579,8 +574,11 @@ func (e *Env) ls(ctx context.Context, c cmd) (Result, error) {
 		if f.Encrypted {
 			marks = append(marks, "encrypted")
 		}
-		if !e.mayRead(c.conn, f) {
+		if !f.Readable {
 			marks = append(marks, "needs root")
+		}
+		if f.OnGateway {
+			marks = append(marks, "on your gateway")
 		}
 		what := "plain"
 		if len(marks) > 0 {
@@ -618,6 +616,7 @@ func (e *Env) cat(ctx context.Context, c cmd) (Result, error) {
 		// Reading what needed root is an act against the server, so it is
 		// one of the things that starts a trace. Reading what a public
 		// service publishes is not: looking around is safe.
+		written := false
 		if !c.conn.Target.Type().Public() || f.Sensitive {
 			if live, err := e.live(); err == nil {
 				live.ArmTrace(c.p.AccountID, c.run)
@@ -625,8 +624,11 @@ func (e *Env) cat(ctx context.Context, c cmd) (Result, error) {
 			if err := e.logAct(ctx, c.run.ID, c.conn, ActionRead, f.Sensitive); err != nil {
 				return Result{}, err
 			}
+			written = true
 		}
-		out := Result{Lines: []Line{{Text: f.Path, Kind: KindHead}}}
+		// A read the server wrote down is a new line in its log, which the
+		// panel shows.
+		out := Result{Changed: written, Lines: []Line{{Text: f.Path, Kind: KindHead}}}
 		for _, line := range strings.Split(strings.TrimRight(f.Content, "\n"), "\n") {
 			out.Lines = append(out.Lines, Line{Text: "  " + line})
 		}
@@ -639,10 +641,7 @@ func (e *Env) cat(ctx context.Context, c cmd) (Result, error) {
 // have. A public service hands out what is not sensitive; everything else
 // needs root, which is what the password layer gives.
 func (e *Env) mayRead(conn *Connection, f world.File) bool {
-	if conn.Root {
-		return true
-	}
-	return conn.Target.Type().Public() && !f.Sensitive
+	return readable(conn.Target, conn.Root, f)
 }
 
 func (e *Env) traceCmd(_ context.Context, c cmd) (Result, error) {

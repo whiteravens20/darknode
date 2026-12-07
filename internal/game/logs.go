@@ -89,7 +89,7 @@ func (e *Env) logCmd(ctx context.Context, c cmd) (Result, error) {
 		return e.wipeLog(ctx, c)
 	}
 
-	entries, err := e.Store.LogsOn(ctx, c.run.ID, c.conn.Target.ID)
+	entries, err := e.logOn(ctx, c.run, c.conn.Target)
 	if err != nil {
 		return Result{}, err
 	}
@@ -100,15 +100,11 @@ func (e *Env) logCmd(ctx context.Context, c cmd) (Result, error) {
 	}
 	var rows [][]string
 	for _, entry := range entries {
-		from := entry.SourceIP
-		if from == "" {
-			from = "your gateway"
-		}
 		state := "stands"
-		if entry.Wiped() {
-			state = fmt.Sprintf("cleared with v%d", entry.WipedWith)
+		if entry.Wiped > 0 {
+			state = fmt.Sprintf("cleared with v%d", entry.Wiped)
 		}
-		rows = append(rows, []string{FormatWorldTime(entry.WorldTime), entry.Action, from, state})
+		rows = append(rows, []string{FormatWorldTime(entry.When), entry.Action, entry.From, state})
 	}
 	out := Result{Lines: tableLines([]string{"WHEN", "WHAT", "FROM", "STATE"}, KindHead, rows)}
 	out.Lines = append(out.Lines, Line{
@@ -168,5 +164,5 @@ func (e *Env) wipeLog(ctx context.Context, c cmd) (Result, error) {
 			Line{Text: "The trace was following that hop. The trail ends here.", Kind: KindOK},
 			Line{Text: "  It has nothing left to follow, and it has stopped.", Kind: KindDim})
 	}
-	return Result{Lines: lines}, nil
+	return Result{Changed: true, Lines: lines}, nil
 }

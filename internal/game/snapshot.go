@@ -76,6 +76,9 @@ type RunView struct {
 	// Trace is the trace coming down the route, or null when none runs. It
 	// outlives the connection: being thrown off the target does not stop it.
 	Trace *TraceView `json:"trace"`
+	// Target is the server the player is connected to, its files and its
+	// log, or null while there is no connection up.
+	Target *TargetView `json:"target"`
 }
 
 // ServerView is a server as the player knows it: the address and the name,
@@ -306,6 +309,9 @@ func (e *Env) RunState(ctx context.Context, p Player) (*RunView, error) {
 		v.Route = serverViews(e.Engine.Route(p.AccountID))
 		v.Connection = e.Engine.ConnectionView(p.AccountID)
 		v.Trace = e.Engine.TraceView(p.AccountID)
+		if v.Target, err = e.targetView(ctx, r, v.Connection); err != nil {
+			return nil, err
+		}
 	} else {
 		v.Route = []ServerView{}
 	}

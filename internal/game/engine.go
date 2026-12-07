@@ -185,7 +185,7 @@ func (e *Engine) Run(ctx context.Context) {
 // run the trace caught. The advancing itself is step, which touches no
 // database at all.
 func (e *Engine) tick(ctx context.Context, dt time.Duration, now time.Time) {
-	finished, busted, dropped, copied := e.step(dt, now)
+	finished, busted, dropped, copied, stale := e.step(dt, now)
 	for _, f := range finished {
 		if f.tool.Layer != LayerPassword {
 			continue
@@ -223,6 +223,8 @@ func (e *Engine) tick(ctx context.Context, dt time.Duration, now time.Time) {
 		e.out.Publish(f.account, DeltaAlert, AlertDelta{
 			Text: fmt.Sprintf("%s is on your gateway.", f.path), Kind: KindOK,
 		})
+		// The file is marked as taken, and the copy is a new line in the log.
+		e.publishRun(ctx, f.account)
 	}
 	for _, d := range dropped {
 		// The grace ran out with nobody watching, or an administrator cut the
@@ -238,6 +240,11 @@ func (e *Engine) tick(ctx context.Context, dt time.Duration, now time.Time) {
 		if _, err := e.env.OpenInvestigation(ctx, run, d.conn.Target, d.conn.Route); err != nil && ctx.Err() == nil {
 			e.log.Error("open an investigation after a dropped connection", "run", run.ID, "err", err)
 		}
+		// The server it was on is gone from the run's state.
+		e.publishRun(ctx, d.account)
+	}
+	for _, account := range stale {
+		e.publishRun(ctx, account)
 	}
 	for _, b := range busted {
 		if err := e.env.Store.EndRun(ctx, b.runID, b.at, store.OutcomeBusted); err != nil && ctx.Err() == nil {
@@ -281,12 +288,15 @@ type droppedConnection struct {
 // programs that finished and the runs the trace caught. It touches the
 // database never and the clock once, so a tick costs the same whether one
 // player is online or a hundred.
-func (e *Engine) step(dt time.Duration, now time.Time) ([]finishedTool, []bustedRun, []droppedConnection, []copiedFile) {
+func (e *Engine) step(dt time.Duration, now time.Time) ([]finishedTool, []bustedRun, []droppedConnection, []copiedFile, []int64) {
 	minute := e.env.Clock.Now(now).Truncate(time.Minute)
 
 	// Deltas go out after the lock is given up: the hub takes a lock of its
 	// own, and the loop must never hold two at once.
 	var connected, traced []int64
+	// stale are the accounts whose whole run state has to go out again: what
+	// changed is read from the database, which step never touches.
+	var stale []int64
 	var done []finishedTool
 	var busted []bustedRun
 	var dropped []droppedConnection
@@ -332,6 +342,8 @@ func (e *Engine) step(dt time.Duration, now time.Time) ([]finishedTool, []busted
 			r.conn.State = StateConnected
 			r.conn.reported = now
 			connected = append(connected, account)
+			// The files of the server can be listed now.
+			stale = append(stale, account)
 			continue
 		}
 		if r.conn != nil {
@@ -405,6 +417,11 @@ func (e *Engine) step(dt time.Duration, now time.Time) ([]finishedTool, []busted
 						fmt.Sprintf("Somebody on %s noticed and closed the %s again.",
 							r.conn.Target.Name, layer), KindError})
 					connected = append(connected, account)
+					if layer == LayerPassword {
+						// Without root on this connection the files that
+						// needed it cannot be read, and the log is shut.
+						stale = append(stale, account)
+					}
 				}
 			}
 		}
@@ -435,7 +452,7 @@ func (e *Engine) step(dt time.Duration, now time.Time) ([]finishedTool, []busted
 	if moved && watching > 0 {
 		e.out.Broadcast(DeltaWorld, WorldDelta{WorldTime: minute.UTC()})
 	}
-	return done, busted, dropped, copied
+	return done, busted, dropped, copied, stale
 }
 
 // alert is a line the game says of its own accord, queued until the lock is
