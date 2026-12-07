@@ -80,10 +80,11 @@ These are the controls the code keeps, so you know what to test against.
 
 - Put it behind a reverse proxy that terminates TLS, and leave
   `DARKNODE_COOKIE_SECURE` at `true`. The proxy has to pass the browser's
-  `Host` header on unchanged: the server checks each request's origin against
-  the host it was sent to, so without it the page loads but every sign-in,
-  sign-up and command is refused. With plain nginx that takes
-  `proxy_set_header Host $host;`.
+  `Host` header on as it came, port included: the server checks each request's
+  origin against the host it was sent to, so otherwise the page loads but
+  every sign-in, sign-up and command is refused. With nginx that is
+  `proxy_set_header Host $http_host;`; `$host` drops the port and works only on
+  the default port, 443.
 - Keep `secrets/` to yourself: the directory is what protects the files on the
   host. Back up `server_secret` with the database, because every recovery and
   invite code is tied to it.
