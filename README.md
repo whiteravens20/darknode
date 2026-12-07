@@ -173,13 +173,13 @@ contract done with the logs cleared on the target and the relay, until it
 pays, and a file taken from a bank with the logs left standing, until a fine
 arrives; the same with no relay in the way, until an arrest ends the run, and
 the screen that says how it ended stays through a reload until a new run
-starts; a sign-up with an invite on an instance that takes only invites; one
-with the hidden trap field filled in, which is refused; one over plain HTTP,
-which says why no account can be made there; the terminal itself, where the
-keyboard stays in the command line after a command and a selection
-on the screen survives to be copied; and the panel beside it, where a click on
-a server, a layer, a program, a file, the log, a contract or the shop sends
-the command a player would type, printed in the terminal and kept in its
+starts, on a clean terminal; a sign-up with an invite on an instance that takes
+only invites; one with the hidden trap field filled in, which is refused; one
+over plain HTTP, which says why no account can be made there; the terminal
+itself, where the keyboard stays in the command line after a command and a
+selection on the screen survives to be copied; and the panel beside it, where a
+click on a server, a layer, a program, a file, the log, a contract or the shop
+sends the command a player would type, printed in the terminal and kept in its
 history, without taking the keyboard from a line being typed, a file read from
 the panel opens there, a record read there has its fields changed in place, a
 value the server refuses stays in the form with the reason, a change typed in
