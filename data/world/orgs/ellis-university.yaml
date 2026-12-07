@@ -34,7 +34,7 @@ servers:
     name: Ellis University, Library Network
     ip: 192.0.2.11
     security: 2
-    location: { x: 51, y: 19 }
+    location: { x: 49, y: 22 }
     files:
       - path: /pub/catalogue.txt
         size_mb: 3

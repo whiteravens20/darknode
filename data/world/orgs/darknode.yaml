@@ -2,7 +2,7 @@ id: darknode
 name: DarkNode
 type: DARKNODE_TEST
 faction: UNDERGROUND
-location: { x: 42, y: 38 }
+location: { x: 38, y: 42 }
 servers:
   - id: practice-machine
     name: DarkNode Practice Machine

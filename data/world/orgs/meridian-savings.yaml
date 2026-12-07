@@ -42,7 +42,7 @@ servers:
     name: Meridian Savings, Branch Terminal
     ip: 172.16.10.9
     security: 2
-    location: { x: 58, y: 33 }
+    location: { x: 56, y: 37 }
     files:
       - path: /pub/opening.txt
         size_mb: 1

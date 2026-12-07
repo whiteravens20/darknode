@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"math"
 	"net/netip"
 	"path"
 	"regexp"
@@ -130,6 +131,8 @@ func Load(fsys fs.FS) (*World, error) {
 	} else {
 		v.start(w, &wf)
 	}
+
+	v.spacing(w)
 
 	if err := v.err(); err != nil {
 		return nil, err
@@ -267,6 +270,25 @@ func (v *validator) org(w *World, orgIDs map[string]string, file string, of *org
 		}
 	}
 	w.Orgs = append(w.Orgs, org)
+}
+
+// MinSpacing is how far apart, at least, two servers stand on the world map,
+// in the map's units. Closer than that their dots run into each other, and so
+// does what a click on one of them picks.
+const MinSpacing = 6.0
+
+// spacing keeps every two servers at least MinSpacing apart on the map. A
+// server with no place of its own stands where its organisation does, so an
+// organisation of several servers places each of them.
+func (v *validator) spacing(w *World) {
+	for i, a := range w.Servers {
+		for _, b := range w.Servers[i+1:] {
+			if d := math.Hypot(a.Location.X-b.Location.X, a.Location.Y-b.Location.Y); d < MinSpacing {
+				v.add("servers %s and %s stand %.1f apart on the map; keep them at least %g apart",
+					a.ID, b.ID, d, MinSpacing)
+			}
+		}
+	}
 }
 
 func (v *validator) point(where, field string, p Point) {

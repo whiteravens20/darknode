@@ -107,9 +107,9 @@ name: Test Carrier
 type: ISP
 location: { x: 30, y: 30 }
 servers:
-  - { id: relay-1, name: Test Relay One, ip: 203.0.113.50, security: 2 }
-  - { id: relay-2, name: Test Relay Two, ip: 203.0.113.51, security: 2 }
-  - { id: relay-3, name: Test Relay Three, ip: 203.0.113.52, security: 2 }
+  - { id: relay-1, name: Test Relay One, ip: 203.0.113.50, security: 2, location: { x: 30, y: 70 } }
+  - { id: relay-2, name: Test Relay Two, ip: 203.0.113.51, security: 2, location: { x: 40, y: 70 } }
+  - { id: relay-3, name: Test Relay Three, ip: 203.0.113.52, security: 2, location: { x: 50, y: 70 } }
 `)},
 		"orgs/fort.yaml": {Data: []byte(`
 id: fort

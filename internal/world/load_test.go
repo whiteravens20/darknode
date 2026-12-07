@@ -128,6 +128,11 @@ func TestLoadReportsManyProblems(t *testing.T) {
 		"unknown yaml key": {"orgs/academy.yaml",
 			string(base()["orgs/academy.yaml"].Data) + "colour: green\n",
 			"field colour not found"},
+		// Two servers on top of each other on the map cannot be told apart,
+		// nor clicked one without the other.
+		"servers too close": {"orgs/bank.yaml",
+			strings.Replace(string(base()["orgs/bank.yaml"].Data), "location: { x: 60, y: 30 }", "location: { x: 44, y: 36 }", 1),
+			"apart on the map"},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
