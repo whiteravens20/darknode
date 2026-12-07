@@ -201,11 +201,19 @@ export function SignIn({
             />
           )}
           {mode === 'register' && (
+            // The trap: nobody sees it, so only a bot fills it in. Its name
+            // means nothing to a browser's autofill, and the data attributes
+            // tell the common password managers to leave it alone, so that a
+            // person's sign-up is never refused for what their tools typed.
             <input
               aria-hidden
               tabIndex={-1}
               autoComplete="off"
-              name="website"
+              name="dn-extra"
+              data-1p-ignore=""
+              data-lpignore="true"
+              data-bwignore="true"
+              data-form-type="other"
               value={trap}
               onChange={(e) => setTrap(e.target.value)}
               className="absolute left-[-9999px] h-0 w-0"

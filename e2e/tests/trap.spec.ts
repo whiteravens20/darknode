@@ -12,7 +12,19 @@ test('a sign-up with the hidden field filled in is refused', async ({ page }) =>
   await page.getByRole('button', { name: 'New agent' }).click();
   await page.getByLabel('Agent name').fill(agentName());
   await page.getByLabel('New password').fill(password);
-  await page.locator('input[name="website"]').fill('https://example.com', { force: true });
+  const trap = page.locator('input[name="dn-extra"]');
+  // A person's own tools must not fill it for them: autofill and the common
+  // password managers are told to keep out.
+  for (const [name, value] of [
+    ['autocomplete', 'off'],
+    ['data-1p-ignore', ''],
+    ['data-lpignore', 'true'],
+    ['data-bwignore', 'true'],
+    ['data-form-type', 'other'],
+  ] as const) {
+    await expect(trap).toHaveAttribute(name, value);
+  }
+  await trap.fill('https://example.com', { force: true });
   await page.locator('form').getByRole('button', { name: 'Create the account' }).click();
 
   await expect(page.getByText('Registration failed.')).toBeVisible();
