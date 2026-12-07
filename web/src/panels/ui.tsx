@@ -1,6 +1,6 @@
 // Copyright (C) 2026 White Ravens. AGPL-3.0-only with an additional term; see LICENSE and NOTICE.
 
-import type { ReactNode } from 'react';
+import { type ReactNode, useState } from 'react';
 
 /** Command is what a panel does with a click: it sends the line a player would type. */
 export type Command = (line: string) => void;
@@ -28,6 +28,59 @@ export function PanelButton({
       {children}
     </button>
   );
+}
+
+/**
+ * AskFirst is the button for a click that cannot be undone and costs
+ * something — a file destroyed, a contract dropped, money spent. The first
+ * click only asks; the command goes out with the answer. What destroys
+ * something is drawn in the colour of danger; spending money is not.
+ */
+export function AskFirst({
+  label,
+  question,
+  confirm,
+  keep = 'Keep it',
+  tone = 'danger',
+  onConfirm,
+}: {
+  label: string;
+  question: string;
+  confirm: string;
+  keep?: string;
+  tone?: 'ok' | 'danger';
+  onConfirm: () => void;
+}) {
+  const [asking, setAsking] = useState(false);
+  if (!asking) {
+    return (
+      <PanelButton tone={tone} onClick={() => setAsking(true)}>
+        {label}…
+      </PanelButton>
+    );
+  }
+  return (
+    <>
+      <span className={`text-xs ${tone === 'danger' ? 'text-rose-300' : 'text-neutral-300'}`}>
+        {question}
+      </span>
+      <PanelButton
+        tone={tone}
+        onClick={() => {
+          setAsking(false);
+          onConfirm();
+        }}
+      >
+        {confirm}
+      </PanelButton>
+      <PanelButton onClick={() => setAsking(false)}>{keep}</PanelButton>
+    </>
+  );
+}
+
+/** dollars writes an amount of money the way the game does. */
+export function dollars(amount: number): string {
+  return `${amount < 0 ? '-' : ''}$${Math.abs(amount).toLocaleString('en')}`;
 }
 
 /** Note is what a panel says when it has nothing else to show. */

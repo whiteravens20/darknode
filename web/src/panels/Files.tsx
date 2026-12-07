@@ -1,8 +1,7 @@
 // Copyright (C) 2026 White Ravens. AGPL-3.0-only with an additional term; see LICENSE and NOTICE.
 
-import { useState } from 'react';
 import type { FileEntry, RunState } from '../api';
-import { type Command, Heading, Note, PanelButton } from './ui';
+import { AskFirst, type Command, Heading, Note, PanelButton } from './ui';
 
 /**
  * FilesPanel is what `ls` shows of the server the player is on, with a button
@@ -41,7 +40,6 @@ function FileRow({
   root: boolean;
   onCommand: Command;
 }) {
-  const [asking, setAsking] = useState(false);
   const marks = [
     file.sensitive && 'sensitive',
     file.encrypted && 'encrypted',
@@ -64,26 +62,14 @@ function FileRow({
             Copy to your gateway
           </PanelButton>
         )}
-        {root &&
-          (asking ? (
-            <>
-              <span className="text-xs text-rose-300">Destroy it for good?</span>
-              <PanelButton
-                tone="danger"
-                onClick={() => {
-                  setAsking(false);
-                  onCommand(`rm ${file.path}`);
-                }}
-              >
-                Destroy
-              </PanelButton>
-              <PanelButton onClick={() => setAsking(false)}>Keep it</PanelButton>
-            </>
-          ) : (
-            <PanelButton tone="danger" onClick={() => setAsking(true)}>
-              Destroy…
-            </PanelButton>
-          ))}
+        {root && (
+          <AskFirst
+            label="Destroy"
+            question="Destroy it for good?"
+            confirm="Destroy"
+            onConfirm={() => onCommand(`rm ${file.path}`)}
+          />
+        )}
       </div>
     </li>
   );

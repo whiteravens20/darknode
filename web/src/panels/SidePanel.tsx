@@ -2,9 +2,12 @@
 
 import { useEffect, useState } from 'react';
 import type { RunState } from '../api';
+import { BankPanel } from './Bank';
 import { ConnectionPanel } from './Connection';
+import { ContractsPanel } from './Contracts';
 import { FilesPanel } from './Files';
 import { LogPanel } from './Log';
+import { ProgramsPanel } from './Programs';
 import { ServersPanel } from './Servers';
 import type { Command } from './ui';
 
@@ -13,15 +16,26 @@ const TABS = [
   { id: 'connection', label: 'Connection' },
   { id: 'files', label: 'Files' },
   { id: 'log', label: 'Log' },
+  { id: 'contracts', label: 'Contracts' },
+  { id: 'bank', label: 'Bank' },
+  { id: 'programs', label: 'Programs' },
 ] as const;
 
 type TabId = (typeof TABS)[number]['id'];
 
+/** The tabs about the network, which follow the connection. */
+const NETWORK: ReadonlySet<TabId> = new Set<TabId>(['servers', 'connection', 'files', 'log']);
+
 /**
- * SidePanel holds the panels beside the terminal, one tab at a time. Opening
- * a connection brings its tab up and closing it brings the servers back, which
- * is where the next click is. The panel can be put away, for a table wider
- * than the terminal beside it.
+ * SidePanel holds the panels beside the terminal, one tab at a time, and can
+ * be put away, for a table wider than the terminal beside it.
+ *
+ * Which tab follows the connection depends on who asked for it. A connection
+ * asked for from the panel brings its tab up from wherever the click was, as
+ * the next click is there. One that only arrives — typed in the terminal, or
+ * cut by the server — moves the player from a tab about the network alone:
+ * the connection's when it opens, the servers' when it closes; somebody
+ * reading the board or the shop is left there.
  *
  * A click in the panel gives the keyboard back to the command line, as a click
  * on the terminal does, even one that sends nothing: after picking a tab, the
@@ -40,7 +54,16 @@ export function SidePanel({
   const [tab, setTab] = useState<TabId>('servers');
   const [hidden, setHidden] = useState(false);
   const target = run.connection?.target.ip ?? null;
-  useEffect(() => setTab(target === null ? 'servers' : 'connection'), [target]);
+  useEffect(() => {
+    setTab((current) =>
+      NETWORK.has(current) ? (target === null ? 'servers' : 'connection') : current,
+    );
+  }, [target]);
+
+  const command: Command = (line) => {
+    if (/^connect\s/.test(line)) setTab('connection');
+    onCommand(line);
+  };
 
   if (hidden) {
     return (
@@ -65,7 +88,11 @@ export function SidePanel({
       }}
       className="flex w-[26rem] shrink-0 flex-col border-l border-neutral-800 font-mono text-sm"
     >
-      <div role="tablist" aria-label="Panels" className="flex border-b border-neutral-800">
+      <div
+        role="tablist"
+        aria-label="Panels"
+        className="flex flex-wrap border-b border-neutral-800"
+      >
         {TABS.map((t) => (
           <button
             key={t.id}
@@ -99,10 +126,13 @@ export function SidePanel({
         aria-labelledby={`tab-${tab}`}
         className="min-h-0 flex-1 overflow-y-auto p-3"
       >
-        {tab === 'servers' && <ServersPanel run={run} onCommand={onCommand} />}
-        {tab === 'connection' && <ConnectionPanel run={run} onCommand={onCommand} />}
-        {tab === 'files' && <FilesPanel run={run} onCommand={onCommand} />}
-        {tab === 'log' && <LogPanel run={run} onCommand={onCommand} />}
+        {tab === 'servers' && <ServersPanel run={run} onCommand={command} />}
+        {tab === 'connection' && <ConnectionPanel run={run} onCommand={command} />}
+        {tab === 'files' && <FilesPanel run={run} onCommand={command} />}
+        {tab === 'log' && <LogPanel run={run} onCommand={command} />}
+        {tab === 'contracts' && <ContractsPanel run={run} onCommand={command} />}
+        {tab === 'bank' && <BankPanel run={run} />}
+        {tab === 'programs' && <ProgramsPanel run={run} onCommand={command} />}
       </div>
     </aside>
   );

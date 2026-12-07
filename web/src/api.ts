@@ -208,6 +208,45 @@ export interface RunState {
   trace: Trace | null;
   /** target is the server the player is on, once the connection is up. */
   target: TargetState | null;
+  /** contracts are the board and the player's own, or null before anybody looked at the board. */
+  contracts: Contract[] | null;
+  accounts: BankAccount[];
+  shop: ShopItem[];
+}
+
+/**
+ * Contract is a contract as the board shows it. An offer carries only what
+ * the board prints; the address and the time left come with taking it on.
+ */
+export interface Contract {
+  /** number is the contract's number for `mission accept <#>` and the rest. */
+  number: number;
+  work: string;
+  target: string;
+  reward: number;
+  /** reputation is what the contract asks of the player's name. */
+  reputation: number;
+  yours: boolean;
+  address?: string;
+  left?: string;
+}
+
+/** BankAccount is one of the run's accounts. */
+export interface BankAccount {
+  bank: string;
+  clean: number;
+  dirty: number;
+  primary: boolean;
+}
+
+/** ShopItem is a program as the shop sells it to this run. */
+export interface ShopItem {
+  id: string;
+  name: string;
+  description: string;
+  /** owned is the newest version the player has, 0 for none. */
+  owned: number;
+  for_sale: { version: number; price: number }[];
 }
 
 /** CommandInfo is how a command is written and what it needs, for the terminal's hints. */
