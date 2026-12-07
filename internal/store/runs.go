@@ -637,11 +637,15 @@ const (
 
 // Mission is one contract, generated for one run from the catalogue.
 type Mission struct {
-	ID                 int64
-	RunID              int64
-	Kind               string
-	Target             string
-	File               string
+	ID     int64
+	RunID  int64
+	Kind   string
+	Target string
+	File   string
+	// Field and Value are, for a contract to change data, the field of the
+	// record and the value it wants written there.
+	Field              string
+	Value              string
 	Client             string
 	Difficulty         string
 	Reward             int64
@@ -659,10 +663,10 @@ type Mission struct {
 // AddMissions writes new contracts onto the board.
 func (s *Store) AddMissions(ctx context.Context, missions []Mission) error {
 	for _, m := range missions {
-		if _, err := s.pool.Exec(ctx, `INSERT INTO mission (run_id, kind, target, file, client,
+		if _, err := s.pool.Exec(ctx, `INSERT INTO mission (run_id, kind, target, file, field, value, client,
 				difficulty, reward, reputation_required, reputation_gain, deadline, state, created_at)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
-			m.RunID, m.Kind, m.Target, m.File, m.Client, m.Difficulty, m.Reward,
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`,
+			m.RunID, m.Kind, m.Target, m.File, m.Field, m.Value, m.Client, m.Difficulty, m.Reward,
 			m.ReputationRequired, m.ReputationGain, m.Deadline, m.State, m.CreatedAt); err != nil {
 			return err
 		}
@@ -673,13 +677,13 @@ func (s *Store) AddMissions(ctx context.Context, missions []Mission) error {
 // MissionsOfRun returns the run's contracts: what is on the board and what it
 // has taken on, oldest first.
 func (s *Store) MissionsOfRun(ctx context.Context, runID int64) ([]Mission, error) {
-	return collect(ctx, s, `SELECT id, run_id, kind, target, file, client, difficulty, reward,
+	return collect(ctx, s, `SELECT id, run_id, kind, target, file, field, value, client, difficulty, reward,
 			reputation_required, reputation_gain, deadline, state, accepted_at_exposure,
 			accepted_at, created_at
 		FROM mission WHERE run_id = $1 ORDER BY id`, runID,
 		func(row pgx.CollectableRow) (Mission, error) {
 			var m Mission
-			err := row.Scan(&m.ID, &m.RunID, &m.Kind, &m.Target, &m.File, &m.Client, &m.Difficulty,
+			err := row.Scan(&m.ID, &m.RunID, &m.Kind, &m.Target, &m.File, &m.Field, &m.Value, &m.Client, &m.Difficulty,
 				&m.Reward, &m.ReputationRequired, &m.ReputationGain, &m.Deadline, &m.State,
 				&m.AcceptedAtExposure, &m.AcceptedAt, &m.CreatedAt)
 			return m, err

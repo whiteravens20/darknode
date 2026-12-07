@@ -4,6 +4,7 @@ package game
 
 import (
 	"context"
+	"math/rand/v2"
 	"slices"
 	"strings"
 	"testing"
@@ -95,5 +96,115 @@ func TestARecordIsChangedWithRoot(t *testing.T) {
 	}
 	if tr, _ := e.Trace(account); tr == nil {
 		t.Error("changing a record started no trace")
+	}
+}
+
+// TestAContractToChangeDataIsDoneByChangingIt: the value written after the
+// contract was taken on is what counts, not one written before, and only
+// while the record is still there.
+func TestAContractToChangeDataIsDoneByChangingIt(t *testing.T) {
+	env, now, accounts := engineEnv(t, "agent")
+	e := NewEngine(env, &recorder{}, quietLogger())
+	ctx := context.Background()
+	account := accounts[0]
+	p := Player{AccountID: account, Username: "agent"}
+	run, err := env.Store.ActiveRun(ctx, account)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := env.Store.AddMissions(ctx, []store.Mission{{
+		RunID: run.ID, Kind: MissionChange, Target: register, File: record, Field: "status", Value: "deceased",
+		Client: "Somebody", Difficulty: "TRIVIAL", Reward: 700, ReputationGain: 1,
+		State: store.MissionAvailable, CreatedAt: env.Now(),
+	}, {
+		RunID: run.ID, Kind: MissionChange, Target: register, File: record, Field: "employer", Value: "Home Bank",
+		Client: "Somebody", Difficulty: "TRIVIAL", Reward: 700, ReputationGain: 1,
+		State: store.MissionAvailable, CreatedAt: env.Now(),
+	}, {
+		RunID: run.ID, Kind: MissionChange, Target: register, File: record, Field: "status", Value: "suspended",
+		Client: "Somebody", Difficulty: "TRIVIAL", Reward: 700, ReputationGain: 1,
+		State: store.MissionAvailable, CreatedAt: env.Now(),
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	onTarget(t, env, e, now, account, register)
+
+	// Written before the contract was taken on, the value does not count.
+	say(t, env, p, ctx, "edit "+record+` employer="Home Bank"`)
+	*now = now.Add(Tick)
+	say(t, env, p, ctx, "mission accept 2")
+	if out := say(t, env, p, ctx, "mission submit 2"); !strings.Contains(out, "written before you took the contract") {
+		t.Errorf("submitting what was written beforehand:\n%s", out)
+	}
+
+	if out := say(t, env, p, ctx, "mission accept 1"); !strings.Contains(out, "Taken on: set status to deceased in "+record) {
+		t.Fatalf("accepting the contract:\n%s", out)
+	}
+	if out := say(t, env, p, ctx, "mission submit 1"); !strings.Contains(out, `does not read "deceased" yet`) {
+		t.Errorf("submitting without having done it:\n%s", out)
+	}
+	*now = now.Add(Tick)
+	say(t, env, p, ctx, "edit "+record+" status=deceased")
+	if out := say(t, env, p, ctx, "mission submit 1"); !strings.Contains(out, "Delivered") || !strings.Contains(out, "$700") {
+		t.Errorf("submitting after doing it:\n%s", out)
+	}
+
+	// A record changed and then destroyed reads nothing.
+	say(t, env, p, ctx, "mission accept 3")
+	*now = now.Add(Tick)
+	say(t, env, p, ctx, "edit "+record+" status=suspended")
+	say(t, env, p, ctx, "rm "+record)
+	if out := say(t, env, p, ctx, "mission submit 3"); !strings.Contains(out, "a record that is gone reads nothing") {
+		t.Errorf("submitting a change to a record destroyed since:\n%s", out)
+	}
+}
+
+// TestTheBoardAsksForChangesARecordCanTake: a contract to change data asks
+// for one of the values the field may be given, never the one it holds in
+// this run, and never on a record this run destroyed.
+func TestTheBoardAsksForChangesARecordCanTake(t *testing.T) {
+	env, p, ctx := start(t)
+	run, err := env.Store.ActiveRun(ctx, p.AccountID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	run.Reputation = 25 // every band, the register's included
+	draw := func(holds map[string]string, gone map[string]bool) []store.Mission {
+		var drawn []store.Mission
+		for seed := range uint64(400) {
+			if m, ok := env.drawMission(run, rand.New(rand.NewPCG(seed, 1)), map[string]bool{}, gone, holds, false); ok {
+				drawn = append(drawn, m)
+			}
+		}
+		return drawn
+	}
+	asked := map[string]bool{}
+	for _, m := range draw(map[string]string{}, map[string]bool{}) {
+		if m.Kind != MissionChange {
+			continue
+		}
+		asked[m.Field+"="+m.Value] = true
+		if m.Target != register || m.File != record {
+			t.Errorf("a change was asked of %s %s", m.Target, m.File)
+		}
+	}
+	for _, want := range []string{"status=deceased", "status=suspended", "employer=Home Bank"} {
+		if !asked[want] {
+			t.Errorf("the board never asked for %s; it asked for %v", want, asked)
+		}
+	}
+
+	// A value the field holds already is not asked for.
+	holds := map[string]string{register + "\x00" + record + "\x00status": "deceased"}
+	for _, m := range draw(holds, map[string]bool{}) {
+		if m.Kind == MissionChange && m.Field == "status" && m.Value == "deceased" {
+			t.Fatal("the board asked for a value the field holds already")
+		}
+	}
+	// Nor anything of a record this run destroyed.
+	for _, m := range draw(map[string]string{}, map[string]bool{register + "\x00" + record: true}) {
+		if m.Kind == MissionChange {
+			t.Fatalf("the board asked for a change to a record that is gone: %+v", m)
+		}
 	}
 }

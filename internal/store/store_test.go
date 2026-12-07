@@ -503,3 +503,34 @@ func TestAFieldKeepsTheLastValueWritten(t *testing.T) {
 		t.Errorf("another run sees %+v (%v)", edits, err)
 	}
 }
+
+// TestAContractToChangeDataKeepsWhatItWants: the field of the record and the
+// value wanted there come back with the contract.
+func TestAContractToChangeDataKeepsWhatItWants(t *testing.T) {
+	s := storetest.Open(t)
+	ctx := context.Background()
+	a, err := s.CreateAccount(ctx, newAccount("player"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	run, err := s.CreateRun(ctx, store.NewRun{
+		AccountID: a.ID,
+		Gateway:   store.Gateway{CPUMHz: 2000, RAMMB: 4096, ModemMbps: 100, StorageMB: 256000, NICCount: 2, Security: 1},
+		Bank:      "home-bank",
+		Balance:   100,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.AddMissions(ctx, []store.Mission{{
+		RunID: run, Kind: "CHANGE_DATA", Target: "registry", File: "/records/one.rec",
+		Field: "status", Value: "deceased", Client: "Somebody", Difficulty: "TRIVIAL",
+		Reward: 500, ReputationGain: 1, State: store.MissionAvailable, CreatedAt: time.Now(),
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	missions, err := s.MissionsOfRun(ctx, run)
+	if err != nil || len(missions) != 1 || missions[0].Field != "status" || missions[0].Value != "deceased" {
+		t.Errorf("the contract came back as %+v (%v)", missions, err)
+	}
+}

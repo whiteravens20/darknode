@@ -31,6 +31,8 @@ const (
 const (
 	MissionSteal   = "STEAL_FILE"
 	MissionDestroy = "DESTROY_FILE"
+	// MissionChange asks for a value written into a field of a record.
+	MissionChange = "CHANGE_DATA"
 )
 
 // difficulty is a band of contract: what it pays, what it asks of the
@@ -85,13 +87,22 @@ func (e *Env) fillBoard(ctx context.Context, run *store.Run) ([]store.Mission, b
 	if err != nil {
 		return nil, false, err
 	}
+	// Nor is a contract asking for a value a field already holds.
+	edits, err := e.Store.FieldEdits(ctx, run.ID)
+	if err != nil {
+		return nil, false, err
+	}
+	holds := map[string]string{}
+	for _, ed := range edits {
+		holds[ed.Server+"\x00"+ed.Path+"\x00"+ed.Field] = ed.Value
+	}
 
 	var fresh []store.Mission
 	for i := len(missions); standing < MaxAvailable; i++ {
 		// One stream of numbers per run, per draw: the same run drawing its
 		// fourth contract always draws the same one.
 		dice := rand.New(rand.NewPCG(uint64(run.ID), uint64(i)))
-		m, ok := e.drawMission(run, dice, taken, gone, false)
+		m, ok := e.drawMission(run, dice, taken, gone, holds, false)
 		if !ok {
 			break // the catalogue has nothing left this player could take on
 		}
@@ -106,7 +117,7 @@ func (e *Env) fillBoard(ctx context.Context, run *store.Run) ([]store.Mission, b
 	// happens, one contract is drawn that they can actually take.
 	if !withinReach(missions, fresh, run.Reputation) {
 		dice := rand.New(rand.NewPCG(uint64(run.ID), uint64(len(missions)+len(fresh)+1)))
-		if m, ok := e.drawMission(run, dice, taken, gone, true); ok {
+		if m, ok := e.drawMission(run, dice, taken, gone, holds, true); ok {
 			fresh = append(fresh, m)
 		}
 	}
@@ -187,7 +198,7 @@ func withinReach(standing, fresh []store.Mission, reputation int) bool {
 
 // drawMission makes one contract for the run. With reach set, it stays inside
 // what the player's name can take instead of reaching a band above it.
-func (e *Env) drawMission(run *store.Run, dice *rand.Rand, taken, gone map[string]bool, reach bool) (store.Mission, bool) {
+func (e *Env) drawMission(run *store.Run, dice *rand.Rand, taken, gone map[string]bool, holds map[string]string, reach bool) (store.Mission, bool) {
 	// A band the player's name can carry, with a chance of one above it: a
 	// board of nothing but easy work is no board at all.
 	var bands []difficulty
@@ -210,29 +221,61 @@ func (e *Env) drawMission(run *store.Run, dice *rand.Rand, taken, gone map[strin
 		file   world.File
 	}
 	var pool []candidate
+	// A change asks for one of the values a field may be given, never the
+	// one it holds in this run already.
+	type change struct {
+		server       *world.Server
+		file         world.File
+		field, value string
+	}
+	var changes []change
 	for _, s := range e.World.Servers {
 		if s.Type().Public() || taken[s.ID] ||
 			s.Security < band.minSecurity || s.Security > band.maxSecurity {
 			continue
 		}
 		for _, f := range s.Files {
-			if f.Sensitive && !f.Encrypted && !gone[s.ID+"\x00"+f.Path] {
+			if gone[s.ID+"\x00"+f.Path] {
+				continue
+			}
+			if f.Sensitive && !f.Encrypted {
 				pool = append(pool, candidate{server: s, file: f})
+			}
+			for _, field := range f.Fields {
+				now, edited := holds[s.ID+"\x00"+f.Path+"\x00"+field.Name]
+				if !edited {
+					now = field.Value
+				}
+				for _, w := range field.Wanted {
+					if w != now {
+						changes = append(changes, change{server: s, file: f, field: field.Name, value: w})
+					}
+				}
 			}
 		}
 	}
-	if len(pool) == 0 {
+	if len(pool) == 0 && len(changes) == 0 {
 		return store.Mission{}, false
 	}
-	pick := pool[dice.IntN(len(pool))]
-
+	// The dice are only asked about a change when there is one to make, so a
+	// world without records draws exactly the work it drew before.
 	kind := MissionSteal
-	if dice.IntN(2) == 0 {
-		kind = MissionDestroy
+	var pick candidate
+	var wanted change
+	if len(changes) > 0 && (len(pool) == 0 || dice.IntN(3) == 0) {
+		kind = MissionChange
+		wanted = changes[dice.IntN(len(changes))]
+		pick = candidate{server: wanted.server, file: wanted.file}
+	} else {
+		pick = pool[dice.IntN(len(pool))]
+		if dice.IntN(2) == 0 {
+			kind = MissionDestroy
+		}
 	}
 	reward := band.minReward + int64(dice.IntN(int(band.maxReward-band.minReward+1)))
 	return store.Mission{
 		RunID: run.ID, Kind: kind, Target: pick.server.ID, File: pick.file.Path,
+		Field: wanted.field, Value: wanted.value,
 		Client: e.client(dice, pick.server), Difficulty: band.name, Reward: reward,
 		ReputationRequired: band.reputationRequired, ReputationGain: band.reputationGain,
 		Deadline: int64(band.deadlineHours) * GameHour,
@@ -300,8 +343,11 @@ func (e *Env) missions(ctx context.Context, c cmd) (Result, error) {
 
 // missionWork says what a contract asks for, in the player's words.
 func (e *Env) missionWork(m store.Mission) string {
-	if m.Kind == MissionDestroy {
+	switch m.Kind {
+	case MissionDestroy:
 		return "destroy " + m.File
+	case MissionChange:
+		return fmt.Sprintf("set %s to %s in %s", m.Field, m.Value, m.File)
 	}
 	return "steal " + m.File
 }
@@ -492,6 +538,31 @@ func (e *Env) missionDone(ctx context.Context, run *store.Run, m store.Mission) 
 			return false, "That was already gone before you took the contract.", nil
 		}
 		return true, "", nil
+
+	case MissionChange:
+		// A destroyed record reads nothing, whatever was written into it.
+		gone, err := e.Store.DeletedFiles(ctx, run.ID, m.Target)
+		if err != nil {
+			return false, "", err
+		}
+		if _, deleted := gone[m.File]; deleted {
+			return false, fmt.Sprintf("%s was destroyed: a record that is gone reads nothing.", m.File), nil
+		}
+		edits, err := e.Store.FieldEdits(ctx, run.ID)
+		if err != nil {
+			return false, "", err
+		}
+		for _, ed := range edits {
+			if ed.Server != m.Target || ed.Path != m.File || ed.Field != m.Field || ed.Value != m.Value {
+				continue
+			}
+			if m.AcceptedAt != nil && ed.EditedAt.Before(*m.AcceptedAt) {
+				return false, "That was written before you took the contract. Write it again.", nil
+			}
+			return true, "", nil
+		}
+		return false, fmt.Sprintf("%s in %s does not read %q yet. `edit %s %s=...` on %s, with root.",
+			m.Field, m.File, m.Value, m.File, m.Field, e.serverName(m.Target)), nil
 	}
 	return false, "Nobody knows what that contract wanted.", nil
 }
