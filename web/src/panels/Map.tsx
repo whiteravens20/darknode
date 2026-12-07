@@ -13,6 +13,8 @@ import { type Command, Note, PanelButton } from './ui';
  */
 export function MapPanel({ run, onCommand }: { run: RunState; onCommand: Command }) {
   const [picked, setPicked] = useState<string | null>(null);
+  // The server under the pointer, or with the keyboard on it, is named.
+  const [pointed, setPointed] = useState<string | null>(null);
   const byIP = new Map(run.known.map((s) => [s.ip, s]));
   const connection = run.connection;
   // Every run puts its gateway in a place of its own, clear of the servers.
@@ -88,6 +90,8 @@ export function MapPanel({ run, onCommand }: { run: RunState; onCommand: Command
             onRoute={onRoute.has(server.ip)}
             connected={connection?.target.ip === server.ip}
             traced={tracedAt === server.name}
+            pointed={server.ip === pointed}
+            onPoint={(on) => setPointed((now) => (on ? server.ip : now === server.ip ? null : now))}
             onPick={() => setPicked(server.ip === picked ? null : server.ip)}
           />
         ))}
@@ -143,6 +147,8 @@ function Node({
   onRoute,
   connected,
   traced,
+  pointed,
+  onPoint,
   onPick,
 }: {
   server: KnownServer;
@@ -150,6 +156,8 @@ function Node({
   onRoute: boolean;
   connected: boolean;
   traced: boolean;
+  pointed: boolean;
+  onPoint: (on: boolean) => void;
   onPick: () => void;
 }) {
   const states = [
@@ -180,9 +188,12 @@ function Node({
       aria-pressed={picked}
       onClick={onPick}
       onKeyDown={key}
+      onMouseEnter={() => onPoint(true)}
+      onMouseLeave={() => onPoint(false)}
+      onFocus={() => onPoint(true)}
+      onBlur={() => onPoint(false)}
       className="cursor-pointer outline-none"
     >
-      <title>{`${server.name} (${server.ip})`}</title>
       {/* A target a little bigger than the dot. The two servers closest
           together in the world stand 2.8 apart, so the targets never overlap. */}
       <circle cx={server.x} cy={server.y} r={1.4} fill="transparent" />
@@ -213,7 +224,7 @@ function Node({
         className={`${fill} ${onRoute ? 'stroke-amber-300' : 'stroke-transparent'}`}
         strokeWidth={0.6}
       />
-      {(picked || connected) && (
+      {(picked || connected || pointed) && (
         <text
           x={server.x}
           y={server.y - 3.2}

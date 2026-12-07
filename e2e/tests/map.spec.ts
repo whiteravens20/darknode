@@ -20,6 +20,15 @@ test('the map shows the known servers, the route and the connection', async ({ p
     await expect(map.getByRole('button')).toHaveCount(5);
   });
 
+  await test.step('a server is named with the pointer on it, and only then', async () => {
+    const name = map.getByText('InterNIC Registry', { exact: true });
+    await expect(name).toBeHidden();
+    await map.getByRole('button', { name: /^InterNIC Registry, / }).hover();
+    await expect(name).toBeVisible();
+    await page.mouse.move(0, 0);
+    await expect(name).toBeHidden();
+  });
+
   await test.step('a server picked on the map is added to the route', async () => {
     await map.getByRole('button', { name: /^DarkNode Practice Machine, 10\.0\.0\.1,/ }).click();
     await panel.getByRole('button', { name: 'Add to the route' }).click();
