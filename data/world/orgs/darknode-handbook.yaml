@@ -76,8 +76,8 @@ servers:
           The way in has layers, and the server decides their order: the proxy
           first, then the firewall, then the password. `tools` lists your
           programs and `run <program>` sets one to work. The password layer is
-          what gives you root, and root is what lets you read, copy, change
-          and destroy.
+          what gives you root, and root is what lets you read, copy, change,
+          plant and destroy.
 
           A monitor is not a layer in the way. It makes the trace against you
           much faster, and MonitorMask hides you from it — run it first, and
@@ -163,7 +163,7 @@ servers:
           term, and an internet provider longer still. What you did matters
           too: reading something somebody marked sensitive is one thing,
           taking a copy worse, changing a record or destroying a file worse
-          again.
+          again, and planting evidence on somebody worst of all.
 
           A break-in with every log cleared and nothing loud done is silence.
           That is what clean means here.
@@ -173,16 +173,17 @@ servers:
           WORK, MONEY, AND WHAT YOU OWE
 
           `missions` is the board: a few contracts at a time, each naming a
-          machine and a file on it. `mission accept <#>` takes one on, and it
-          comes with the address of its target. `mission submit <#>` delivers
-          it, and `mission abandon <#>` drops it — whoever was paying
+          machine and what is wanted there. `mission accept <#>` takes one on,
+          and it comes with the address of its target. `mission submit <#>`
+          delivers it, and `mission abandon <#>` drops it — whoever was paying
           remembers that.
 
           A contract is done by doing it. For a theft, the copy has to be on
           your gateway; for a destruction, the file has to be gone; for a
-          change, the record has to read what the client asked for. Each must
-          have happened after you took the contract on: taking the file first
-          and the contract afterwards counts for nothing.
+          change, the record has to read what the client asked for; for a
+          frame, the evidence has to lie among the person's own files. Each
+          must have happened after you took the contract on: taking the file
+          first and the contract afterwards counts for nothing.
 
           `cp <path>` brings a file down to your gateway. It takes time — your
           modem's only job — and the trace runs while it does. `rm <path>`
@@ -195,6 +196,14 @@ servers:
           root and no program; put the value in double quotes when it has a
           space in it. Like a destruction, a change is yours alone, and it
           weighs as much when somebody looks into what you did.
+
+          A contract to frame somebody names the person and nothing else. The
+          client sends the evidence to your gateway with it, and `plant
+          <evidence> <directory>` leaves it on the server, with root and no
+          program, wherever you say. Among the person's own files is the only
+          place that counts, and finding where those are is your part of the
+          work. A piece put in the wrong place is used up; another costs a
+          quarter of the fee: `mission evidence <#>`.
 
           Harder work asks for a name you have earned, and pays for it. A
           contract with a deadline counts it in the time you spend playing, not

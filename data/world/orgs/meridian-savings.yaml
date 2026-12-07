@@ -43,6 +43,28 @@ servers:
         fields:
           - { name: rating, value: D, wanted: [A, B] }
           - { name: blocked, value: 'yes', wanted: ['no'] }
+      - path: /home/lhart/findings.txt
+        size_mb: 1
+        content: |
+          Findings to raise at the audit committee, in order. The third one is
+          crossed out.
+      - path: /home/posei/changes.txt
+        size_mb: 1
+        content: |
+          Change log for the proxy and the firewall. Every change since March
+          is mine.
+    people:
+      - name: Lena Hart
+        role: head of audit
+        home: /home/lhart
+        evidence:
+          - name: audit-q3-first.doc
+            size_mb: 2
+            content: |
+              The third-quarter audit as it was first written, with the finding
+              that was later taken out, and a note in her hand beside it:
+              leave this out.
+      - { name: Paul Osei, role: network administrator, home: /home/posei }
 
   # The branch terminal: the weak point of a bank that is otherwise hard, and
   # the first machine a new agent can really take. A bank notices quickly,
@@ -79,3 +101,27 @@ servers:
         fields:
           - { name: decision, value: refused, wanted: [approved] }
           - { name: rate, value: '14.9', wanted: ['4.9'] }
+      - path: /home/emarr/desk.txt
+        size_mb: 1
+        content: |
+          To see to: the van loan (no), the cash count (Tuesday), the regional
+          visit (Friday, tidy the back office first).
+      - path: /home/tvale/rota.txt
+        size_mb: 1
+        content: |
+          Counter rota for December. Swapped Thursday with Ines; owe her a
+          Saturday.
+    # People keep files of their own in their home directories. A contract to
+    # frame somebody names the person, never the directory: finding whose
+    # files are whose is the work.
+    people:
+      - name: Edwin Marr
+        role: branch manager
+        home: /home/emarr
+        evidence:
+          - name: cash-count.xls
+            size_mb: 1
+            content: |
+              Tuesday's cash count, short by four thousand, initialled E.M. at
+              the foot of every page and never sent on to head office.
+      - { name: Tilda Vale, role: cashier, home: /home/tvale }

@@ -26,7 +26,7 @@ test('the contracts, the bank and the programs are in the panel', async ({ page 
       .first();
     const text = await offer.innerText();
     const found =
-      /#(\d+)\s+((?:steal|destroy) \S+|set \S+ to [^\n]+? in \S+)[\s\S]*?\non ([^\n]+?)(?: \(| ·|\n|$)/.exec(
+      /#(\d+)\s+((?:steal|destroy) \S+|set \S+ to [^\n]+? in \S+|frame [^\n$]+?(?=\s*(?:\$|\n)))[\s\S]*?\non ([^\n]+?)(?: \(| ·|\n|$)/.exec(
         text,
       );
     if (!found) throw new Error(`no number, work and target in:\n${text}`);

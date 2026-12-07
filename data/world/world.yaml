@@ -28,7 +28,7 @@ start:
     # And the two programs a contract is done with. The board offers taking
     # a file and destroying one from the first minute, so a kit that could
     # only do one of them would strand a new agent on the wrong draw; changing
-    # a record needs no program. What the shop is for is the next layer in:
-    # the firewall, the proxy, a faster processor.
+    # a record and planting evidence need no program. What the shop is for is
+    # the next layer in: the firewall, the proxy, a faster processor.
     - { id: file_copier, version: 1 }
     - { id: file_shredder, version: 1 }

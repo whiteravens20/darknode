@@ -47,3 +47,31 @@ servers:
         fields:
           - { name: status, value: suspended, wanted: [cleared, dismissed] }
           - { name: clearance, value: none, wanted: [Kestrel] }
+      - path: /home/mquist/schedule.txt
+        size_mb: 1
+        content: |
+          Kestrel phase three: reviews every Monday, the test range on the
+          14th, the board on the 20th.
+      - path: /home/drusk/badges.txt
+        size_mb: 1
+        content: |
+          Visitor badges issued this week. Two have not come back.
+    people:
+      - name: Mara Quist
+        role: head of the Kestrel programme
+        home: /home/mquist
+        evidence:
+          - name: kestrel-offer.eml
+            size_mb: 1
+            content: |
+              From Mara Quist's own address to a buyer abroad: the Kestrel
+              guidance files, phase three, for a sum to be agreed in person.
+      - name: Dan Rusk
+        role: security officer
+        home: /home/drusk
+        evidence:
+          - name: night-access.csv
+            size_mb: 1
+            content: |
+              The door log of the Kestrel lab: Dan Rusk's badge, three nights
+              running, between one and four in the morning.

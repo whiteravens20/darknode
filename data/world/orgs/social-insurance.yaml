@@ -55,3 +55,24 @@ servers:
         fields:
           - { name: status, value: alive, wanted: [deceased] }
           - { name: pension, value: paid, wanted: [stopped] }
+      - path: /home/rokon/queue.txt
+        size_mb: 1
+        content: |
+          Corrections waiting at my counter: fourteen. Two need a second
+          signature.
+      - path: /home/sdale/minutes.txt
+        size_mb: 1
+        content: |
+          Minutes of the registrars' meeting. Item 3: who may change a record
+          without a second signature. Nobody, again.
+    people:
+      - name: Ruth Okon
+        role: senior clerk
+        home: /home/rokon
+        evidence:
+          - name: pensions.csv
+            size_mb: 1
+            content: |
+              Eleven pensions still paid to people the register says are dead,
+              every one of them into an account in Ruth Okon's name.
+      - { name: Simon Dale, role: registrar, home: /home/sdale }
