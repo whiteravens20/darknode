@@ -37,7 +37,7 @@ func (e *Env) shop(ctx context.Context, c cmd) (Result, error) {
 	}
 	out := Result{Lines: tableLines([]string{"PROGRAM", "YOURS", "FOR SALE", "WHAT IT DOES"}, KindHead, rows)}
 	out.Lines = append(out.Lines,
-		Line{Text: fmt.Sprintf("  You have $%s clean. `shop buy <program> [version]`.", money(balance(c.run))), Kind: KindDim},
+		Line{Text: fmt.Sprintf("  You have %s clean. `shop buy <program> [version]`.", dollars(balance(c.run))), Kind: KindDim},
 		Line{Text: "  Hardware is not sold yet.", Kind: KindDim},
 	)
 	return out, nil
@@ -83,8 +83,8 @@ func (e *Env) shopBuy(ctx context.Context, c cmd) (Result, error) {
 		return Result{}, err
 	}
 	if !paid {
-		return errorResult(fmt.Sprintf("%s v%d costs $%s and you have $%s.",
-			sw.Name, version, money(int64(v.Price)), money(balance(c.run)))), nil
+		return errorResult(fmt.Sprintf("%s v%d costs $%s and you have %s.",
+			sw.Name, version, money(int64(v.Price)), dollars(balance(c.run)))), nil
 	}
 	if err := e.Store.InstallSoftware(ctx, c.run.ID, sw.ID, version); err != nil {
 		return Result{}, err
@@ -163,7 +163,7 @@ func (e *Env) bank(_ context.Context, c cmd) (Result, error) {
 		if a.Primary {
 			name += " (yours)"
 		}
-		rows = append(rows, []string{name, "$" + money(a.Clean), "$" + money(a.Dirty)})
+		rows = append(rows, []string{name, dollars(a.Clean), dollars(a.Dirty)})
 	}
 	out := Result{Lines: tableLines([]string{"BANK", "CLEAN", "DIRTY"}, KindHead, rows, 1, 2)}
 	if balance(c.run) < 0 {
@@ -186,6 +186,15 @@ func balance(run *store.Run) int64 {
 }
 
 // money writes an amount the way the terminal shows it, in thousands.
+// dollars writes an amount of money with its sign before the dollar: -$330,
+// as an amount that can fall below nothing is read.
+func dollars(amount int64) string {
+	if amount < 0 {
+		return "-$" + money(-amount)
+	}
+	return "$" + money(amount)
+}
+
 func money(amount int64) string {
 	sign := ""
 	if amount < 0 {

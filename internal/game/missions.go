@@ -861,8 +861,8 @@ func (e *Env) missionEvidence(ctx context.Context, c cmd, m store.Mission, numbe
 		return Result{}, err
 	}
 	if !paid {
-		return errorResult(fmt.Sprintf("Another copy of %s costs $%s and you have $%s.",
-			m.Evidence, money(price), money(balance(c.run)))), nil
+		return errorResult(fmt.Sprintf("Another copy of %s costs $%s and you have %s.",
+			m.Evidence, money(price), dollars(balance(c.run)))), nil
 	}
 	return Result{Changed: true, Lines: []Line{
 		{Text: fmt.Sprintf("The client sends another %s for $%s. It is on your gateway.", m.Evidence, money(price)), Kind: KindOK},

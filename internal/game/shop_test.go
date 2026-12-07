@@ -150,3 +150,15 @@ func TestAPurchaseMovesTheShopAndTheBank(t *testing.T) {
 		}
 	}
 }
+
+// TestMoneyBelowNothingIsWrittenAsMoney: an amount below nothing is read
+// -$330, never $-330, and thousands are marked either way.
+func TestMoneyBelowNothingIsWrittenAsMoney(t *testing.T) {
+	for amount, want := range map[int64]string{
+		0: "$0", 430: "$430", -330: "-$330", 1234567: "$1,234,567", -20000: "-$20,000",
+	} {
+		if got := dollars(amount); got != want {
+			t.Errorf("dollars(%d) = %q, want %q", amount, got, want)
+		}
+	}
+}

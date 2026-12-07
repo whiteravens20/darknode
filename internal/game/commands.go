@@ -235,7 +235,7 @@ func (e *Env) status(ctx context.Context, c cmd) (Result, error) {
 		row("Agent", c.p.Username),
 		row("World time", FormatWorldTime(s.WorldTime)),
 		row("Time online", FormatGameDuration(run.ExposureSeconds)),
-		row("Balance", fmt.Sprintf("$%d clean, $%d dirty", run.Balance.Clean, run.Balance.Dirty)),
+		row("Balance", fmt.Sprintf("%s clean, %s dirty", dollars(run.Balance.Clean), dollars(run.Balance.Dirty))),
 		row("Reputation", fmt.Sprint(run.Reputation)),
 		row("Gateway", fmt.Sprintf("CPU %.1f GHz, RAM %d GB, modem %d Mbps, storage %d GB, %d NIC, security %d",
 			float64(g.CPUMHz)/1000, g.RAMMB/1024, g.ModemMbps, g.StorageMB/1000, g.NICCount, g.Security)),
