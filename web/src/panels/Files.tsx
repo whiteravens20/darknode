@@ -2,8 +2,8 @@
 
 import { Fragment, type ReactNode, useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
-import type { FileEntry, Line, RunState } from '../api';
-import { type Ask, AskFirst, type Command, Heading, Note, PanelButton } from './ui';
+import type { Contract, FileEntry, Line, RunState } from '../api';
+import { type Ask, AskFirst, type Command, dollars, Heading, Note, PanelButton } from './ui';
 
 /** Preview is a file opened in the panel, on the server it was read on. */
 interface Preview {
@@ -34,6 +34,9 @@ type Refusal = Line[];
  * with root each one can be changed in place, with the record as the answer.
  * A record changed from anywhere else — typed in the terminal, say — makes
  * what is open out of date, and it closes: reading it again is a click away.
+ *
+ * Below the files is the evidence the player holds for contracts on this
+ * server, to plant in a directory picked from the server's own.
  */
 export function FilesPanel({
   run,
@@ -100,6 +103,14 @@ export function FilesPanel({
     return null;
   };
 
+  // The directories the server's files stand in, where evidence may go.
+  const dirs = [
+    ...new Set(here.files.map((f) => f.path.slice(0, f.path.lastIndexOf('/')) || '/')),
+  ].sort();
+  const evidence = (run.contracts ?? []).filter(
+    (c) => c.yours && c.evidence !== undefined && c.address === here.ip,
+  );
+
   return (
     <section aria-labelledby="files-heading">
       <Heading id="files-heading">Files on {connection.target.name}</Heading>
@@ -129,7 +140,100 @@ export function FilesPanel({
           ))}
         </ul>
       )}
+      {evidence.length > 0 && (
+        <section aria-labelledby="evidence-heading" className="mt-3">
+          <Heading id="evidence-heading">Evidence for this server</Heading>
+          <ul className="divide-y divide-neutral-900">
+            {evidence.map((c) => (
+              <EvidenceRow
+                key={c.number}
+                contract={c}
+                dirs={dirs}
+                root={connection.root}
+                onCommand={onCommand}
+              />
+            ))}
+          </ul>
+        </section>
+      )}
     </section>
+  );
+}
+
+/**
+ * EvidenceRow is a piece of evidence a client sent with a contract to frame
+ * somebody. While a copy is on the gateway it is planted in a directory
+ * picked from the server's own; where the person's files are is not said
+ * here, as the contract names the person and not the place. Once every copy
+ * is planted another can be bought, which asks first.
+ */
+function EvidenceRow({
+  contract,
+  dirs,
+  root,
+  onCommand,
+}: {
+  contract: Contract;
+  dirs: string[];
+  root: boolean;
+  onCommand: Command;
+}) {
+  const [dir, setDir] = useState('');
+  const evidence = contract.evidence;
+  if (evidence === undefined) return null;
+  return (
+    <li className="py-2">
+      <div className="flex items-baseline justify-between gap-2">
+        <span className="break-all text-neutral-100">{evidence.name}</span>
+        <span className="shrink-0 text-xs text-neutral-500">{evidence.size_mb} MB</span>
+      </div>
+      <p className="text-xs text-neutral-400">
+        for contract #{contract.number} · {contract.work}
+      </p>
+      {evidence.held ? (
+        root ? (
+          <div className="mt-1 flex flex-wrap items-center gap-2">
+            <select
+              aria-label={`Directory for ${evidence.name}`}
+              value={dir}
+              onChange={(event) => setDir(event.target.value)}
+              className="border border-neutral-700 bg-neutral-950 px-1 py-0.5 text-xs text-neutral-200 focus:border-emerald-500 focus:outline-none"
+            >
+              <option value="" disabled>
+                pick a directory
+              </option>
+              {dirs.map((d) => (
+                <option key={d} value={d}>
+                  {d}
+                </option>
+              ))}
+            </select>
+            <PanelButton
+              disabled={dir === ''}
+              onClick={() => onCommand(`plant ${evidence.name} ${dir}`)}
+            >
+              Plant
+            </PanelButton>
+          </div>
+        ) : (
+          <p className="text-xs text-neutral-400">needs root here</p>
+        )
+      ) : (
+        <div className="mt-1 flex flex-wrap items-center gap-2">
+          <span className="text-xs text-neutral-400">
+            Planted. A copy in the wrong place is used up.
+          </span>
+          <AskFirst
+            label={`Order another copy for ${dollars(evidence.price)}`}
+            question={`Buy another ${evidence.name} for ${dollars(evidence.price)}?`}
+            confirm="Buy"
+            keep="Not now"
+            tone="ok"
+            onConfirm={() => onCommand(`mission evidence ${contract.number}`)}
+          />
+        </div>
+      )}
+    </li>
   );
 }
 
@@ -152,6 +256,7 @@ function FileRow({
     file.encrypted && 'encrypted',
     !file.readable && 'needs root',
     file.on_gateway && 'on your gateway',
+    file.planted && 'planted by you',
   ].filter(Boolean);
   return (
     <li className="py-2">
@@ -162,7 +267,7 @@ function FileRow({
       <p className="text-xs text-neutral-400">{marks.length > 0 ? marks.join(' · ') : 'plain'}</p>
       <div className="mt-1 flex flex-wrap items-center gap-2">
         {file.readable && !file.encrypted && <PanelButton onClick={onRead}>Read</PanelButton>}
-        {file.readable && !file.on_gateway && (
+        {file.readable && !file.on_gateway && !file.planted && (
           <PanelButton onClick={() => onCommand(`cp ${file.path}`)}>
             Copy to your gateway
           </PanelButton>

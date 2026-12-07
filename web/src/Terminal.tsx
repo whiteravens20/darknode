@@ -153,16 +153,19 @@ export function Terminal({
   }));
 
   /**
-   * takeKeyboard brings the keyboard to the command line, unless another text
-   * field on the page has it: what is being typed there is not taken from it
-   * by a click beside it or by a command that comes back meanwhile.
+   * takeKeyboard brings the keyboard to the command line, unless another field
+   * of a form on the page has it: what is being typed or picked there is not
+   * taken from it by a click beside it or by a command that comes back
+   * meanwhile.
    */
   function takeKeyboard() {
     const active = document.activeElement;
-    const typing =
+    const filling =
       active !== field.current &&
-      (active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement);
-    if (!typing) field.current?.focus();
+      (active instanceof HTMLInputElement ||
+        active instanceof HTMLTextAreaElement ||
+        active instanceof HTMLSelectElement);
+    if (!filling) field.current?.focus();
   }
 
   function enqueue(line: string, toPanel: boolean): Promise<Line[]> {

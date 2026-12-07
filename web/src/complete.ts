@@ -69,6 +69,9 @@ function argumentChoices(words: string[], run: RunState | null): string[] {
   const addresses = (run?.known ?? []).map((s) => s.ip);
   const programs = (run?.software ?? []).map((s) => s.id);
   const running = (run?.connection?.tools ?? []).map((t) => t.id);
+  const evidence = (run?.contracts ?? []).flatMap((c) =>
+    c.evidence?.held ? [c.evidence.name] : [],
+  );
   switch (command) {
     case 'connect':
     case 'probe':
@@ -84,7 +87,9 @@ function argumentChoices(words: string[], run: RunState | null): string[] {
     case 'log':
       return position === 1 ? ['wipe'] : [];
     case 'mission':
-      return position === 1 ? ['abandon', 'accept', 'submit'] : [];
+      return position === 1 ? ['abandon', 'accept', 'evidence', 'submit'] : [];
+    case 'plant':
+      return position === 1 ? evidence : [];
     case 'shop':
       return position === 1 ? ['buy'] : [];
     default:

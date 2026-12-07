@@ -135,6 +135,8 @@ export interface FileEntry {
    * for a record it never changed and for any other file.
    */
   edited_at: string | null;
+  /** planted says it is evidence this run planted. */
+  planted: boolean;
 }
 
 /** LogLine is one line this run left in a server's log. */
@@ -240,6 +242,20 @@ export interface Contract {
   yours: boolean;
   address?: string;
   left?: string;
+  /** person is who a contract to frame somebody is against. */
+  person?: string;
+  /** evidence is what the client sent with a contract to frame somebody. */
+  evidence?: Evidence;
+}
+
+/** Evidence is a piece a client sent with a contract to frame somebody. */
+export interface Evidence {
+  name: string;
+  size_mb: number;
+  /** held says a copy is on the player's gateway, not planted yet. */
+  held: boolean;
+  /** price is what another copy costs, once none is held. */
+  price: number;
 }
 
 /** BankAccount is one of the run's accounts. */
