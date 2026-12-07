@@ -26,6 +26,10 @@ export function ConnectionPanel({ run, onCommand }: { run: RunState; onCommand: 
   }
 
   const working = new Set(connection.tools.map((t) => t.id));
+  // On a public service the layers guard only what it keeps to itself, so
+  // they are worth opening only where a file needs root.
+  const worthOpening =
+    !connection.public || (run.target?.files.some((file) => !file.readable) ?? false);
   return (
     <div className="space-y-4">
       <section aria-labelledby="connection-heading">
@@ -40,13 +44,23 @@ export function ConnectionPanel({ run, onCommand }: { run: RunState; onCommand: 
             ? 'connecting…'
             : connection.root
               ? 'root'
-              : 'connected, no root'}
+              : connection.public
+                ? 'a public service'
+                : 'connected, no root'}
         </p>
+        {connection.public && (
+          <p className="text-xs text-neutral-500">
+            What it publishes is open to read, and nothing here traces you.
+          </p>
+        )}
       </section>
 
-      {connection.layers.length > 0 && (
+      {connection.layers.length > 0 && worthOpening && (
         <section aria-labelledby="layers-heading">
           <Heading id="layers-heading">Layers</Heading>
+          {connection.public && (
+            <p className="text-xs text-neutral-500">What it keeps to itself is behind root.</p>
+          )}
           <ul>
             {connection.layers.map((layer) => {
               const program = programFor(run.software, layer.name);

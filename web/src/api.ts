@@ -181,6 +181,8 @@ export interface Connection {
   route: ServerRef[];
   state: 'CONNECTING' | 'CONNECTED';
   root: boolean;
+  /** public says the target is a public service: open to read, and nothing there traces. */
+  public: boolean;
   layers: Layer[];
   tools: Tool[];
   transfer: Transfer | null;

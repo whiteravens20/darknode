@@ -126,6 +126,24 @@ test('the panel sends the commands a player would type', async ({ page }) => {
     await expect(branch).toContainText('root');
   });
 
+  await test.step('a public service is read, not broken into', async () => {
+    const handbook = panel.getByRole('listitem').filter({ hasText: '10.0.0.2' });
+    await handbook.getByRole('button', { name: 'Connect' }).click();
+    await expect(panel.getByText('a public service', { exact: true })).toBeVisible();
+    // Nothing on it needs root, so nothing is offered to open.
+    await expect(panel.getByRole('button', { name: /^Run / })).toHaveCount(0);
+    await panel.getByRole('tab', { name: 'Files' }).click();
+    const start = panel.getByRole('listitem').filter({ hasText: '/help/start.txt' });
+    await start.getByRole('button', { name: 'Read' }).click();
+    await expect(screen(page).getByText('> cat /help/start.txt')).toBeVisible();
+    await panel.getByRole('tab', { name: 'Connection' }).click();
+    await panel.getByRole('button', { name: 'Disconnect' }).click();
+    await expect(panel.getByRole('tab', { name: 'Servers' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+  });
+
   await test.step('the panel can be put away and brought back', async () => {
     await panel.getByRole('button', { name: 'Hide the panel' }).click();
     await expect(panel).toBeHidden();
