@@ -1,8 +1,17 @@
 // Copyright (C) 2026 White Ravens. AGPL-3.0-only with an additional term; see LICENSE and NOTICE.
 
 import { useEffect, useRef, useState } from 'react';
-import { ApiError, api, type AlertDelta, type CommandInfo, type Line, type RunState } from './api';
+import {
+  ApiError,
+  api,
+  type AlertDelta,
+  type CommandInfo,
+  type EndedState,
+  type Line,
+  type RunState,
+} from './api';
 import { CLIENT_COMMANDS, complete, hint } from './complete';
+import { RunOver } from './RunOver';
 
 const WELCOME: Line[] = [
   { text: 'DarkNode', kind: 'head' },
@@ -25,10 +34,13 @@ export function Terminal({
   onSignedOut,
   alerts,
   run: state,
+  ended,
 }: {
   onSignedOut: () => void;
   alerts: AlertDelta[];
   run: RunState | null;
+  /** ended is how the last run ended, shown while there is no run to play. */
+  ended: EndedState | null;
 }) {
   const [lines, setLines] = useState<Line[]>(WELCOME);
   const [input, setInput] = useState('');
@@ -49,9 +61,14 @@ export function Terminal({
       .catch(() => {});
   }, []);
 
+  // The newest line stays in sight: after every line printed, and when the
+  // screen of a run that is over appears above the lines and takes some of
+  // their room — it comes right after the news of the ending, which it would
+  // otherwise push out of view.
+  const over = state === null ? ended : null;
   useEffect(() => {
     bottom.current?.scrollIntoView({ block: 'end' });
-  }, [lines]);
+  }, [lines, over]);
 
   // The game says things without being asked — an administrator closing a
   // layer, a connection cut. Each one is printed once, in the order it came.
@@ -183,6 +200,7 @@ export function Terminal({
         if (window.getSelection()?.isCollapsed ?? true) field.current?.focus();
       }}
     >
+      {over && <RunOver ended={over} onNewRun={() => void submit('run new')} />}
       <div className="min-h-0 flex-1 overflow-y-auto">
         {lines.map((line, i) => (
           <div

@@ -25,6 +25,21 @@ export interface Snapshot {
   account: { username: string };
   world_time: string;
   run: RunState | null;
+  /** ended is how the last run ended, while there is no run to play. */
+  ended: EndedState | null;
+}
+
+/** EndedState is how the last run ended, and what it came to. */
+export interface EndedState {
+  /** reason says why, in the game's words; empty for a run that ended before reasons were kept. */
+  reason: string;
+  /** at is the world time the run ended. */
+  at: string;
+  reputation: number;
+  contracts: number;
+  paid: number;
+  /** time_online is how long the run was played, written the way the game writes it. */
+  time_online: string;
 }
 
 /** RunDelta is the run's state after something changed it. */

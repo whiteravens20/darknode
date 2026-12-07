@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { ApiError, api, type Registration, type RunState } from './api';
+import { formatWorldTime } from './format';
 import { SignIn } from './SignIn';
 import { Terminal } from './Terminal';
 import { useStream } from './useStream';
@@ -43,7 +44,12 @@ export function App() {
   return (
     <div className="flex h-screen flex-col bg-neutral-950 text-neutral-200">
       <StatusBar username={username} snapshot={snapshot} status={status} />
-      <Terminal onSignedOut={signedOut} alerts={alerts} run={snapshot?.run ?? null} />
+      <Terminal
+        onSignedOut={signedOut}
+        alerts={alerts}
+        run={snapshot?.run ?? null}
+        ended={snapshot?.ended ?? null}
+      />
     </div>
   );
 }
@@ -124,10 +130,4 @@ function streamTitle(status: string): string {
     default:
       return 'Connecting…';
   }
-}
-
-function formatWorldTime(iso: string): string {
-  const t = new Date(iso);
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return `${t.getUTCFullYear()}-${pad(t.getUTCMonth() + 1)}-${pad(t.getUTCDate())} ${pad(t.getUTCHours())}:${pad(t.getUTCMinutes())}`;
 }
