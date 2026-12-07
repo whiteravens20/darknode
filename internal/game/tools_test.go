@@ -70,7 +70,7 @@ func TestTheWayInIsOpenedFromTheOutsideIn(t *testing.T) {
 	if out := say(t, env, p, ctx, "run pass_breaker"); !strings.Contains(out, "proxy") {
 		t.Errorf("the password was attacked through a closed proxy:\n%s", out)
 	}
-	if out := say(t, env, p, ctx, "run firewall_opener"); !strings.Contains(out, "proxy") {
+	if out := say(t, env, p, ctx, "run firewall_bypass"); !strings.Contains(out, "proxy") {
 		t.Errorf("the firewall was attacked through a closed proxy:\n%s", out)
 	}
 	// The monitor stands outside the order, so it can be masked at once.
@@ -81,10 +81,10 @@ func TestTheWayInIsOpenedFromTheOutsideIn(t *testing.T) {
 		t.Errorf("the same program twice:\n%s", out)
 	}
 	// Two fit in the starting gateway's memory; a third does not.
-	if out := say(t, env, p, ctx, "run proxy_opener"); !strings.Contains(out, "ProxyOpener v1 running") {
+	if out := say(t, env, p, ctx, "run proxy_bypass"); !strings.Contains(out, "ProxyBypass v1 running") {
 		t.Errorf("opening the proxy:\n%s", out)
 	}
-	if out := say(t, env, p, ctx, "run firewall_opener"); !strings.Contains(out, "2 program(s) fit") {
+	if out := say(t, env, p, ctx, "run firewall_bypass"); !strings.Contains(out, "2 program(s) fit") {
 		t.Errorf("a third program in a two-slot gateway:\n%s", out)
 	}
 	// What the gateway cannot run at all is refused before it starts.
@@ -94,10 +94,10 @@ func TestTheWayInIsOpenedFromTheOutsideIn(t *testing.T) {
 	if out := say(t, env, p, ctx, "run nonsense"); !strings.Contains(out, "No program is called") {
 		t.Errorf("a program nobody wrote:\n%s", out)
 	}
-	if out := say(t, env, p, ctx, "stop proxy_opener"); !strings.Contains(out, "Stopped") {
+	if out := say(t, env, p, ctx, "stop proxy_bypass"); !strings.Contains(out, "Stopped") {
 		t.Errorf("stopping a program:\n%s", out)
 	}
-	if out := say(t, env, p, ctx, "stop proxy_opener"); !strings.Contains(out, "not running") {
+	if out := say(t, env, p, ctx, "stop proxy_bypass"); !strings.Contains(out, "not running") {
 		t.Errorf("stopping it twice:\n%s", out)
 	}
 }
@@ -188,7 +188,7 @@ func TestTwoProgramsEachTakeTwiceAsLong(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	proxy, _ := env.World.SoftwareByID("proxy_opener")
+	proxy, _ := env.World.SoftwareByID("proxy_bypass")
 	mask, _ := env.World.SoftwareByID("monitor_mask")
 
 	e.Join(account)
@@ -436,7 +436,7 @@ func TestACommandReadsTheConnectionWhileTheLoopMovesIt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	proxy, _ := env.World.SoftwareByID("proxy_opener")
+	proxy, _ := env.World.SoftwareByID("proxy_bypass")
 	e.Join(account)
 	if _, err := e.Connect(account, target, run); err != nil {
 		t.Fatal(err)

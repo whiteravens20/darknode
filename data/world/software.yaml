@@ -10,15 +10,15 @@ software:
       - { version: 2, price: 3000, size_mb: 3, cpu_mhz: 0, ram_mb: 0 }
       - { version: 3, price: 8000, size_mb: 4, cpu_mhz: 0, ram_mb: 8192 }
 
-  - id: firewall_opener
-    name: FirewallOpener
+  - id: firewall_bypass
+    name: FirewallBypass
     description: Opens the firewall layer for the length of one connection.
     versions:
       - { version: 1, price: 1500, size_mb: 2, cpu_mhz: 0, ram_mb: 0 }
       - { version: 2, price: 4000, size_mb: 3, cpu_mhz: 0, ram_mb: 0 }
 
-  - id: proxy_opener
-    name: ProxyOpener
+  - id: proxy_bypass
+    name: ProxyBypass
     description: Opens the proxy layer for the length of one connection.
     versions:
       - { version: 1, price: 2000, size_mb: 2, cpu_mhz: 0, ram_mb: 0 }

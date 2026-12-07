@@ -28,8 +28,8 @@ start:
   software:
     - { id: pass_breaker, version: 1 }
     - { id: address_probe, version: 1 }
-    - { id: firewall_opener, version: 1 }
-    - { id: proxy_opener, version: 1 }
+    - { id: firewall_bypass, version: 1 }
+    - { id: proxy_bypass, version: 1 }
     - { id: monitor_mask, version: 1 }
     - { id: log_wiper, version: 1 }
     - { id: file_copier, version: 1 }
@@ -47,12 +47,12 @@ software:
     name: AddressProbe
     description: Looks a server up before you connect.
     versions: [{ version: 1, price: 1500, size_mb: 1, cpu_mhz: 0, ram_mb: 0 }]
-  - id: firewall_opener
-    name: FirewallOpener
+  - id: firewall_bypass
+    name: FirewallBypass
     description: Opens the firewall.
     versions: [{ version: 1, price: 1500, size_mb: 2, cpu_mhz: 0, ram_mb: 0 }]
-  - id: proxy_opener
-    name: ProxyOpener
+  - id: proxy_bypass
+    name: ProxyBypass
     description: Opens the proxy.
     versions: [{ version: 1, price: 2000, size_mb: 2, cpu_mhz: 0, ram_mb: 0 }]
   - id: monitor_mask

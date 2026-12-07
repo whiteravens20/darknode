@@ -32,8 +32,8 @@ var entryLayers = []Layer{LayerProxy, LayerFirewall, LayerPassword}
 // does something else — copying a file, clearing a log — and is run the same
 // way.
 var toolLayer = map[string]Layer{
-	"proxy_opener":    LayerProxy,
-	"firewall_opener": LayerFirewall,
+	"proxy_bypass":    LayerProxy,
+	"firewall_bypass": LayerFirewall,
 	"pass_breaker":    LayerPassword,
 	"monitor_mask":    LayerMonitor,
 }

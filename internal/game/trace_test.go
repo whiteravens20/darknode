@@ -186,7 +186,7 @@ func TestOnlyAnActAgainstTheServerStartsTheTrace(t *testing.T) {
 	// Working on the way in does start it. The mask has only been set going,
 	// not finished, so the monitor is still watching and the trace runs at
 	// the faster rate: masking is worth something only once it is done.
-	say(t, env, p, ctx, "run proxy_opener")
+	say(t, env, p, ctx, "run proxy_bypass")
 	tr, _ := live.Trace(p.AccountID)
 	if tr == nil {
 		t.Fatal("opening the proxy did not start a trace")
@@ -219,7 +219,7 @@ func TestTheAdministratorAnswersTheTrace(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	proxy, _ := env.World.SoftwareByID("proxy_opener")
+	proxy, _ := env.World.SoftwareByID("proxy_bypass")
 
 	e.Join(account)
 	if _, err := e.Connect(account, target, run); err != nil {
@@ -313,7 +313,7 @@ func TestMaskingTheMonitorFirstHoldsTheTraceDown(t *testing.T) {
 		t.Fatal(err)
 	}
 	mask, _ := env.World.SoftwareByID("monitor_mask")
-	proxy, _ := env.World.SoftwareByID("proxy_opener")
+	proxy, _ := env.World.SoftwareByID("proxy_bypass")
 
 	e.Join(account)
 	if _, err := e.Connect(account, target, run); err != nil {
@@ -374,8 +374,8 @@ func cutOff(t *testing.T) (*Env, *Engine, *time.Time, Player, *store.Run) {
 	say(t, env, p, ctx, "connect 172.16.0.9")
 	*now = now.Add(Handshake)
 	e.tick(ctx, Tick, env.Now())
-	if out := say(t, env, p, ctx, "run proxy_opener"); !strings.Contains(out, "running against") {
-		t.Fatalf("setting the proxy opener to work:\n%s", out)
+	if out := say(t, env, p, ctx, "run proxy_bypass"); !strings.Contains(out, "running against") {
+		t.Fatalf("setting ProxyBypass to work:\n%s", out)
 	}
 	for range 5000 {
 		*now = now.Add(Tick)
