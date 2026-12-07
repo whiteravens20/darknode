@@ -60,6 +60,42 @@ The page is then on <http://localhost:5173> and talks to the server through
 Vite's proxy, so the browser sees one origin and the session cookie behaves as
 it does in production.
 
+## Trying it from another machine
+
+A browser lets the game's page do what a sign-up and its commands need only
+over HTTPS or on `localhost`, so an instance reached at an address of your
+network — from a phone, a second computer, a test machine — needs a
+certificate. `docker-compose.dev.yml` puts Caddy in front of the game, with a
+certificate authority of its own. Set `.env` and `secrets/` up as
+`docker-compose.yml` says, then add to `.env` the address the other machines
+will use and the port to serve HTTPS on:
+
+```bash
+DARKNODE_DEV_HOST=192.168.1.20
+DARKNODE_DEV_HTTPS_PORT=8443
+```
+
+and start both files together:
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d
+```
+
+The game is then on `https://192.168.1.20:8443`. Every browser warns about the
+certificate the first time, as nobody but Caddy knows its authority, and going
+on past the warning is enough. To be rid of it, copy the authority's
+certificate out and trust it on your own machines:
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.dev.yml \
+  cp caddy:/data/caddy/pki/authorities/local/root.crt darknode-dev-ca.crt
+```
+
+Whoever holds the authority's key, which stays in the `caddy-data` volume, can
+stand in for any site to a machine that trusts it: trust it only on machines of
+your own, and take it out again when you are done. This is for a network you
+trust, never for the internet.
+
 ## Where things are
 
 | Path               | What is in it                                             |
