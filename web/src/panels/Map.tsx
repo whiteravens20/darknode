@@ -11,7 +11,18 @@ import { type Command, Note, PanelButton } from './ui';
  * server is picked by clicking it, and what can be done with it is below the
  * map, as in the list of servers.
  */
-export function MapPanel({ run, onCommand }: { run: RunState; onCommand: Command }) {
+export function MapPanel({
+  run,
+  onCommand,
+  wide,
+  onSpread,
+}: {
+  run: RunState;
+  onCommand: Command;
+  /** wide says the map is spread over the terminal. */
+  wide: boolean;
+  onSpread: (on: boolean) => void;
+}) {
   const [picked, setPicked] = useState<string | null>(null);
   // The server under the pointer, or with the keyboard on it, is named.
   const [pointed, setPointed] = useState<string | null>(null);
@@ -31,88 +42,90 @@ export function MapPanel({ run, onCommand }: { run: RunState; onCommand: Command
   const tracedAt = run.trace?.exact ? run.trace.hop_name : null;
   const selected = picked === null ? undefined : byIP.get(picked);
 
-  return (
-    <div className="space-y-3">
-      <svg
-        viewBox="0 0 100 100"
-        role="group"
-        aria-label="World map"
-        className="w-full border border-neutral-800 bg-neutral-950"
-      >
-        {Array.from({ length: 9 }, (_, i) => (i + 1) * 10).map((at) => (
-          <g key={at} className="stroke-neutral-900" strokeWidth={0.2}>
-            <line x1={at} y1={0} x2={at} y2={100} />
-            <line x1={0} y1={at} x2={100} y2={at} />
-          </g>
-        ))}
-        {line.length > 1 && (
-          <polyline
-            points={line.map((p) => `${p.x},${p.y}`).join(' ')}
+  const map = (
+    <svg
+      viewBox="0 0 100 100"
+      role="group"
+      aria-label="World map"
+      className={`border border-neutral-800 bg-neutral-950 ${wide ? 'aspect-square h-full shrink-0' : 'w-full'}`}
+    >
+      {Array.from({ length: 9 }, (_, i) => (i + 1) * 10).map((at) => (
+        <g key={at} className="stroke-neutral-900" strokeWidth={0.2}>
+          <line x1={at} y1={0} x2={at} y2={100} />
+          <line x1={0} y1={at} x2={100} y2={at} />
+        </g>
+      ))}
+      {line.length > 1 && (
+        <polyline
+          points={line.map((p) => `${p.x},${p.y}`).join(' ')}
+          fill="none"
+          className="stroke-amber-300"
+          strokeWidth={0.5}
+          strokeDasharray={connection ? undefined : '1.5 1'}
+        />
+      )}
+      <g aria-label="Your gateway">
+        {tracedAt === 'your gateway' && (
+          <circle
+            cx={gateway.x}
+            cy={gateway.y}
+            r={3.4}
             fill="none"
-            className="stroke-amber-300"
+            className="stroke-rose-500"
             strokeWidth={0.5}
-            strokeDasharray={connection ? undefined : '1.5 1'}
           />
         )}
-        <g aria-label="Your gateway">
-          {tracedAt === 'your gateway' && (
-            <circle
-              cx={gateway.x}
-              cy={gateway.y}
-              r={3.4}
-              fill="none"
-              className="stroke-rose-500"
-              strokeWidth={0.5}
-            />
-          )}
-          <rect
-            x={gateway.x - 1.4}
-            y={gateway.y - 1.4}
-            width={2.8}
-            height={2.8}
-            className="fill-emerald-400"
-          />
+        <rect
+          x={gateway.x - 1.4}
+          y={gateway.y - 1.4}
+          width={2.8}
+          height={2.8}
+          className="fill-emerald-400"
+        />
+        <text
+          x={gateway.x + 2.4}
+          y={gateway.y + 1}
+          fontSize={2.6}
+          pointerEvents="none"
+          className="fill-emerald-300"
+        >
+          you
+        </text>
+      </g>
+      {run.known.map((server) => (
+        <Node
+          key={server.ip}
+          server={server}
+          picked={server.ip === picked}
+          onRoute={onRoute.has(server.ip)}
+          connected={connection?.target.ip === server.ip}
+          traced={tracedAt === server.name}
+          onPoint={(on) => setPointed((now) => (on ? server.ip : now === server.ip ? null : now))}
+          onPick={() => setPicked(server.ip === picked ? null : server.ip)}
+        />
+      ))}
+      {/* The names go over every dot, in a layer of their own: a name never
+          hides under a dot drawn after it, and a dot is only its circle. */}
+      {run.known
+        .filter((s) => s.ip === picked || s.ip === pointed || s.ip === connection?.target.ip)
+        .map((server) => (
           <text
-            x={gateway.x + 2.4}
-            y={gateway.y + 1}
-            fontSize={2.6}
-            pointerEvents="none"
-            className="fill-emerald-300"
-          >
-            you
-          </text>
-        </g>
-        {run.known.map((server) => (
-          <Node
             key={server.ip}
-            server={server}
-            picked={server.ip === picked}
-            onRoute={onRoute.has(server.ip)}
-            connected={connection?.target.ip === server.ip}
-            traced={tracedAt === server.name}
-            onPoint={(on) => setPointed((now) => (on ? server.ip : now === server.ip ? null : now))}
-            onPick={() => setPicked(server.ip === picked ? null : server.ip)}
-          />
+            x={server.x}
+            y={server.y - 3.2}
+            fontSize={2.6}
+            textAnchor={server.x > 70 ? 'end' : server.x < 30 ? 'start' : 'middle'}
+            pointerEvents="none"
+            className="fill-neutral-200"
+          >
+            {server.name}
+          </text>
         ))}
-        {/* The names go over every dot, in a layer of their own: a name never
-            hides under a dot drawn after it, and a dot is only its circle. */}
-        {run.known
-          .filter((s) => s.ip === picked || s.ip === pointed || s.ip === connection?.target.ip)
-          .map((server) => (
-            <text
-              key={server.ip}
-              x={server.x}
-              y={server.y - 3.2}
-              fontSize={2.6}
-              textAnchor={server.x > 70 ? 'end' : server.x < 30 ? 'start' : 'middle'}
-              pointerEvents="none"
-              className="fill-neutral-200"
-            >
-              {server.name}
-            </text>
-          ))}
-      </svg>
-
+    </svg>
+  );
+  // What goes with the map: the legend, the route, and the server picked.
+  const beside = (
+    <>
       <p className="flex flex-wrap gap-x-3 text-xs text-neutral-500">
         <span>
           <span className="text-neutral-600">●</span> not probed
@@ -152,6 +165,27 @@ export function MapPanel({ run, onCommand }: { run: RunState; onCommand: Command
       ) : (
         <Note>Pick a server on the map.</Note>
       )}
+    </>
+  );
+
+  if (wide) {
+    return (
+      <div className="flex h-full gap-6">
+        {map}
+        <div className="w-80 shrink-0 space-y-3 overflow-y-auto">
+          <PanelButton onClick={() => onSpread(false)}>Back to the terminal (Esc)</PanelButton>
+          {beside}
+        </div>
+      </div>
+    );
+  }
+  return (
+    <div className="space-y-3">
+      <div className="flex justify-end">
+        <PanelButton onClick={() => onSpread(true)}>Enlarge</PanelButton>
+      </div>
+      {map}
+      {beside}
     </div>
   );
 }

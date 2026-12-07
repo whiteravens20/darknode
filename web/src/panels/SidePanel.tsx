@@ -1,6 +1,6 @@
 // Copyright (C) 2026 White Ravens. AGPL-3.0-only with an additional term; see LICENSE and NOTICE.
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { RunState } from '../api';
 import { BankPanel } from './Bank';
 import { ConnectionPanel } from './Connection';
@@ -61,6 +61,30 @@ export function SidePanel({
 }) {
   const [tab, setTab] = useState<TabId>('servers');
   const [hidden, setHidden] = useState(false);
+  // The map can be spread over the terminal, and only the map: picking
+  // another tab folds it back.
+  const [wideMap, setWideMap] = useState(false);
+  const wide = wideMap && tab === 'map';
+  // What the click that is bubbling up should see: the click that spreads
+  // the map reaches the panel before the panel has drawn it spread.
+  const spreadNow = useRef(wide);
+  spreadNow.current = wide;
+  const spread = useCallback(
+    (on: boolean) => {
+      spreadNow.current = on;
+      setWideMap(on);
+      if (!on) onFocusLine();
+    },
+    [onFocusLine],
+  );
+  useEffect(() => {
+    if (!wide) return;
+    const key = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') spread(false);
+    };
+    window.addEventListener('keydown', key);
+    return () => window.removeEventListener('keydown', key);
+  }, [wide, spread]);
   const target = run.connection?.target.ip ?? null;
   useEffect(() => {
     setTab((current) =>
@@ -92,9 +116,15 @@ export function SidePanel({
     <aside
       aria-label="Panel"
       onClick={(event) => {
-        if (event.detail > 0) onFocusLine();
+        // Spread over the terminal, the map keeps the keyboard: the command
+        // line is out of sight under it.
+        if (event.detail > 0 && !spreadNow.current) onFocusLine();
       }}
-      className="flex w-[26rem] shrink-0 flex-col border-l border-neutral-800 font-mono text-sm"
+      className={
+        wide
+          ? 'absolute inset-0 z-30 flex flex-col bg-neutral-950 font-mono text-sm'
+          : 'flex w-[26rem] shrink-0 flex-col border-l border-neutral-800 font-mono text-sm'
+      }
     >
       <div
         role="tablist"
@@ -135,7 +165,7 @@ export function SidePanel({
         className="min-h-0 flex-1 overflow-y-auto p-3"
       >
         {tab === 'servers' && <ServersPanel run={run} onCommand={command} />}
-        {tab === 'map' && <MapPanel run={run} onCommand={command} />}
+        {tab === 'map' && <MapPanel run={run} onCommand={command} wide={wide} onSpread={spread} />}
         {tab === 'connection' && <ConnectionPanel run={run} onCommand={command} />}
         {tab === 'files' && <FilesPanel run={run} onCommand={command} />}
         {tab === 'log' && <LogPanel run={run} onCommand={command} />}

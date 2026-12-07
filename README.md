@@ -179,7 +179,8 @@ the command a player would type, printed in the terminal and kept in its
 history, without taking the keyboard from a line being typed, and destroying
 a file, dropping a contract or spending money asks first; and the map, which
 draws the known servers, the route and the connection, names a server with the
-pointer on it, and where a server is picked with the mouse or the keyboard — so a client that asks the
+pointer on it, spreads over the terminal and folds back with Esc, and where a
+server is picked with the mouse or the keyboard — so a client that asks the
 server for something it does not have cannot pass; and the image is built and then checked to hold no shell and no package
 manager and not to run as root.
 [security.yml](.github/workflows/security.yml) runs govulncheck and staticcheck

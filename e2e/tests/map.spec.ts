@@ -67,4 +67,21 @@ test('the map shows the known servers, the route and the connection', async ({ p
       map.getByRole('button', { name: /^Meridian Savings, Branch Terminal, .*connected/ }),
     ).toBeVisible();
   });
+
+  await test.step('the map spreads over the terminal, and folds back with Esc or a button', async () => {
+    const field = page.getByLabel('Command');
+    await panel.getByRole('button', { name: 'Enlarge' }).click();
+    const spread = await map.boundingBox();
+    expect(spread?.width ?? 0).toBeGreaterThan(500);
+    // Out of sight under the map, the command line does not take the keys.
+    await expect(field).not.toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(panel.getByRole('button', { name: 'Enlarge' })).toBeVisible();
+    await expect(field).toBeFocused();
+
+    await panel.getByRole('button', { name: 'Enlarge' }).click();
+    await panel.getByRole('button', { name: 'Back to the terminal (Esc)' }).click();
+    await expect(panel.getByRole('button', { name: 'Enlarge' })).toBeVisible();
+    await expect(field).toBeFocused();
+  });
 });
