@@ -90,11 +90,27 @@ export function MapPanel({ run, onCommand }: { run: RunState; onCommand: Command
             onRoute={onRoute.has(server.ip)}
             connected={connection?.target.ip === server.ip}
             traced={tracedAt === server.name}
-            pointed={server.ip === pointed}
             onPoint={(on) => setPointed((now) => (on ? server.ip : now === server.ip ? null : now))}
             onPick={() => setPicked(server.ip === picked ? null : server.ip)}
           />
         ))}
+        {/* The names go over every dot, in a layer of their own: a name never
+            hides under a dot drawn after it, and a dot is only its circle. */}
+        {run.known
+          .filter((s) => s.ip === picked || s.ip === pointed || s.ip === connection?.target.ip)
+          .map((server) => (
+            <text
+              key={server.ip}
+              x={server.x}
+              y={server.y - 3.2}
+              fontSize={2.6}
+              textAnchor={server.x > 70 ? 'end' : server.x < 30 ? 'start' : 'middle'}
+              pointerEvents="none"
+              className="fill-neutral-200"
+            >
+              {server.name}
+            </text>
+          ))}
       </svg>
 
       <p className="flex flex-wrap gap-x-3 text-xs text-neutral-500">
@@ -147,7 +163,6 @@ function Node({
   onRoute,
   connected,
   traced,
-  pointed,
   onPoint,
   onPick,
 }: {
@@ -156,7 +171,6 @@ function Node({
   onRoute: boolean;
   connected: boolean;
   traced: boolean;
-  pointed: boolean;
   onPoint: (on: boolean) => void;
   onPick: () => void;
 }) {
@@ -224,18 +238,6 @@ function Node({
         className={`${fill} ${onRoute ? 'stroke-amber-300' : 'stroke-transparent'}`}
         strokeWidth={0.6}
       />
-      {(picked || connected || pointed) && (
-        <text
-          x={server.x}
-          y={server.y - 3.2}
-          fontSize={2.6}
-          textAnchor={server.x > 70 ? 'end' : server.x < 30 ? 'start' : 'middle'}
-          pointerEvents="none"
-          className="fill-neutral-200"
-        >
-          {server.name}
-        </text>
-      )}
     </g>
   );
 }
