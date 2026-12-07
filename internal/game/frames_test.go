@@ -429,3 +429,47 @@ func mustRun(t *testing.T, env *Env, account int64) *store.Run {
 	}
 	return run
 }
+
+// TestNoCopyIsSoldPastTheDeadline: a contract out of time is closed when the
+// player comes to buy another copy for it, and nothing is paid.
+func TestNoCopyIsSoldPastTheDeadline(t *testing.T) {
+	env, now, accounts := engineEnv(t, "agent")
+	e := NewEngine(env, &recorder{}, quietLogger())
+	ctx := context.Background()
+	account := accounts[0]
+	p := Player{AccountID: account, Username: "agent"}
+	run, err := env.Store.ActiveRun(ctx, account)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := env.Store.AddMissions(ctx, []store.Mission{{
+		RunID: run.ID, Kind: MissionFrame, Target: register, Person: "Ann Clerk", Evidence: "payments.csv",
+		Client: "Somebody", Difficulty: "EASY", Reward: 2000, ReputationGain: 2,
+		Deadline: 72 * GameHour, State: store.MissionAvailable, CreatedAt: env.Now(),
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := env.Store.Credit(ctx, run.ID, 5000, 0); err != nil {
+		t.Fatal(err)
+	}
+	say(t, env, p, ctx, "mission accept 1")
+	onTarget(t, env, e, now, account, register)
+	say(t, env, p, ctx, "plant payments.csv /home/bkeeper")
+	before := balance(mustRun(t, env, account))
+	if err := env.Store.AddExposure(ctx, []int64{account}, 72*GameHour+1); err != nil {
+		t.Fatal(err)
+	}
+	if out := say(t, env, p, ctx, "mission evidence 1"); !strings.Contains(out, "past the deadline") {
+		t.Errorf("buying a copy out of time:\n%s", out)
+	}
+	if got := balance(mustRun(t, env, account)); got != before {
+		t.Errorf("the player paid for it: $%d, then $%d", before, got)
+	}
+	missions, err := env.Store.MissionsOfRun(ctx, run.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if missions[0].State != store.MissionFailed || missions[0].EvidenceCopies != 1 {
+		t.Errorf("the contract was left %s with %d copies", missions[0].State, missions[0].EvidenceCopies)
+	}
+}

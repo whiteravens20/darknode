@@ -661,21 +661,8 @@ func (e *Env) missionSubmit(ctx context.Context, c cmd, m store.Mission, number 
 		return errorResult("That contract is not one of yours."), nil
 	}
 	// Out of time is out of time, whatever was done.
-	if m.Deadline > 0 && m.AcceptedAtExposure != nil &&
-		c.run.ExposureSeconds > *m.AcceptedAtExposure+m.Deadline {
-		err := e.Store.FailMission(ctx, c.run.ID, m.ID)
-		if errors.Is(err, store.ErrMissionMoved) {
-			return errorResult("That contract is not one of yours."), nil
-		}
-		if err != nil {
-			return Result{}, err
-		}
-		if err := e.refillBoard(ctx, c.p.AccountID); err != nil {
-			return Result{}, err
-		}
-		return Result{Changed: true, Lines: []Line{
-			{Text: "You are past the deadline. The contract is closed.", Kind: KindError},
-		}}, nil
+	if outOfTime(m, c.run) {
+		return e.closeLate(ctx, c, m)
 	}
 
 	done, why, err := e.missionDone(ctx, c.run, m, number)
@@ -807,6 +794,30 @@ func (e *Env) missionDone(ctx context.Context, run *store.Run, m store.Mission, 
 	return false, "Nobody knows what that contract wanted.", nil
 }
 
+// outOfTime reports whether a contract held has run past its deadline on the
+// clock of play.
+func outOfTime(m store.Mission, run *store.Run) bool {
+	return m.Deadline > 0 && m.AcceptedAtExposure != nil && run.ExposureSeconds > *m.AcceptedAtExposure+m.Deadline
+}
+
+// closeLate closes a contract that has run past its deadline, whatever the
+// player came to do with it.
+func (e *Env) closeLate(ctx context.Context, c cmd, m store.Mission) (Result, error) {
+	err := e.Store.FailMission(ctx, c.run.ID, m.ID)
+	if errors.Is(err, store.ErrMissionMoved) {
+		return errorResult("That contract is not one of yours."), nil
+	}
+	if err != nil {
+		return Result{}, err
+	}
+	if err := e.refillBoard(ctx, c.p.AccountID); err != nil {
+		return Result{}, err
+	}
+	return Result{Changed: true, Lines: []Line{
+		{Text: "You are past the deadline. The contract is closed.", Kind: KindError},
+	}}, nil
+}
+
 // evidencePrice is what another copy of a contract's evidence costs: a
 // quarter of what the contract pays.
 func evidencePrice(m store.Mission) int64 { return m.Reward / 4 }
@@ -820,6 +831,10 @@ func (e *Env) missionEvidence(ctx context.Context, c cmd, m store.Mission, numbe
 	}
 	if m.Kind != MissionFrame {
 		return errorResult("That contract came with no evidence."), nil
+	}
+	// A copy for a contract out of time would deliver nothing.
+	if outOfTime(m, c.run) {
+		return e.closeLate(ctx, c, m)
 	}
 	held, err := e.evidenceHeld(ctx, c.run)
 	if err != nil {
