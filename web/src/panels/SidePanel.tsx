@@ -6,6 +6,7 @@ import { BankPanel } from './Bank';
 import { ConnectionPanel } from './Connection';
 import { ContractsPanel } from './Contracts';
 import { FilesPanel } from './Files';
+import { GatewayPanel } from './Gateway';
 import { LogPanel } from './Log';
 import { MapPanel } from './Map';
 import { ProgramsPanel } from './Programs';
@@ -21,6 +22,7 @@ const TABS = [
   { id: 'contracts', label: 'Contracts' },
   { id: 'bank', label: 'Bank' },
   { id: 'programs', label: 'Programs' },
+  { id: 'gateway', label: 'Gateway' },
 ] as const;
 
 type TabId = (typeof TABS)[number]['id'];
@@ -176,6 +178,7 @@ export function SidePanel({
         {tab === 'contracts' && <ContractsPanel run={run} onCommand={command} />}
         {tab === 'bank' && <BankPanel run={run} />}
         {tab === 'programs' && <ProgramsPanel run={run} onCommand={command} />}
+        {tab === 'gateway' && <GatewayPanel run={run} onCommand={command} />}
       </div>
     </aside>
   );

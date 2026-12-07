@@ -225,6 +225,8 @@ export interface RunState {
   shop: ShopItem[];
   /** gateway_at is where the run's gateway stands on the world map. */
   gateway_at: { x: number; y: number };
+  /** gateway_files are the copies on the gateway, as `gateway` lists them. */
+  gateway_files: GatewayFile[];
 }
 
 /**
@@ -256,6 +258,15 @@ export interface Evidence {
   held: boolean;
   /** price is what another copy costs, once none is held. */
   price: number;
+}
+
+/** GatewayFile is a copy on the player's gateway, and where it was taken from. */
+export interface GatewayFile {
+  path: string;
+  size_mb: number;
+  from: string;
+  /** from_ip tells two copies of the same path apart. */
+  from_ip: string;
 }
 
 /** BankAccount is one of the run's accounts. */

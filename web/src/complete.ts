@@ -72,6 +72,7 @@ function argumentChoices(words: string[], run: RunState | null): string[] {
   const evidence = (run?.contracts ?? []).flatMap((c) =>
     c.evidence?.held ? [c.evidence.name] : [],
   );
+  const copies = [...new Set((run?.gateway_files ?? []).map((f) => f.path))];
   switch (command) {
     case 'connect':
     case 'probe':
@@ -90,6 +91,9 @@ function argumentChoices(words: string[], run: RunState | null): string[] {
       return position === 1 ? ['abandon', 'accept', 'evidence', 'submit'] : [];
     case 'plant':
       return position === 1 ? evidence : [];
+    case 'gateway':
+      if (position === 1) return ['rm'];
+      return position === 2 && words[1]?.toLowerCase() === 'rm' ? copies : [];
     case 'shop':
       return position === 1 ? ['buy'] : [];
     default:
