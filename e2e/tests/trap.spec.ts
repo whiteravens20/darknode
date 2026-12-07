@@ -2,6 +2,9 @@
 
 import { expect, test } from '@playwright/test';
 import { agentName, password } from './helpers';
+import { ownNetwork } from './instance';
+
+test.use(ownNetwork(5));
 
 // The sign-up form carries a field nobody sees. A person leaves it empty; a
 // bot that fills in every field it finds does not, and the server refuses the

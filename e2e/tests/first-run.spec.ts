@@ -2,6 +2,9 @@
 
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
+import { ownNetwork } from './instance';
+
+test.use(ownNetwork(3));
 
 // What a new player does, through the interface a player uses: make an
 // account, keep the recovery codes, start a run, read it, sign out, come back

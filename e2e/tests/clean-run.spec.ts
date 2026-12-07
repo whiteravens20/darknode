@@ -2,6 +2,9 @@
 
 import { expect, test } from '@playwright/test';
 import { breakIn, command, signUp, terminal } from './helpers';
+import { ownNetwork } from './instance';
+
+test.use(ownNetwork(1));
 
 // The milestone's own exit criterion, the clean half: take a contract, go in
 // through a relay, do the work, clear the lines on the target and on the

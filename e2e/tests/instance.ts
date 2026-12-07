@@ -19,8 +19,22 @@ export function serverEnv(port: number, registration: 'open' | 'invite'): Record
     DARKNODE_COOKIE_SECURE: 'false',
     DARKNODE_WEB_DIR: 'web/dist',
     DARKNODE_REGISTRATION: registration,
+    // The browser and the server share one machine, so every test would come
+    // from one address and share its limits: three new accounts an hour. The
+    // test server believes a forwarded address from the loopback, and each
+    // file of tests names a network of its own with ownNetwork.
+    DARKNODE_TRUSTED_PROXIES: '127.0.0.1/32',
     // The puzzle stays real, at a difficulty a browser clears in a moment.
     DARKNODE_POW_BITS: '12',
     DARKNODE_LOG_LEVEL: 'info',
   };
+}
+
+/**
+ * ownNetwork is what a file of tests passes to test.use so that its requests
+ * come from an address of their own, in the range set aside for tests of
+ * networks (198.18.0.0/15), and its sign-ups count against no other file's.
+ */
+export function ownNetwork(n: number): { extraHTTPHeaders: Record<string, string> } {
+  return { extraHTTPHeaders: { 'X-Forwarded-For': `198.18.0.${n}` } };
 }

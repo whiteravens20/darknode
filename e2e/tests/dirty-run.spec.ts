@@ -2,6 +2,9 @@
 
 import { expect, test } from '@playwright/test';
 import { breakIn, command, signUp, terminal } from './helpers';
+import { ownNetwork } from './instance';
+
+test.use(ownNetwork(2));
 
 // The milestone's exit criterion, the dirty half: the same break-in with the
 // lines left where they were. Nobody says anything at the time — that is the
