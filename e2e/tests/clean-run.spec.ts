@@ -9,6 +9,7 @@ import { breakIn, command, signUp, terminal } from './helpers';
 test('a contract is taken, done cleanly, and paid', async ({ page }) => {
   await signUp(page);
 
+  let contract = '';
   let target = '';
   let file = '';
   let steal = true;
@@ -17,7 +18,11 @@ test('a contract is taken, done cleanly, and paid', async ({ page }) => {
     await command(page, 'missions');
     await expect(page.getByText(/WORK/)).toBeVisible();
 
-    await command(page, 'mission accept 1');
+    // The board is drawn at random, and a contract may want more reputation
+    // than a new agent has: the first one it allows is taken.
+    contract = /^\s*(\d+)\s.*\srep 0\s*$/m.exec(await terminal(page))?.[1] ?? '';
+    expect(contract, 'the board has a contract a new agent can take').not.toBe('');
+    await command(page, `mission accept ${contract}`);
     await expect(page.getByText(/Taken on:/)).toBeVisible();
     const taken = /Taken on: (steal|destroy) (\S+) on .*? at (\d+\.\d+\.\d+\.\d+)/.exec(
       await terminal(page),
@@ -68,7 +73,7 @@ test('a contract is taken, done cleanly, and paid', async ({ page }) => {
   });
 
   await test.step('the contract pays', async () => {
-    await command(page, 'mission submit 1');
+    await command(page, `mission submit ${contract}`);
     await expect(page.getByText(/Delivered\./)).toBeVisible();
 
     // The money is on the account, which the status bar reads from the
