@@ -56,13 +56,18 @@ var difficulties = []difficulty{
 	{"INSANE", 15000, 30000, 25, 8, 24, 9, 10},
 }
 
-// fillBoard draws contracts until the board is full. It is deterministic for
-// a run: the same run always draws the same work, so nothing about a contract
-// depends on when a player happens to look.
-func (e *Env) fillBoard(ctx context.Context, run *store.Run) ([]store.Mission, error) {
+// fillBoard draws contracts until the board is full, and reports whether it
+// drew any. It is deterministic for a run: the same run always draws the same
+// work, so nothing about a contract depends on when a player happens to look.
+//
+// The board is dealt the first time the player looks at it, and filled again
+// after every move of a contract, which is when a contract leaves it or its
+// target is free again, so that the panel, which only reads it, shows what
+// `missions` would.
+func (e *Env) fillBoard(ctx context.Context, run *store.Run) ([]store.Mission, bool, error) {
 	missions, err := e.Store.MissionsOfRun(ctx, run.ID)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	standing := 0
 	taken := map[string]bool{} // a target already under contract is left alone
@@ -78,7 +83,7 @@ func (e *Env) fillBoard(ctx context.Context, run *store.Run) ([]store.Mission, e
 	// there to take or to destroy again.
 	gone, err := e.Store.GoneFiles(ctx, run.ID)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 
 	var fresh []store.Mission
@@ -106,12 +111,65 @@ func (e *Env) fillBoard(ctx context.Context, run *store.Run) ([]store.Mission, e
 		}
 	}
 	if len(fresh) == 0 {
-		return missions, nil
+		return missions, false, nil
 	}
 	if err := e.Store.AddMissions(ctx, fresh); err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	return e.Store.MissionsOfRun(ctx, run.ID)
+	missions, err = e.Store.MissionsOfRun(ctx, run.ID)
+	return missions, true, err
+}
+
+// refillBoard fills the board of the player's active run after a contract
+// moved: taken on, done, dropped or out of time.
+func (e *Env) refillBoard(ctx context.Context, account int64) error {
+	run, err := e.Store.ActiveRun(ctx, account)
+	if err != nil || run == nil {
+		return err
+	}
+	_, _, err = e.fillBoard(ctx, run)
+	return err
+}
+
+// ContractView is a contract as the board shows it. An offer says only what
+// the board prints — the work, the target's name, the pay and the reputation
+// it asks — and the address and the time left come with taking it on.
+type ContractView struct {
+	// Number is the contract's number for `mission accept <#>` and the rest.
+	Number     int    `json:"number"`
+	Work       string `json:"work"`
+	Target     string `json:"target"`
+	Reward     int64  `json:"reward"`
+	Reputation int    `json:"reputation"`
+	Yours      bool   `json:"yours"`
+	Address    string `json:"address,omitempty"`
+	Left       string `json:"left,omitempty"`
+}
+
+// contractViews are the contracts on the board and the player's own, the
+// offers first, as `missions` lists them. A contract's number counts every
+// contract of the run, the done and the dropped included, so it stays the same
+// while the board changes around it.
+func (e *Env) contractViews(run *store.Run, missions []store.Mission) []ContractView {
+	var offered, yours []ContractView
+	for i, m := range missions {
+		v := ContractView{
+			Number: i + 1, Work: e.missionWork(m), Target: e.serverName(m.Target),
+			Reward: m.Reward, Reputation: m.ReputationRequired,
+		}
+		switch m.State {
+		case store.MissionAvailable:
+			offered = append(offered, v)
+		case store.MissionAccepted:
+			v.Yours = true
+			if s, ok := e.World.ServerByID(m.Target); ok {
+				v.Address = s.IP.String()
+			}
+			v.Left = e.missionLeft(m, run)
+			yours = append(yours, v)
+		}
+	}
+	return append(append([]ContractView{}, offered...), yours...)
 }
 
 // withinReach reports whether anything on the board can be taken on by a
@@ -201,7 +259,7 @@ func (e *Env) missions(ctx context.Context, c cmd) (Result, error) {
 	if len(c.args) > 0 {
 		return e.missionCmd(ctx, c)
 	}
-	missions, err := e.fillBoard(ctx, c.run)
+	missions, dealt, err := e.fillBoard(ctx, c.run)
 	if err != nil {
 		return Result{}, err
 	}
@@ -209,13 +267,12 @@ func (e *Env) missions(ctx context.Context, c cmd) (Result, error) {
 	// The contracts on offer and the player's own share one set of columns,
 	// so the two parts of the board line up with each other.
 	var offered, yours [][]string
-	for i, m := range missions {
-		row := []string{fmt.Sprint(i + 1), e.missionWork(m), e.serverName(m.Target), "$" + money(m.Reward)}
-		switch m.State {
-		case store.MissionAvailable:
-			offered = append(offered, append(row, fmt.Sprintf("rep %d", m.ReputationRequired)))
-		case store.MissionAccepted:
-			yours = append(yours, append(row, e.missionLeft(m, c.run)))
+	for _, v := range e.contractViews(c.run, missions) {
+		row := []string{fmt.Sprint(v.Number), v.Work, v.Target, "$" + money(v.Reward)}
+		if v.Yours {
+			yours = append(yours, append(row, v.Left))
+		} else {
+			offered = append(offered, append(row, fmt.Sprintf("rep %d", v.Reputation)))
 		}
 	}
 	rows := append([][]string{{"#", "WORK", "TARGET", "PAYS", "NEEDS"}}, offered...)
@@ -236,6 +293,8 @@ func (e *Env) missions(ctx context.Context, c cmd) (Result, error) {
 	board.Lines = append(board.Lines,
 		Line{Text: fmt.Sprintf("  rep %d. `mission accept <#>`, `mission submit <#>`, `mission abandon <#>`.",
 			c.run.Reputation), Kind: KindDim})
+	// A board dealt only now is news to the panel, which never deals one.
+	board.Changed = dealt
 	return board, nil
 }
 
@@ -327,6 +386,9 @@ func (e *Env) missionAccept(ctx context.Context, c cmd, m store.Mission, all []s
 	if err := e.Store.LearnServer(ctx, c.run.ID, m.Target); err != nil {
 		return Result{}, err
 	}
+	if err := e.refillBoard(ctx, c.p.AccountID); err != nil {
+		return Result{}, err
+	}
 	address := ""
 	if s, ok := e.World.ServerByID(m.Target); ok {
 		address = " at " + s.IP.String()
@@ -359,6 +421,9 @@ func (e *Env) missionSubmit(ctx context.Context, c cmd, m store.Mission) (Result
 		if err != nil {
 			return Result{}, err
 		}
+		if err := e.refillBoard(ctx, c.p.AccountID); err != nil {
+			return Result{}, err
+		}
 		return Result{Changed: true, Lines: []Line{
 			{Text: "You are past the deadline. The contract is closed.", Kind: KindError},
 		}}, nil
@@ -379,6 +444,9 @@ func (e *Env) missionSubmit(ctx context.Context, c cmd, m store.Mission) (Result
 		return errorResult("That contract is not one of yours."), nil
 	}
 	if err != nil {
+		return Result{}, err
+	}
+	if err := e.refillBoard(ctx, c.p.AccountID); err != nil {
 		return Result{}, err
 	}
 	return Result{Changed: true, Lines: []Line{
@@ -437,6 +505,9 @@ func (e *Env) missionAbandon(ctx context.Context, c cmd, m store.Mission) (Resul
 		return errorResult("That contract is not one of yours."), nil
 	}
 	if err != nil {
+		return Result{}, err
+	}
+	if err := e.refillBoard(ctx, c.p.AccountID); err != nil {
 		return Result{}, err
 	}
 	return Result{Changed: true, Lines: []Line{

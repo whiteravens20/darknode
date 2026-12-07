@@ -79,6 +79,13 @@ type RunView struct {
 	// Target is the server the player is connected to, its files and its
 	// log, or null while there is no connection up.
 	Target *TargetView `json:"target"`
+	// Contracts are the board and the player's own contracts, as `missions`
+	// lists them, or null for a run whose board has not been dealt yet.
+	Contracts []ContractView `json:"contracts"`
+	// Accounts are the run's bank accounts, as `bank` lists them.
+	Accounts []BankAccountView `json:"accounts"`
+	// Shop is the catalogue as the shop sells it to this run.
+	Shop []ShopItemView `json:"shop"`
 }
 
 // ServerView is a server as the player knows it: the address and the name,
@@ -291,6 +298,17 @@ func (e *Env) RunState(ctx context.Context, p Player) (*RunView, error) {
 		},
 		Software: []SoftwareView{},
 		Known:    e.knownViews(r),
+		Accounts: e.bankViews(r),
+		Shop:     e.shopViews(r),
+	}
+	// The board is only read here, never dealt: dealing writes, and it is
+	// done when the run starts and whenever a contract moves.
+	missions, err := e.Store.MissionsOfRun(ctx, r.ID)
+	if err != nil {
+		return nil, err
+	}
+	if len(missions) > 0 {
+		v.Contracts = e.contractViews(r, missions)
 	}
 	for _, a := range r.Accounts {
 		if a.Primary {

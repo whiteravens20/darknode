@@ -4,7 +4,10 @@ package game
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -159,6 +162,11 @@ func TestAContractIsDoneByDoingIt(t *testing.T) {
 	if out := say(t, env, p, ctx, "mission accept 1"); !strings.Contains(out, "Taken on") {
 		t.Fatalf("accepting the contract:\n%s", out)
 	}
+	// Taking the only contract on left the board empty, and it was filled
+	// again then: looking at it deals nothing the panel has not been sent.
+	if r, err := env.Execute(ctx, p, "missions"); err != nil || r.Changed {
+		t.Errorf("after a contract was taken on, looking at the board dealt more work (%v)", err)
+	}
 	if out := say(t, env, p, ctx, "mission submit 1"); !strings.Contains(out, "You do not have /data/ledger.db") {
 		t.Errorf("submitting without having done it:\n%s", out)
 	}
@@ -197,6 +205,11 @@ func TestAContractIsDoneByDoingIt(t *testing.T) {
 	}
 	if out := say(t, env, p, ctx, "mission submit 1"); !strings.Contains(out, "not one of yours") {
 		t.Errorf("submitting a finished contract:\n%s", out)
+	}
+	// The board was filled again when the contract was done, so looking at it
+	// now deals nothing the panel has not been sent.
+	if r, err := env.Execute(ctx, p, "missions"); err != nil || r.Changed {
+		t.Errorf("after a contract was done, looking at the board dealt more work (%v)", err)
 	}
 }
 
@@ -309,6 +322,11 @@ func TestADeadlineRunsOnTheClockOfPlay(t *testing.T) {
 	if missions[0].State != store.MissionFailed {
 		t.Errorf("the contract is %s, want FAILED", missions[0].State)
 	}
+	// The closed contract freed its target, and the board was filled again
+	// then: looking at it deals nothing the panel has not been sent.
+	if r, err := env.Execute(ctx, p, "missions"); err != nil || r.Changed {
+		t.Errorf("after a contract ran out of time, looking at the board dealt more work (%v)", err)
+	}
 }
 
 // TestAContractTooBigIsRefused keeps the reputation gate real.
@@ -364,7 +382,7 @@ func TestTheBoardAlwaysOffersSomethingWithinReach(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	missions, err := env.fillBoard(ctx, run)
+	missions, _, err := env.fillBoard(ctx, run)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -404,7 +422,7 @@ func TestNothingIsOfferedOnAFileThisRunDestroyed(t *testing.T) {
 		}
 	}
 
-	missions, err := env.fillBoard(ctx, run)
+	missions, _, err := env.fillBoard(ctx, run)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -512,5 +530,100 @@ func TestTheBoardIsFilledOnceWhenReadTwiceAtOnce(t *testing.T) {
 			t.Errorf("%s is the target of two contracts on the board", m.Target)
 		}
 		targets[m.Target] = true
+	}
+}
+
+// TestThePanelSeesTheBoardMissionsWouldShow: the board is dealt the first
+// time somebody looks at it, which is news to the panel, and filled again
+// after every move of a contract, so that looking again deals nothing the
+// panel has not been sent. A board nobody has looked at goes out as null,
+// never as an empty one.
+func TestThePanelSeesTheBoardMissionsWouldShow(t *testing.T) {
+	env, p, ctx := start(t)
+	look := func(want bool, when string) {
+		t.Helper()
+		r, err := env.Execute(ctx, p, "missions")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if r.Changed != want {
+			t.Errorf("%s, looking at the board reported a change: %v, want %v", when, r.Changed, want)
+		}
+	}
+	if v, err := env.RunState(ctx, p); err != nil || v.Contracts != nil {
+		t.Fatalf("a board nobody looked at went out as %+v (%v)", v.Contracts, err)
+	}
+	look(true, "the first time")
+	look(false, "the second time")
+
+	v, err := env.RunState(ctx, p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	offer := -1
+	for _, c := range v.Contracts {
+		if !c.Yours && c.Reputation == 0 {
+			offer = c.Number
+			break
+		}
+	}
+	if offer < 0 {
+		t.Fatalf("nothing on the board a new agent can take: %+v", v.Contracts)
+	}
+	if out := say(t, env, p, ctx, fmt.Sprintf("mission accept %d", offer)); !strings.Contains(out, "Taken on") {
+		t.Fatalf("accepting %d:\n%s", offer, out)
+	}
+	look(false, "after a contract was taken on")
+	if out := say(t, env, p, ctx, fmt.Sprintf("mission abandon %d", offer)); !strings.Contains(out, "Dropped") {
+		t.Fatalf("abandoning %d:\n%s", offer, out)
+	}
+	look(false, "after a contract was dropped")
+}
+
+// TestAnOfferSaysOnlyWhatTheBoardPrints: an offer goes out with what the
+// board prints of it — the work, the target's name, the pay and the
+// reputation it asks — and the address and the time left only once the
+// contract is the player's.
+func TestAnOfferSaysOnlyWhatTheBoardPrints(t *testing.T) {
+	env, p, ctx := start(t)
+	say(t, env, p, ctx, "missions")
+	v, err := env.RunState(ctx, p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	taken := -1
+	for _, c := range v.Contracts {
+		if c.Reputation == 0 {
+			taken = c.Number
+			break
+		}
+	}
+	if taken < 0 {
+		t.Fatalf("nothing on the board a new agent can take: %+v", v.Contracts)
+	}
+	say(t, env, p, ctx, fmt.Sprintf("mission accept %d", taken))
+	if v, err = env.RunState(ctx, p); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.ContainsFunc(v.Contracts, func(c ContractView) bool { return c.Yours }) {
+		t.Fatal("the contract taken on is not the player's")
+	}
+	for _, c := range v.Contracts {
+		raw, err := json.Marshal(c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var keys map[string]any
+		if err := json.Unmarshal(raw, &keys); err != nil {
+			t.Fatal(err)
+		}
+		want := []string{"number", "reputation", "reward", "target", "work", "yours"}
+		if c.Yours {
+			want = []string{"address", "left", "number", "reputation", "reward", "target", "work", "yours"}
+		}
+		got := slices.Sorted(maps.Keys(keys))
+		if !slices.Equal(got, want) {
+			t.Errorf("contract %d (yours=%v) went out with %v, want %v", c.Number, c.Yours, got, want)
+		}
 	}
 }

@@ -118,3 +118,35 @@ func TestMoneyIsWrittenTheWayPeopleReadIt(t *testing.T) {
 		}
 	}
 }
+
+// TestAPurchaseMovesTheShopAndTheBank: what the panel shows of the shop and
+// the bank moves with a purchase that is paid: the version owned, what is
+// left for sale, and the money.
+func TestAPurchaseMovesTheShopAndTheBank(t *testing.T) {
+	env, p, ctx := start(t)
+	run, err := env.Store.ActiveRun(ctx, p.AccountID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := env.Store.Credit(ctx, run.ID, 10000, 0); err != nil {
+		t.Fatal(err)
+	}
+	if out := say(t, env, p, ctx, "shop buy pass_breaker"); !strings.Contains(out, "installed") {
+		t.Fatalf("buying:\n%s", out)
+	}
+	v, err := env.RunState(ctx, p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, item := range v.Shop {
+		if item.ID == "pass_breaker" && (item.Owned != 2 || len(item.ForSale) != 0) {
+			t.Errorf("after buying version 2 the shop says %+v", item)
+		}
+	}
+	want := int64(StartBalance + 10000 - 3000)
+	for _, a := range v.Accounts {
+		if a.Primary && a.Clean != want {
+			t.Errorf("the account holds $%d, want $%d", a.Clean, want)
+		}
+	}
+}

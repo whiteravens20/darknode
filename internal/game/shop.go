@@ -20,26 +20,20 @@ func (e *Env) shop(ctx context.Context, c cmd) (Result, error) {
 		return e.shopBuy(ctx, c)
 	}
 
-	owned := map[string]int{}
-	for _, i := range c.run.Software {
-		owned[i.Software] = max(owned[i.Software], i.Version)
-	}
 	var rows [][]string
-	for _, sw := range e.World.Software {
+	for _, item := range e.shopViews(c.run) {
 		var sale []string
-		for _, v := range sw.Versions {
-			if v.Version > owned[sw.ID] {
-				sale = append(sale, fmt.Sprintf("v%d $%s", v.Version, money(int64(v.Price))))
-			}
+		for _, v := range item.ForSale {
+			sale = append(sale, fmt.Sprintf("v%d $%s", v.Version, money(v.Price)))
 		}
 		yours := "—"
-		if owned[sw.ID] > 0 {
-			yours = fmt.Sprintf("v%d", owned[sw.ID])
+		if item.Owned > 0 {
+			yours = fmt.Sprintf("v%d", item.Owned)
 		}
 		if len(sale) == 0 {
 			sale = []string{"nothing left to buy"}
 		}
-		rows = append(rows, []string{sw.ID, yours, strings.Join(sale, " · "), sw.Description})
+		rows = append(rows, []string{item.ID, yours, strings.Join(sale, " · "), item.Description})
 	}
 	out := Result{Lines: tableLines([]string{"PROGRAM", "YOURS", "FOR SALE", "WHAT IT DOES"}, KindHead, rows)}
 	out.Lines = append(out.Lines,
@@ -101,13 +95,71 @@ func (e *Env) shopBuy(ctx context.Context, c cmd) (Result, error) {
 	}}, nil
 }
 
-func (e *Env) bank(_ context.Context, c cmd) (Result, error) {
-	var rows [][]string
-	for _, a := range c.run.Accounts {
+// ShopItemView is a program as the shop shows it: what the player has of it,
+// and the versions after that, with their prices.
+type ShopItemView struct {
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	// Owned is the newest version the player has, 0 for none.
+	Owned int `json:"owned"`
+	// ForSale are the versions newer than that.
+	ForSale []PriceView `json:"for_sale"`
+}
+
+// PriceView is one version of a program and what it costs.
+type PriceView struct {
+	Version int   `json:"version"`
+	Price   int64 `json:"price"`
+}
+
+// shopViews are the catalogue's programs as the shop sells them to this run.
+// `shop` writes its table from the same views.
+func (e *Env) shopViews(run *store.Run) []ShopItemView {
+	owned := map[string]int{}
+	for _, i := range run.Software {
+		owned[i.Software] = max(owned[i.Software], i.Version)
+	}
+	out := make([]ShopItemView, 0, len(e.World.Software))
+	for _, sw := range e.World.Software {
+		item := ShopItemView{
+			ID: sw.ID, Name: sw.Name, Description: sw.Description, Owned: owned[sw.ID], ForSale: []PriceView{},
+		}
+		for _, v := range sw.Versions {
+			if v.Version > item.Owned {
+				item.ForSale = append(item.ForSale, PriceView{Version: v.Version, Price: int64(v.Price)})
+			}
+		}
+		out = append(out, item)
+	}
+	return out
+}
+
+// BankAccountView is one of the run's accounts.
+type BankAccountView struct {
+	Bank    string `json:"bank"`
+	Clean   int64  `json:"clean"`
+	Dirty   int64  `json:"dirty"`
+	Primary bool   `json:"primary"`
+}
+
+// bankViews are the run's accounts. `bank` writes its table from the same views.
+func (e *Env) bankViews(run *store.Run) []BankAccountView {
+	out := make([]BankAccountView, 0, len(run.Accounts))
+	for _, a := range run.Accounts {
 		name := a.Server
 		if s, ok := e.World.ServerByID(a.Server); ok {
 			name = s.Name
 		}
+		out = append(out, BankAccountView{Bank: name, Clean: a.Clean, Dirty: a.Dirty, Primary: a.Primary})
+	}
+	return out
+}
+
+func (e *Env) bank(_ context.Context, c cmd) (Result, error) {
+	var rows [][]string
+	for _, a := range e.bankViews(c.run) {
+		name := a.Bank
 		if a.Primary {
 			name += " (yours)"
 		}
