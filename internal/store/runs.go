@@ -298,14 +298,19 @@ type Investigation struct {
 	Reconstructed bool
 	Fined, Seized bool
 	StartedAt     time.Time
+	// LastLine is the run's newest log line when the walk began. The walk
+	// reads no line written after it.
+	LastLine int64
 }
 
-// StartInvestigation writes down a walk that is about to begin.
+// StartInvestigation writes down a walk that is about to begin, with the
+// run's newest log line as the last one the walk may read.
 func (s *Store) StartInvestigation(ctx context.Context, in Investigation) (int64, error) {
 	var id int64
 	err := s.pool.QueryRow(ctx, `INSERT INTO investigation
-		(run_id, target, route, severity, state, due, started_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`,
+		(run_id, target, route, severity, state, due, started_at, last_line)
+		VALUES ($1, $2, $3, $4, $5, $6, $7,
+			(SELECT COALESCE(max(id), 0) FROM run_log WHERE run_id = $1)) RETURNING id`,
 		in.RunID, in.Target, in.Route, in.Severity, in.State, in.Due, in.StartedAt).Scan(&id)
 	return id, err
 }
@@ -315,7 +320,8 @@ func (s *Store) StartInvestigation(ctx context.Context, in Investigation) (int64
 // carried along, because what happens next has to reach the player's browser.
 func (s *Store) DueInvestigations(ctx context.Context) ([]Investigation, error) {
 	rows, err := s.pool.Query(ctx, `SELECT i.id, i.run_id, r.account_id, i.target, i.route,
-			i.severity, i.position, i.state, i.due, i.reconstructed, i.fined, i.seized, i.started_at
+			i.severity, i.position, i.state, i.due, i.reconstructed, i.fined, i.seized, i.started_at,
+			i.last_line
 		FROM investigation i JOIN run r ON r.id = i.run_id
 		WHERE i.state = $1 AND r.active AND i.due <= r.exposure_seconds
 		ORDER BY i.id`, InvestigationRunning)
@@ -328,7 +334,8 @@ func (s *Store) DueInvestigations(ctx context.Context) ([]Investigation, error) 
 // InvestigationsOfRun returns every walk against this run, oldest first.
 func (s *Store) InvestigationsOfRun(ctx context.Context, runID int64) ([]Investigation, error) {
 	return collect(ctx, s, `SELECT i.id, i.run_id, r.account_id, i.target, i.route,
-			i.severity, i.position, i.state, i.due, i.reconstructed, i.fined, i.seized, i.started_at
+			i.severity, i.position, i.state, i.due, i.reconstructed, i.fined, i.seized, i.started_at,
+			i.last_line
 		FROM investigation i JOIN run r ON r.id = i.run_id
 		WHERE i.run_id = $1 ORDER BY i.id`, runID, scanInvestigation)
 }
@@ -336,7 +343,8 @@ func (s *Store) InvestigationsOfRun(ctx context.Context, runID int64) ([]Investi
 func scanInvestigation(row pgx.CollectableRow) (Investigation, error) {
 	var in Investigation
 	err := row.Scan(&in.ID, &in.RunID, &in.AccountID, &in.Target, &in.Route, &in.Severity,
-		&in.Position, &in.State, &in.Due, &in.Reconstructed, &in.Fined, &in.Seized, &in.StartedAt)
+		&in.Position, &in.State, &in.Due, &in.Reconstructed, &in.Fined, &in.Seized, &in.StartedAt,
+		&in.LastLine)
 	return in, err
 }
 

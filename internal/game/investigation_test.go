@@ -262,6 +262,37 @@ func TestACompetentOrganisationRebuildsOneHop(t *testing.T) {
 	}
 }
 
+// TestAWalkFollowsOnlyItsOwnBreakIn keeps a later job from finishing an old
+// walk. The bank rebuilds the hop to the relay from what the first version of
+// the wiper left of its log, and the relay was cleared too, so the walk has
+// nothing to go on there — although the player has come through that relay
+// again since and left that visit's line standing.
+func TestAWalkFollowsOnlyItsOwnBreakIn(t *testing.T) {
+	env, _, accounts := engineEnv(t, "agent")
+	run, walk := afterTheBreakIn(t, env, accounts[0], walkSetup{
+		target: "home-bank", route: []string{"relay-1"},
+		wiped: []string{"home-bank", "relay-1"}, withV1: true, severity: 2,
+	})
+	if walk == nil {
+		t.Fatal("no walk was opened after a loud break-in")
+	}
+	later := store.LogEntry{Server: "relay-1", HopIndex: 1, WorldTime: env.Clock.Now(env.Now()), Action: ActionRelay}
+	if err := env.Store.AddLogs(context.Background(), run.ID, []store.LogEntry{later}); err != nil {
+		t.Fatal(err)
+	}
+
+	out := runWalk(t, env, walk, run)
+	if !walk.Reconstructed {
+		t.Error("the bank did not rebuild the hop to the relay")
+	}
+	if out.arrested || out.fine > 0 || out.seized != "" {
+		t.Errorf("a later visit's line carried the walk on: %+v", out)
+	}
+	if walk.State != store.InvestigationStalled {
+		t.Errorf("the walk ended %s, want it stalled at the cleared relay", walk.State)
+	}
+}
+
 // TestAFineIsProportionateAndCapped keeps a first penalty from ending a run:
 // a flat amount for what was done plus a share of what the player has, never
 // more than the ceiling.

@@ -5,6 +5,7 @@ package game
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	"github.com/whiteravens20/darknode/internal/store"
 	"github.com/whiteravens20/darknode/internal/world"
@@ -177,6 +178,10 @@ func (e *Env) StepInvestigation(ctx context.Context, in *store.Investigation, ru
 	if err != nil {
 		return out, err
 	}
+	// Only what was there when the walk began is its trail. A line a later
+	// visit left on this server is that visit's to answer for, in a walk of
+	// its own.
+	lines = slices.DeleteFunc(lines, func(l store.LogEntry) bool { return l.ID > in.LastLine })
 	trail, onlyV1 := false, len(lines) > 0
 	for _, line := range lines {
 		if !line.Wiped() {
