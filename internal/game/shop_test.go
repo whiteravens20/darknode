@@ -18,7 +18,6 @@ func TestTheShopSellsWhatTheCatalogueNames(t *testing.T) {
 		"pass_breaker", "v2 $3,000", // the run has v1, so v2 is what is left
 		"decrypter", "v1 $3,000", // nothing of it owned yet
 		"log_wiper", "v2 $2,000 · v3 $5,000",
-		"opens the password layer",
 		"nothing left to buy", // one of everything else is owned already
 		"You have $100 clean",
 	} {
@@ -30,6 +29,23 @@ func TestTheShopSellsWhatTheCatalogueNames(t *testing.T) {
 	if out := say(t, env, p, ctx, "bank"); !strings.Contains(out, "$100") ||
 		!strings.Contains(out, "(yours)") {
 		t.Errorf("the bank says:\n%s", out)
+	}
+}
+
+// TestEveryProgramIsDescribedAsTheCatalogueDescribesIt: the shop and the
+// list of tools show the catalogue's own sentence for every program, those
+// that open a layer included, so the two never describe one differently.
+func TestEveryProgramIsDescribedAsTheCatalogueDescribesIt(t *testing.T) {
+	env, p, ctx := start(t)
+	for _, c := range []struct{ command, want string }{
+		{"tools", "A test program."},                    // pass_breaker, which opens the password layer
+		{"shop", "A test program."},                     // the same program for sale
+		{"shop", "Hides a connection from a monitor."},  // monitor_mask, which opens the monitor layer
+		{"shop", "Clears the lines you left in a log."}, // log_wiper, which opens none
+	} {
+		if out := say(t, env, p, ctx, c.command); !strings.Contains(out, c.want) {
+			t.Errorf("%s lacks %q:\n%s", c.command, c.want, out)
+		}
 	}
 }
 

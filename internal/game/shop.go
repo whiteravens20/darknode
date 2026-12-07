@@ -36,14 +36,10 @@ func (e *Env) shop(ctx context.Context, c cmd) (Result, error) {
 		if owned[sw.ID] > 0 {
 			yours = fmt.Sprintf("v%d", owned[sw.ID])
 		}
-		does := sw.Description
-		if layer := toolLayer[sw.ID]; layer != "" {
-			does = fmt.Sprintf("opens the %s layer", layer)
-		}
 		if len(sale) == 0 {
 			sale = []string{"nothing left to buy"}
 		}
-		rows = append(rows, []string{sw.ID, yours, strings.Join(sale, " · "), does})
+		rows = append(rows, []string{sw.ID, yours, strings.Join(sale, " · "), sw.Description})
 	}
 	out := Result{Lines: tableLines([]string{"PROGRAM", "YOURS", "FOR SALE", "WHAT IT DOES"}, KindHead, rows)}
 	out.Lines = append(out.Lines,

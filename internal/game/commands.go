@@ -736,11 +736,7 @@ func (e *Env) tools(_ context.Context, c cmd) (Result, error) {
 		if !ok {
 			continue // a program dropped from the catalogue since it was bought
 		}
-		does := sw.Description
-		if layer := toolLayer[sw.ID]; layer != "" {
-			does = fmt.Sprintf("opens the %s layer", layer)
-		}
-		rows = append(rows, []string{sw.ID, fmt.Sprintf("%s v%d", sw.Name, i.Version), does})
+		rows = append(rows, []string{sw.ID, fmt.Sprintf("%s v%d", sw.Name, i.Version), sw.Description})
 	}
 	out := Result{Lines: tableLines([]string{"PROGRAM", "NAME", "WHAT IT DOES"}, KindHead, rows)}
 	out.Lines = append(out.Lines,
