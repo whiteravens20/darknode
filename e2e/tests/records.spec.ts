@@ -34,6 +34,10 @@ test('a record is read and changed from the panel', async ({ page }) => {
     await row.getByRole('button', { name: 'Read' }).click();
     await expect(screen(page).getByText(`> cat ${RECORD}`)).toBeVisible();
     await expect(contents).toContainText('Loan application 3321');
+    // The text wraps at the edge of the panel, not where the file breaks it.
+    expect(await contents.locator('pre').innerText()).toContain(
+      'over four years. The applicant has banked here',
+    );
     await expect(names).toHaveText(['decision', 'rate']);
     await expect(values).toHaveText([/^refused/, /^14\.9/]);
   });

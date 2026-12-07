@@ -188,6 +188,28 @@ function field(line: Line): { name: string; value: string } {
 }
 
 /**
+ * paragraphs is a file's text for a panel narrower than the width it was
+ * written at: the lines of a paragraph are joined, to wrap at the panel's
+ * edge instead of where the file breaks them. An empty line still parts two
+ * paragraphs, an indented one — an item of a list — keeps a line of its own,
+ * and what the server said about the file is left as it came.
+ */
+function paragraphs(lines: Line[]): Line[] {
+  const out: Line[] = [];
+  const prose = (l: Line | undefined) => l !== undefined && !l.kind && /^\S/.test(l.text);
+  for (const line of lines) {
+    const text = line.text.replace(/^ {2}/, '');
+    const last = out[out.length - 1];
+    if (last !== undefined && prose(last) && prose({ ...line, text })) {
+      out[out.length - 1] = { ...last, text: `${last.text} ${text}` };
+    } else {
+      out.push({ ...line, text });
+    }
+  }
+  return out;
+}
+
+/**
  * Contents is a file opened in the panel: what is in it, and for a record its
  * fields, each with a way to change it while the player holds root.
  */
@@ -215,7 +237,7 @@ function Contents({
   } | null>(null);
   // The first line of the answer is the file's own path; the rest is what is
   // in it, or why it cannot be read, and for a record its fields.
-  const text = preview.lines.filter((l) => l.kind !== 'head' && l.kind !== 'field');
+  const text = paragraphs(preview.lines.filter((l) => l.kind !== 'head' && l.kind !== 'field'));
   const fields = preview.lines.filter((l) => l.kind === 'field').map(field);
 
   const save = () => {
@@ -248,7 +270,7 @@ function Contents({
       <pre className="text-xs whitespace-pre-wrap text-neutral-200">
         {text.map((line, i) => (
           <span key={i} className={line.kind === 'error' ? 'text-rose-400' : ''}>
-            {line.text.replace(/^ {2}/, '')}
+            {line.text}
             {'\n'}
           </span>
         ))}
