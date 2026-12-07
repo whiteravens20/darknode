@@ -6,6 +6,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/whiteravens20/darknode/internal/store"
 	"github.com/whiteravens20/darknode/internal/world"
 )
 
@@ -17,6 +18,35 @@ type Snapshot struct {
 	Account   AccountView `json:"account"`
 	WorldTime time.Time   `json:"world_time"`
 	Run       *RunView    `json:"run"`
+	// Ended is how the last run ended, while there is no run to play: what a
+	// player who comes back to a run that is over is shown, until they start
+	// another. Null while a run is under way, and before the first one.
+	Ended *EndedView `json:"ended"`
+}
+
+// EndedView is how the last run ended, and what it came to.
+type EndedView struct {
+	// Reason says why, in the game's words. It is empty for a run that ended
+	// before the reason was written down.
+	Reason string `json:"reason"`
+	// At is the world time the run ended.
+	At         time.Time `json:"at"`
+	Reputation int       `json:"reputation"`
+	// Contracts is how many contracts were done, and Paid what they paid.
+	Contracts int   `json:"contracts"`
+	Paid      int64 `json:"paid"`
+	// TimeOnline is how long the run was played, in the game's time, written
+	// the way the game writes it.
+	TimeOnline string `json:"time_online"`
+}
+
+// endReasons say why a run ended. Each is true of every way its ending comes
+// about: the arrest a federal target makes at the last link before the
+// gateway is still the trail in the logs followed home.
+var endReasons = map[string]string{
+	store.OutcomeBusted: "The trace reached your gateway.",
+	store.OutcomeArrest: "An investigation followed the trail you left in the logs. They have you.",
+	store.OutcomeDebt:   "The second window on your debt ran out.",
 }
 
 // WithSeq returns a copy of the snapshot numbered seq.
@@ -150,6 +180,21 @@ func (e *Env) Snapshot(ctx context.Context, p Player) (Snapshot, error) {
 		return s, err
 	}
 	s.Run = run
+	if run != nil {
+		return s, nil
+	}
+	ended, err := e.Store.LastRun(ctx, p.AccountID)
+	if err != nil || ended == nil {
+		return s, err
+	}
+	s.Ended = &EndedView{
+		Reason:     endReasons[ended.Outcome],
+		At:         e.Clock.Now(ended.EndedAt).UTC(),
+		Reputation: ended.Reputation,
+		Contracts:  ended.Contracts,
+		Paid:       ended.Paid,
+		TimeOnline: FormatGameDuration(ended.ExposureSeconds),
+	}
 	return s, nil
 }
 

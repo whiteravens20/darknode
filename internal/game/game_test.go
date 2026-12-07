@@ -373,3 +373,52 @@ func TestSnapshot(t *testing.T) {
 		}
 	}
 }
+
+// TestASnapshotSaysHowTheLastRunEnded: with no run under way, the snapshot
+// carries how the last one ended and what it came to, until another starts.
+// That is what a player who was away when the run ended comes back to.
+func TestASnapshotSaysHowTheLastRunEnded(t *testing.T) {
+	env, p := testEnv(t)
+	ctx := context.Background()
+	if s, err := env.Snapshot(ctx, p); err != nil || s.Run != nil || s.Ended != nil {
+		t.Fatalf("before the first run: run %+v, ended %+v (%v)", s.Run, s.Ended, err)
+	}
+
+	say(t, env, p, ctx, "run new")
+	run, err := env.Store.ActiveRun(ctx, p.AccountID)
+	if err != nil || run == nil {
+		t.Fatalf("active run: %+v %v", run, err)
+	}
+	if err := env.Store.AddExposure(ctx, []int64{p.AccountID}, 90); err != nil {
+		t.Fatal(err)
+	}
+	if s, err := env.Snapshot(ctx, p); err != nil || s.Run == nil || s.Ended != nil {
+		t.Fatalf("in the middle of a run: run %+v, ended %+v (%v)", s.Run, s.Ended, err)
+	}
+
+	at := env.Now()
+	if err := env.Store.EndRun(ctx, run.ID, at, store.OutcomeArrest); err != nil {
+		t.Fatal(err)
+	}
+	s, err := env.Snapshot(ctx, p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.Run != nil || s.Ended == nil {
+		t.Fatalf("after the run ended: run %+v, ended %+v", s.Run, s.Ended)
+	}
+	want := EndedView{
+		Reason:     "An investigation followed the trail you left in the logs. They have you.",
+		At:         env.Clock.Now(at).UTC(),
+		TimeOnline: FormatGameDuration(90),
+	}
+	if *s.Ended != want {
+		t.Errorf("the snapshot says the run ended as %+v, want %+v", *s.Ended, want)
+	}
+
+	// Another run takes its place.
+	say(t, env, p, ctx, "run new")
+	if s, err := env.Snapshot(ctx, p); err != nil || s.Run == nil || s.Ended != nil {
+		t.Errorf("with a new run under way: run %+v, ended %+v (%v)", s.Run, s.Ended, err)
+	}
+}
