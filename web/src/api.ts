@@ -172,10 +172,13 @@ export const api = {
     challenge?: string;
     solution?: string;
     invite?: string;
+    // What the hidden field holds: empty from a person, filled in by a bot,
+    // which the server then refuses.
+    website: string;
   }) =>
     request<{ username: string; recovery_codes: string[] }>('/api/auth/register', {
       method: 'POST',
-      body: JSON.stringify({ ...body, website: '' }),
+      body: JSON.stringify(body),
     }),
 
   login: (username: string, password: string) =>

@@ -160,8 +160,9 @@ server, a real PostgreSQL and the built client — the path a new player walks
 machine, sign out and come back to it); two break-ins through a relay, a
 contract done with the logs cleared on the target and the relay, until it
 pays, and a file taken from a bank with the logs left standing, until a fine
-arrives; and a sign-up with an invite on an instance that takes only invites —
-so a client that asks the server for something it does not have cannot pass; and the image is built and then checked to hold no shell and no package
+arrives; a sign-up with an invite on an instance that takes only invites; and
+one with the hidden trap field filled in, which is refused — so a client that
+asks the server for something it does not have cannot pass; and the image is built and then checked to hold no shell and no package
 manager and not to run as root.
 [security.yml](.github/workflows/security.yml) runs govulncheck and staticcheck
 on the server, `npm audit` and a signature check on the client's packages, the

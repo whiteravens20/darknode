@@ -109,6 +109,7 @@ export function SignIn({
         password,
         ...(registration === 'open' ? await puzzle() : {}),
         ...(invite ? { invite } : {}),
+        website: trap,
       });
     try {
       return await send();
