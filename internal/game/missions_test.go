@@ -12,10 +12,12 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/fstest"
 	"time"
 	"unicode/utf8"
 
 	"github.com/whiteravens20/darknode/internal/store"
+	"github.com/whiteravens20/darknode/internal/world"
 )
 
 // TestTransferTimeFollowsTheModem is the modem's one job, and the reason a
@@ -681,5 +683,90 @@ func TestTheBoardGivesEachContractTwoLines(t *testing.T) {
 	}
 	if !strings.Contains(text(r), "#1  set employer to Home Bank in "+record) {
 		t.Errorf("the change is not on the board:\n%s", text(r))
+	}
+}
+
+// TestTheFirstBoardShowsEveryKindOfTheFirstBand: a run's first board leads
+// with one contract of each kind of work the first band has — taking,
+// destroying, changing, framing, in that order, each on a target of its own
+// — even where one target could take two kinds; the rest is drawn as ever,
+// and a second look draws nothing new.
+func TestTheFirstBoardShowsEveryKindOfTheFirstBand(t *testing.T) {
+	files := testCatalogue()
+	files["orgs/first.yaml"] = &fstest.MapFile{Data: []byte(`
+id: first
+name: First Steps
+type: CORPORATE
+location: { x: 90, y: 90 }
+servers:
+  - id: first-office
+    name: First Steps, Office
+    ip: 172.16.5.1
+    security: 1
+    files:
+      - { path: /data/books.db, size_mb: 2, sensitive: true, content: The books. }
+      - { path: /home/jlow/notes.txt, size_mb: 1, content: Notes. }
+      - path: /records/jlow.rec
+        size_mb: 1
+        content: A staff record.
+        fields:
+          - { name: grade, value: junior, wanted: [senior] }
+    people:
+      - name: Jo Low
+        role: clerk
+        home: /home/jlow
+        evidence:
+          - { name: memo.txt, size_mb: 1, content: A memo she did not write. }
+  - id: first-store
+    name: First Steps, Store
+    ip: 172.16.5.2
+    location: { x: 90, y: 78 }
+    security: 2
+    files:
+      - { path: /data/stock.db, size_mb: 2, sensitive: true, content: The stock. }
+      - path: /records/stock.rec
+        size_mb: 1
+        content: A stock record.
+        fields:
+          - { name: count, value: "12", wanted: ["0"] }
+  - id: first-depot
+    name: First Steps, Depot
+    ip: 172.16.5.3
+    location: { x: 78, y: 90 }
+    security: 2
+    files:
+      - { path: /data/crates.db, size_mb: 2, sensitive: true, content: The crates. }
+`)}
+	w, err := world.Load(files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	env, _, accounts := engineEnvIn(t, w, "one", "two", "three", "four")
+	ctx := context.Background()
+	for _, account := range accounts {
+		p := Player{AccountID: account, Username: "agent"}
+		if r, err := env.Execute(ctx, p, "missions"); err != nil || !r.Changed {
+			t.Fatalf("dealing the board: %v %v", r.Changed, err)
+		}
+		run := mustRun(t, env, account)
+		missions, err := env.Store.MissionsOfRun(ctx, run.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(missions) < 4 {
+			t.Fatalf("the first board holds %d contracts", len(missions))
+		}
+		targets := map[string]bool{}
+		for i, want := range []string{MissionSteal, MissionDestroy, MissionChange, MissionFrame} {
+			m := missions[i]
+			if m.Kind != want || m.Difficulty != "TRIVIAL" || targets[m.Target] {
+				t.Errorf("run %d: contract %d is %s %s on %s, want %s in the first band on a target of its own",
+					run.ID, i+1, m.Difficulty, m.Kind, m.Target, want)
+			}
+			targets[m.Target] = true
+		}
+		if r, err := env.Execute(ctx, p, "missions"); err != nil || r.Changed {
+			t.Errorf("run %d: a second look reported a change: %v %v", run.ID, r.Changed, err)
+		}
 	}
 }

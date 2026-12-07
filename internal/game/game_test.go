@@ -21,7 +21,17 @@ import (
 
 func testWorld(t *testing.T) *world.World {
 	t.Helper()
-	w, err := world.Load(fstest.MapFS{
+	w, err := world.Load(testCatalogue())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return w
+}
+
+// testCatalogue is the test world as the files it is loaded from, for a test
+// that needs something added to it.
+func testCatalogue() fstest.MapFS {
+	return fstest.MapFS{
 		"world.yaml": {Data: []byte(`
 epoch: 2049-01-01T00:00:00Z
 start:
@@ -183,11 +193,7 @@ servers:
       - { path: /pub/about.txt, size_mb: 1, content: The public register of every organisation. }
       - { path: /data/registry.db, size_mb: 9, sensitive: true, content: The entries nobody paid to publish. }
 `)},
-	})
-	if err != nil {
-		t.Fatal(err)
 	}
-	return w
 }
 
 func testEnv(t *testing.T) (*Env, Player) {

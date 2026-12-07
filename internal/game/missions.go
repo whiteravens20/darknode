@@ -39,6 +39,10 @@ const (
 	MissionFrame = "FRAME_SOMEONE"
 )
 
+// firstDeal is where the numbers of the first board's draws of each kind
+// start, far from the board's own, which count its contracts.
+const firstDeal = 1 << 40
+
 // boardState is what the board does not offer again: targets already under
 // contract, and what the run has done to the world.
 type boardState struct {
@@ -121,7 +125,30 @@ func (e *Env) fillBoard(ctx context.Context, run *store.Run) ([]store.Mission, b
 	}
 
 	var fresh []store.Mission
-	for i := len(missions); standing < MaxAvailable; i++ {
+	// The first board a run is dealt shows one contract of each kind of
+	// work the first band has, so that a new agent sees what there is to do;
+	// the rest of it is drawn like any other. The rarest kind is drawn first,
+	// so that its only target is not taken by another kind, and the board
+	// lists them in the order of the work. These draws have numbers of their
+	// own, so that the board's own draws still count its contracts, and a
+	// second look at a full board draws nothing.
+	if len(missions) == 0 {
+		first := map[string]store.Mission{}
+		for k, kind := range []string{MissionFrame, MissionChange, MissionDestroy, MissionSteal} {
+			dice := rand.New(rand.NewPCG(uint64(run.ID), firstDeal+uint64(k)))
+			if m, ok := e.drawIn(run, dice, st, difficulties[0], kind); ok {
+				st.taken[m.Target] = true
+				first[kind] = m
+			}
+		}
+		for _, kind := range []string{MissionSteal, MissionDestroy, MissionChange, MissionFrame} {
+			if m, ok := first[kind]; ok {
+				fresh = append(fresh, m)
+				standing++
+			}
+		}
+	}
+	for i := len(missions) + len(fresh); standing < MaxAvailable; i++ {
 		// One stream of numbers per run, per draw: the same run drawing its
 		// fourth contract always draws the same one.
 		dice := rand.New(rand.NewPCG(uint64(run.ID), uint64(i)))
@@ -262,7 +289,12 @@ func (e *Env) drawMission(run *store.Run, dice *rand.Rand, st boardState, reach 
 	if !reach && len(bands) < len(difficulties) && dice.IntN(4) == 0 {
 		band = difficulties[len(bands)]
 	}
+	return e.drawIn(run, dice, st, band, "")
+}
 
+// drawIn makes one contract in a band: of the kind given, or with none given,
+// of any kind the band has work of.
+func (e *Env) drawIn(run *store.Run, dice *rand.Rand, st boardState, band difficulty, kind string) (store.Mission, bool) {
 	// A target in that band with something worth taking on it.
 	type candidate struct {
 		server *world.Server
@@ -320,27 +352,47 @@ func (e *Env) drawMission(run *store.Run, dice *rand.Rand, st boardState, reach 
 	if len(pool) == 0 && len(changes) == 0 && len(frames) == 0 {
 		return store.Mission{}, false
 	}
-	// The dice are only asked about a kind of work when there is some of it
-	// to offer, so a world without people or records draws exactly the work
-	// it drew before.
-	kind := MissionSteal
 	var pick candidate
 	var wanted change
 	var framed frame
-	switch {
-	case len(frames) > 0 && ((len(pool) == 0 && len(changes) == 0) || dice.IntN(4) == 0):
-		kind = MissionFrame
+	switch kind {
+	case "":
+		// The dice are only asked about a kind of work when there is some of
+		// it to offer, so a world without people or records draws exactly
+		// the work it drew before.
+		kind = MissionSteal
+		switch {
+		case len(frames) > 0 && ((len(pool) == 0 && len(changes) == 0) || dice.IntN(4) == 0):
+			kind = MissionFrame
+			framed = frames[dice.IntN(len(frames))]
+			pick = candidate{server: framed.server}
+		case len(changes) > 0 && (len(pool) == 0 || dice.IntN(3) == 0):
+			kind = MissionChange
+			wanted = changes[dice.IntN(len(changes))]
+			pick = candidate{server: wanted.server, file: wanted.file}
+		default:
+			pick = pool[dice.IntN(len(pool))]
+			if dice.IntN(2) == 0 {
+				kind = MissionDestroy
+			}
+		}
+	case MissionFrame:
+		if len(frames) == 0 {
+			return store.Mission{}, false
+		}
 		framed = frames[dice.IntN(len(frames))]
 		pick = candidate{server: framed.server}
-	case len(changes) > 0 && (len(pool) == 0 || dice.IntN(3) == 0):
-		kind = MissionChange
+	case MissionChange:
+		if len(changes) == 0 {
+			return store.Mission{}, false
+		}
 		wanted = changes[dice.IntN(len(changes))]
 		pick = candidate{server: wanted.server, file: wanted.file}
 	default:
-		pick = pool[dice.IntN(len(pool))]
-		if dice.IntN(2) == 0 {
-			kind = MissionDestroy
+		if len(pool) == 0 {
+			return store.Mission{}, false
 		}
+		pick = pool[dice.IntN(len(pool))]
 	}
 	reward := band.minReward + int64(dice.IntN(int(band.maxReward-band.minReward+1)))
 	return store.Mission{

@@ -12,6 +12,7 @@ import (
 
 	"github.com/whiteravens20/darknode/internal/store"
 	"github.com/whiteravens20/darknode/internal/store/storetest"
+	"github.com/whiteravens20/darknode/internal/world"
 )
 
 // published is one delta a test publisher was handed.
@@ -51,13 +52,19 @@ func quietLogger() *slog.Logger { return slog.New(slog.NewTextHandler(io.Discard
 // account for each name given and a run started for it.
 func engineEnv(t *testing.T, names ...string) (*Env, *time.Time, []int64) {
 	t.Helper()
+	return engineEnvIn(t, testWorld(t), names...)
+}
+
+// engineEnvIn is engineEnv in a world of the test's own.
+func engineEnvIn(t *testing.T, w *world.World, names ...string) (*Env, *time.Time, []int64) {
+	t.Helper()
 	s := storetest.Open(t)
 	ctx := context.Background()
 	launched := time.Date(2049, 6, 1, 12, 0, 0, 0, time.UTC)
 	now := launched
 	env := &Env{
 		Store: s,
-		World: testWorld(t),
+		World: w,
 		Clock: Clock{Epoch: time.Date(2049, 1, 1, 0, 0, 0, 0, time.UTC), Launched: launched},
 		Now:   func() time.Time { return now },
 	}
