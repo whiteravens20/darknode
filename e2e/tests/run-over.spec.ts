@@ -1,7 +1,7 @@
 // Copyright (C) 2026 White Ravens. AGPL-3.0-only with an additional term; see LICENSE and NOTICE.
 
 import { expect, test } from '@playwright/test';
-import { breakIn, command, signUp, terminal } from './helpers';
+import { breakIn, command, screen, signUp, terminal } from './helpers';
 import { ownNetwork } from './instance';
 
 test.use(ownNetwork(6));
@@ -53,9 +53,12 @@ test('a run that ends says how, until a new one starts', async ({ page }) => {
     expect(await terminal(page)).not.toContain('followed the trail to your gateway');
   });
 
-  await test.step('a new run takes the screen away', async () => {
+  await test.step('a new run takes the screen away, and starts on a clean terminal', async () => {
+    await expect(screen(page).getByText('`help` lists the commands')).toBeVisible();
     await over.getByRole('button', { name: 'New run' }).click();
     await expect(page.getByText('New run started. Your gateway is online.')).toBeVisible();
+    await expect(screen(page).getByText('> run new')).toBeVisible();
+    await expect(screen(page).getByText('`help` lists the commands')).toBeHidden();
     await expect(over).toBeHidden();
     await expect(field).toBeFocused();
     await page.reload();

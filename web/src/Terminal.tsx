@@ -215,8 +215,13 @@ export function Terminal({
       // Each command carries an id of its own, so a request the browser has
       // to repeat cannot run the line twice.
       const { lines: out } = await api.command(line, crypto.randomUUID());
-      if (toPanel && !out.some((l) => l.kind === 'error')) {
+      const refused = out.some((l) => l.kind === 'error');
+      if (toPanel && !refused) {
         print([{ text: '  Shown in the panel.', kind: 'dim' }, { text: '' }]);
+      } else if (/^run\s+new$/i.test(line) && !refused) {
+        // A new run starts on a clean screen: what the last one printed is
+        // not this one's business. The history of what was typed stays.
+        setLines([{ text: `> ${line}` }, ...out, { text: '' }]);
       } else {
         print([...out, { text: '' }]);
       }
