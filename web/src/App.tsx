@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ApiError, api, type Registration, type RunState } from './api';
 import { formatWorldTime } from './format';
+import { setSound, soundOn, watchSound } from './sound';
+import { useSounds } from './useSounds';
 import { SidePanel } from './panels/SidePanel';
 import { SignIn } from './SignIn';
 import { Terminal, type TerminalHandle } from './Terminal';
@@ -36,6 +38,7 @@ export function App() {
 
   const signedOut = useCallback(() => setUsername(null), []);
   const { snapshot, status, alerts } = useStream(username !== null, signedOut);
+  useSounds(snapshot?.run ?? null, alerts);
   // A click in a panel runs through the terminal, as if it had been typed.
   const terminal = useRef<TerminalHandle>(null);
   const send = useCallback((line: string) => terminal.current?.send(line), []);
@@ -63,6 +66,22 @@ export function App() {
         )}
       </div>
     </div>
+  );
+}
+
+/** SoundSwitch turns the game's sounds on and off; the choice is kept. */
+function SoundSwitch() {
+  const [on, setOn] = useState(soundOn());
+  useEffect(() => watchSound(setOn), []);
+  return (
+    <button
+      type="button"
+      aria-pressed={on}
+      onClick={() => setSound(!on)}
+      className="ml-auto text-neutral-500 hover:text-emerald-300"
+    >
+      {on ? 'sound on' : 'sound off'}
+    </button>
   );
 }
 
@@ -109,7 +128,8 @@ function StatusBar({
       ) : (
         <span className="text-neutral-500">no run &mdash; type `run new`</span>
       )}
-      <span className="ml-auto" title={streamTitle(status)}>
+      <SoundSwitch />
+      <span title={streamTitle(status)}>
         <span className={status === 'live' ? 'text-emerald-500' : 'text-amber-500'}>&#9679;</span>
       </span>
     </header>

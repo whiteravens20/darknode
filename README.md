@@ -181,7 +181,9 @@ the panel opens there, and destroying a file, dropping a contract or spending
 money asks first; and the map, which
 draws the known servers, the route and the connection, names a server with the
 pointer on it, spreads over the terminal and folds back with Esc, and where a
-server is picked with the mouse or the keyboard — so a client that asks the
+server is picked with the mouse or the keyboard; and the sounds, made in the
+browser for keys and buttons, good and bad news and a trace coming closer,
+and silenced by a switch that is kept — so a client that asks the
 server for something it does not have cannot pass; and the image is built and then checked to hold no shell and no package
 manager and not to run as root.
 [security.yml](.github/workflows/security.yml) runs govulncheck and staticcheck
