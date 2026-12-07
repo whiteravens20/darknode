@@ -36,9 +36,12 @@ export function SignIn({
   // a person spends that time filling the form in. Asking at send time would
   // instead measure how fast the computer solves it, and turn away the quick
   // ones.
+  //
+  // Only an open instance hands puzzles out: an invite-only one takes the
+  // invite in place of the puzzle, and asks for no puzzle at all.
   const challenge = useRef<Puzzle | null>(null);
   useEffect(() => {
-    if (mode !== 'register' || registration === 'closed') return;
+    if (mode !== 'register' || registration !== 'open') return;
     let dropped = false;
     void api
       .challenge()
@@ -104,7 +107,7 @@ export function SignIn({
       api.register({
         username,
         password,
-        ...(await puzzle()),
+        ...(registration === 'open' ? await puzzle() : {}),
         ...(invite ? { invite } : {}),
       });
     try {

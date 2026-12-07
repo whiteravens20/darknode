@@ -56,8 +56,11 @@ These are the controls the code keeps, so you know what to test against.
   an open state stream ends with its session, wherever that was ended.
 - **Recovery and invite codes** are stored as HMACs keyed with a secret that
   only the server holds. A copy of the database does not reveal a code.
-- **Sign-ups** are behind a proof-of-work the browser computes, limits per
-  network, and a trap field. No third-party service is involved.
+- **Sign-ups** on an open instance are behind a proof-of-work the browser
+  computes. An invite-only instance asks for an invite code instead, checked
+  before anything costs the server work and slowed down after wrong codes.
+  Both have limits per network and a trap field. No third-party service is
+  involved.
 - **Sign-ins** slow down after repeated failures rather than locking an
   account. A browser that has signed in to an account before carries a mark
   the server signed for that account and its current password, in an HttpOnly

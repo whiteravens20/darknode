@@ -168,8 +168,9 @@ export const api = {
   register: (body: {
     username: string;
     password: string;
-    challenge: string;
-    solution: string;
+    // The solved puzzle, which only an open instance asks for.
+    challenge?: string;
+    solution?: string;
     invite?: string;
   }) =>
     request<{ username: string; recovery_codes: string[] }>('/api/auth/register', {

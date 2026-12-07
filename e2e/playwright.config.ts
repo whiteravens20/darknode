@@ -2,6 +2,7 @@
 
 import { existsSync } from 'node:fs';
 import { defineConfig, devices } from '@playwright/test';
+import { database, serverEnv } from './tests/instance';
 
 // The test drives a whole instance: this configuration starts the real server
 // against a real PostgreSQL and serves the built client to a real browser.
@@ -11,7 +12,6 @@ import { defineConfig, devices } from '@playwright/test';
 const port = 8099;
 const baseURL = `http://127.0.0.1:${port}`;
 
-const database = process.env.DARKNODE_E2E_DATABASE_URL;
 if (!database) {
   throw new Error(
     'DARKNODE_E2E_DATABASE_URL is not set. Point it at a PostgreSQL this test may write to, ' +
@@ -54,19 +54,6 @@ export default defineConfig({
     reuseExistingServer: false,
     stdout: 'pipe',
     stderr: 'pipe',
-    env: {
-      DARKNODE_LISTEN: `127.0.0.1:${port}`,
-      DARKNODE_DATABASE_URL: database,
-      // A test secret, and only ever that: a real instance makes its own and
-      // keeps it in a file. This one is in the repository on purpose, so that
-      // nobody is tempted to reuse a real one here.
-      DARKNODE_SECRET: 'darknode-end-to-end-test-secret-not-for-real-use',
-      DARKNODE_COOKIE_SECURE: 'false',
-      DARKNODE_WEB_DIR: 'web/dist',
-      DARKNODE_REGISTRATION: 'open',
-      // The puzzle stays real, at a difficulty a browser clears in a moment.
-      DARKNODE_POW_BITS: '12',
-      DARKNODE_LOG_LEVEL: 'info',
-    },
+    env: serverEnv(port, 'open'),
   },
 });
