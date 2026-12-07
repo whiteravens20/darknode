@@ -233,7 +233,7 @@ func TestTheContractShowsItsEvidence(t *testing.T) {
 		t.Errorf("on offer the contract reads %+v", v)
 	}
 	say(t, env, p, ctx, "mission accept 1")
-	if v := view(); v.Evidence == nil || *v.Evidence != (EvidenceView{Name: "diary.txt", SizeMB: 2, Held: true}) {
+	if v := view(); v.Evidence == nil || *v.Evidence != (EvidenceView{Name: "diary.txt", SizeMB: 2, Held: true, Price: 200}) {
 		t.Errorf("taken on, the contract reads %+v", v)
 	}
 	onTarget(t, env, e, now, account, register)
@@ -337,4 +337,95 @@ func TestEvidenceGoesWithAContractDropped(t *testing.T) {
 	if out := say(t, env, p, ctx, "ls"); !strings.Contains(out, "/home/aclerk/diary.txt") {
 		t.Errorf("planted evidence left with the contract:\n%s", out)
 	}
+}
+
+// TestAnotherCopyOfEvidenceCostsAQuarter: once every copy the client sent is
+// planted, another costs a quarter of what the contract pays, in clean money
+// the player has; it is not sold while a copy waits on the gateway, nor once
+// one is where it should be. A copy can go where a destroyed one stood.
+func TestAnotherCopyOfEvidenceCostsAQuarter(t *testing.T) {
+	env, now, accounts := engineEnv(t, "agent")
+	e := NewEngine(env, &recorder{}, quietLogger())
+	ctx := context.Background()
+	account := accounts[0]
+	p := Player{AccountID: account, Username: "agent"}
+	run, err := env.Store.ActiveRun(ctx, account)
+	if err != nil {
+		t.Fatal(err)
+	}
+	frameOn(t, env, run.ID, "payments.csv")
+	if err := env.Store.AddMissions(ctx, []store.Mission{{
+		RunID: run.ID, Kind: MissionSteal, Target: register, File: "/pub/notice.txt",
+		Client: "Somebody", Difficulty: "TRIVIAL", Reward: 400, ReputationGain: 1,
+		State: store.MissionAvailable, CreatedAt: env.Now(),
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	say(t, env, p, ctx, "mission accept 1")
+	say(t, env, p, ctx, "mission accept 2")
+	if out := say(t, env, p, ctx, "mission evidence 2"); !strings.Contains(out, "came with no evidence") {
+		t.Errorf("buying evidence for a theft:\n%s", out)
+	}
+	if out := say(t, env, p, ctx, "mission evidence 1"); !strings.Contains(out, "payments.csv is still on your gateway") {
+		t.Errorf("buying a copy while one waits:\n%s", out)
+	}
+	onTarget(t, env, e, now, account, register)
+
+	say(t, env, p, ctx, "plant payments.csv /home/bkeeper")
+	if out := say(t, env, p, ctx, "mission submit 1"); !strings.Contains(out, "Another costs $200: `mission evidence 1`") {
+		t.Errorf("handing in a misplaced piece:\n%s", out)
+	}
+	before := balance(mustRun(t, env, account))
+	if before >= 200 {
+		t.Fatalf("the test wants a player poorer than the copy, and they have $%d", before)
+	}
+	if out := say(t, env, p, ctx, "mission evidence 1"); !strings.Contains(out, "costs $200 and you have $"+money(before)) {
+		t.Errorf("buying a copy without the money:\n%s", out)
+	}
+	if err := env.Store.Credit(ctx, run.ID, 1000, 0); err != nil {
+		t.Fatal(err)
+	}
+	r, err := env.Execute(ctx, p, "mission evidence 1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !r.Changed || !strings.Contains(text(r), "The client sends another payments.csv for $200") {
+		t.Errorf("buying a copy answered %v:\n%s", r.Changed, text(r))
+	}
+	if got := balance(mustRun(t, env, account)); got != before+1000-200 {
+		t.Errorf("after the copy the player has $%d, want $%d", got, before+1000-200)
+	}
+	if out := say(t, env, p, ctx, "status"); !strings.Contains(out, "payments.csv (evidence)") {
+		t.Errorf("the copy is not on the gateway:\n%s", out)
+	}
+
+	// Planted right, destroyed, and bought and planted right again, in the
+	// very place the destroyed one stood.
+	say(t, env, p, ctx, "plant payments.csv /home/aclerk")
+	if out := say(t, env, p, ctx, "mission evidence 1"); !strings.Contains(out, "among Ann Clerk's own files already") {
+		t.Errorf("buying a copy with one in place:\n%s", out)
+	}
+	say(t, env, p, ctx, "rm /home/aclerk/payments.csv")
+	*now = now.Add(Tick)
+	say(t, env, p, ctx, "mission evidence 1")
+	*now = now.Add(Tick)
+	if out := say(t, env, p, ctx, "plant payments.csv /home/aclerk"); !strings.Contains(out, "is in /home/aclerk now") {
+		t.Errorf("planting where a destroyed copy stood:\n%s", out)
+	}
+	if out := say(t, env, p, ctx, "ls"); strings.Count(out, "/home/aclerk/payments.csv") != 1 {
+		t.Errorf("ls after planting again:\n%s", out)
+	}
+	if out := say(t, env, p, ctx, "mission submit 1"); !strings.Contains(out, "Delivered") {
+		t.Errorf("handing in the copy planted again:\n%s", out)
+	}
+}
+
+// mustRun is the account's run as it stands.
+func mustRun(t *testing.T, env *Env, account int64) *store.Run {
+	t.Helper()
+	run, err := env.Store.ActiveRun(context.Background(), account)
+	if err != nil || run == nil {
+		t.Fatalf("no run (%v)", err)
+	}
+	return run
 }

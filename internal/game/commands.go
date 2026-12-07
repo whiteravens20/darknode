@@ -118,7 +118,7 @@ func init() {
 		{name: "edit", usage: "edit <path> <field>=<value>", summary: "change a field of a record", needConn: true, run: (*Env).edit},
 		{name: "plant", usage: "plant <evidence> <directory>", summary: "leave a client's evidence on the server", needConn: true, run: (*Env).plant},
 		{name: "missions", usage: "missions", summary: "the contracts on the board and yours", needRun: true, run: (*Env).missions},
-		{name: "mission", usage: "mission …", summary: "accept, submit or abandon a contract", needRun: true, run: (*Env).missionCmd},
+		{name: "mission", usage: "mission …", summary: "accept, submit or abandon a contract, or buy its evidence again", needRun: true, run: (*Env).missionCmd},
 		{name: "tools", usage: "tools", summary: "the programs on your gateway", needRun: true, run: (*Env).tools},
 		{name: "bank", usage: "bank", summary: "your accounts and what is in them", needRun: true, run: (*Env).bank},
 		{name: "shop", usage: "shop [buy …]", summary: "the programs for sale, and buying one", needRun: true, run: (*Env).shop},

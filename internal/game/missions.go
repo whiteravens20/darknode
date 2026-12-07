@@ -190,8 +190,10 @@ type ContractView struct {
 type EvidenceView struct {
 	Name   string `json:"name"`
 	SizeMB int    `json:"size_mb"`
-	// Held says it is on the player's gateway, not planted yet.
+	// Held says a copy is on the player's gateway, not planted yet.
 	Held bool `json:"held"`
+	// Price is what another copy costs, once none is.
+	Price int64 `json:"price"`
 }
 
 // contractViews are the contracts on the board and the player's own, the
@@ -211,7 +213,7 @@ func (e *Env) contractViews(run *store.Run, missions []store.Mission, planted []
 		}
 		if s, ok := e.World.ServerByID(m.Target); ok && m.Kind == MissionFrame && m.State == store.MissionAccepted {
 			if ev, ok := evidenceOn(s, m.Evidence); ok {
-				v.Evidence = &EvidenceView{Name: ev.Name, SizeMB: ev.SizeMB, Held: held[m.ID]}
+				v.Evidence = &EvidenceView{Name: ev.Name, SizeMB: ev.SizeMB, Held: held[m.ID], Price: evidencePrice(m)}
 			}
 		}
 		switch m.State {
@@ -440,17 +442,17 @@ type heldEvidence struct {
 }
 
 // heldFrom is the evidence on the gateway: the evidence of each contract to
-// frame somebody the player holds, until it is planted. A contract dropped,
-// failed or done takes its evidence with it; what was planted stays where it
-// was put.
+// frame somebody the player holds, while a copy the client sent is not
+// planted yet. A contract dropped, failed or done takes its evidence with it;
+// what was planted stays where it was put.
 func (e *Env) heldFrom(missions []store.Mission, planted []store.Planted) []heldEvidence {
-	used := map[int64]bool{}
+	used := map[int64]int{}
 	for _, pl := range planted {
-		used[pl.MissionID] = true
+		used[pl.MissionID]++
 	}
 	var out []heldEvidence
 	for _, m := range missions {
-		if m.Kind != MissionFrame || m.State != store.MissionAccepted || used[m.ID] {
+		if m.Kind != MissionFrame || m.State != store.MissionAccepted || used[m.ID] >= m.EvidenceCopies {
 			continue
 		}
 		s, ok := e.World.ServerByID(m.Target)
@@ -512,7 +514,7 @@ func (e *Env) serverName(id string) string {
 
 func (e *Env) missionCmd(ctx context.Context, c cmd) (Result, error) {
 	if len(c.args) != 2 {
-		return errorResult("Usage: mission accept <#>, mission submit <#>, mission abandon <#>"), nil
+		return errorResult("Usage: mission accept <#>, mission submit <#>, mission abandon <#>, mission evidence <#>"), nil
 	}
 	number, err := strconv.Atoi(c.args[1])
 	if err != nil || number < 1 {
@@ -531,11 +533,13 @@ func (e *Env) missionCmd(ctx context.Context, c cmd) (Result, error) {
 	case "accept":
 		return e.missionAccept(ctx, c, m, missions)
 	case "submit":
-		return e.missionSubmit(ctx, c, m)
+		return e.missionSubmit(ctx, c, m, number)
 	case "abandon":
 		return e.missionAbandon(ctx, c, m)
+	case "evidence":
+		return e.missionEvidence(ctx, c, m, number)
 	default:
-		return errorResult("Usage: mission accept <#>, mission submit <#>, mission abandon <#>"), nil
+		return errorResult("Usage: mission accept <#>, mission submit <#>, mission abandon <#>, mission evidence <#>"), nil
 	}
 }
 
@@ -600,7 +604,7 @@ func (e *Env) missionAccept(ctx context.Context, c cmd, m store.Mission, all []s
 	return Result{Changed: true, Lines: lines}, nil
 }
 
-func (e *Env) missionSubmit(ctx context.Context, c cmd, m store.Mission) (Result, error) {
+func (e *Env) missionSubmit(ctx context.Context, c cmd, m store.Mission, number int) (Result, error) {
 	if m.State != store.MissionAccepted {
 		return errorResult("That contract is not one of yours."), nil
 	}
@@ -622,7 +626,7 @@ func (e *Env) missionSubmit(ctx context.Context, c cmd, m store.Mission) (Result
 		}}, nil
 	}
 
-	done, why, err := e.missionDone(ctx, c.run, m)
+	done, why, err := e.missionDone(ctx, c.run, m, number)
 	if err != nil {
 		return Result{}, err
 	}
@@ -652,7 +656,7 @@ func (e *Env) missionSubmit(ctx context.Context, c cmd, m store.Mission) (Result
 // done. Nothing the browser sends is believed: what counts is the copy on the
 // gateway, or the file that is gone — and either must have happened after the
 // contract was taken on.
-func (e *Env) missionDone(ctx context.Context, run *store.Run, m store.Mission) (bool, string, error) {
+func (e *Env) missionDone(ctx context.Context, run *store.Run, m store.Mission, number int) (bool, string, error) {
 	switch m.Kind {
 	case MissionSteal:
 		files, err := e.Store.GatewayFiles(ctx, run.ID)
@@ -745,9 +749,57 @@ func (e *Env) missionDone(ctx context.Context, run *store.Run, m store.Mission) 
 				return true, "", nil
 			}
 		}
-		return false, fmt.Sprintf("No copy of %s is among %s's own files.", m.Evidence, m.Person), nil
+		return false, fmt.Sprintf("No copy of %s is among %s's own files. Another costs $%s: `mission evidence %d`.",
+			m.Evidence, m.Person, money(evidencePrice(m)), number), nil
 	}
 	return false, "Nobody knows what that contract wanted.", nil
+}
+
+// evidencePrice is what another copy of a contract's evidence costs: a
+// quarter of what the contract pays.
+func evidencePrice(m store.Mission) int64 { return m.Reward / 4 }
+
+// missionEvidence buys another copy of a contract's evidence from the client,
+// once every copy sent is planted: the price of having put one in the wrong
+// place, or of having destroyed it.
+func (e *Env) missionEvidence(ctx context.Context, c cmd, m store.Mission, number int) (Result, error) {
+	if m.State != store.MissionAccepted {
+		return errorResult("That contract is not one of yours."), nil
+	}
+	if m.Kind != MissionFrame {
+		return errorResult("That contract came with no evidence."), nil
+	}
+	held, err := e.evidenceHeld(ctx, c.run)
+	if err != nil {
+		return Result{}, err
+	}
+	for _, h := range held {
+		if h.mission.ID == m.ID {
+			return errorResult(fmt.Sprintf("%s is still on your gateway. Plant that one first.", m.Evidence)), nil
+		}
+	}
+	done, _, err := e.missionDone(ctx, c.run, m, number)
+	if err != nil {
+		return Result{}, err
+	}
+	if done {
+		return errorResult(fmt.Sprintf("%s is among %s's own files already. Hand the contract in.", m.Evidence, m.Person)), nil
+	}
+	price := evidencePrice(m)
+	paid, err := e.Store.AnotherCopy(ctx, c.run.ID, m.ID, price)
+	if errors.Is(err, store.ErrMissionMoved) {
+		return errorResult("That contract is not one of yours."), nil
+	}
+	if err != nil {
+		return Result{}, err
+	}
+	if !paid {
+		return errorResult(fmt.Sprintf("Another copy of %s costs $%s and you have $%s.",
+			m.Evidence, money(price), money(balance(c.run)))), nil
+	}
+	return Result{Changed: true, Lines: []Line{
+		{Text: fmt.Sprintf("The client sends another %s for $%s. It is on your gateway.", m.Evidence, money(price)), Kind: KindOK},
+	}}, nil
 }
 
 func (e *Env) missionAbandon(ctx context.Context, c cmd, m store.Mission) (Result, error) {

@@ -647,9 +647,11 @@ type Mission struct {
 	Field string
 	Value string
 	// Person and Evidence are, for a contract to frame somebody, who it is
-	// and the evidence the client sends to do it with.
+	// and the evidence the client sends to do it with; EvidenceCopies is how
+	// many copies of it the client has sent, the first included.
 	Person             string
 	Evidence           string
+	EvidenceCopies     int
 	Client             string
 	Difficulty         string
 	Reward             int64
@@ -681,13 +683,13 @@ func (s *Store) AddMissions(ctx context.Context, missions []Mission) error {
 // MissionsOfRun returns the run's contracts: what is on the board and what it
 // has taken on, oldest first.
 func (s *Store) MissionsOfRun(ctx context.Context, runID int64) ([]Mission, error) {
-	return collect(ctx, s, `SELECT id, run_id, kind, target, file, field, value, person, evidence, client, difficulty, reward,
+	return collect(ctx, s, `SELECT id, run_id, kind, target, file, field, value, person, evidence, evidence_copies, client, difficulty, reward,
 			reputation_required, reputation_gain, deadline, state, accepted_at_exposure,
 			accepted_at, created_at
 		FROM mission WHERE run_id = $1 ORDER BY id`, runID,
 		func(row pgx.CollectableRow) (Mission, error) {
 			var m Mission
-			err := row.Scan(&m.ID, &m.RunID, &m.Kind, &m.Target, &m.File, &m.Field, &m.Value, &m.Person, &m.Evidence, &m.Client, &m.Difficulty,
+			err := row.Scan(&m.ID, &m.RunID, &m.Kind, &m.Target, &m.File, &m.Field, &m.Value, &m.Person, &m.Evidence, &m.EvidenceCopies, &m.Client, &m.Difficulty,
 				&m.Reward, &m.ReputationRequired, &m.ReputationGain, &m.Deadline, &m.State,
 				&m.AcceptedAtExposure, &m.AcceptedAt, &m.CreatedAt)
 			return m, err
@@ -792,6 +794,27 @@ func (s *Store) CompleteMission(ctx context.Context, runID, id, reward int64, re
 		_, err := tx.Exec(ctx, "UPDATE run SET reputation = reputation + $2 WHERE id = $1", runID, reputation)
 		return err
 	})
+}
+
+// AnotherCopy buys another copy of a contract's evidence with clean money,
+// and reports whether there was enough. The contract has to be held still:
+// one moved meanwhile is ErrMissionMoved, and nothing is paid.
+func (s *Store) AnotherCopy(ctx context.Context, runID, id, price int64) (bool, error) {
+	paid := false
+	err := s.tx(ctx, func(tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `UPDATE bank_account SET balance_clean = balance_clean - $2
+			WHERE run_id = $1 AND is_primary AND balance_clean >= $2`, runID, price)
+		if err != nil || tag.RowsAffected() != 1 {
+			return err
+		}
+		if err := moveMission(ctx, tx, `UPDATE mission SET evidence_copies = evidence_copies + 1
+			WHERE id = $1 AND run_id = $2 AND state = $3`, id, runID, MissionAccepted); err != nil {
+			return err
+		}
+		paid = true
+		return nil
+	})
+	return paid, err
 }
 
 // moveMission runs one guarded change of a contract's state and reports

@@ -588,3 +588,77 @@ func TestPlantedEvidenceStaysWithItsRun(t *testing.T) {
 		t.Errorf("another run sees %+v (%v)", planted, err)
 	}
 }
+
+// TestAnotherCopyIsPaidOnlyForAContractHeld: a copy of the evidence is paid
+// for with clean money the player has, and only while the contract is held;
+// a contract moved meanwhile costs nothing.
+func TestAnotherCopyIsPaidOnlyForAContractHeld(t *testing.T) {
+	s := storetest.Open(t)
+	ctx := context.Background()
+	a, err := s.CreateAccount(ctx, newAccount("player"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	run, err := s.CreateRun(ctx, store.NewRun{
+		AccountID: a.ID,
+		Gateway:   store.Gateway{CPUMHz: 2000, RAMMB: 4096, ModemMbps: 100, StorageMB: 256000, NICCount: 2, Security: 1},
+		Bank:      "home-bank",
+		Balance:   100,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.AddMissions(ctx, []store.Mission{{
+		RunID: run, Kind: "FRAME_SOMEONE", Target: "bank", Person: "Ann Teller", Evidence: "count.xls",
+		Client: "Somebody", Difficulty: "TRIVIAL", Reward: 800, ReputationGain: 1,
+		State: store.MissionAvailable, CreatedAt: time.Now(),
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	missions, err := s.MissionsOfRun(ctx, run)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := missions[0].ID
+	if missions[0].EvidenceCopies != 1 {
+		t.Errorf("a new contract comes with %d copies", missions[0].EvidenceCopies)
+	}
+	if err := s.AcceptMission(ctx, run, id, 0, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	clean := func() int64 {
+		t.Helper()
+		r, err := s.ActiveRun(ctx, a.ID)
+		if err != nil || r == nil {
+			t.Fatalf("no run (%v)", err)
+		}
+		for _, acc := range r.Accounts {
+			if acc.Primary {
+				return acc.Clean
+			}
+		}
+		t.Fatal("no primary account")
+		return 0
+	}
+	copies := func() int {
+		t.Helper()
+		missions, err := s.MissionsOfRun(ctx, run)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return missions[0].EvidenceCopies
+	}
+
+	if paid, err := s.AnotherCopy(ctx, run, id, 200); err != nil || paid || clean() != 100 || copies() != 1 {
+		t.Errorf("without the money: paid %v (%v), $%d left, %d copies", paid, err, clean(), copies())
+	}
+	if paid, err := s.AnotherCopy(ctx, run, id, 60); err != nil || !paid || clean() != 40 || copies() != 2 {
+		t.Errorf("with the money: paid %v (%v), $%d left, %d copies", paid, err, clean(), copies())
+	}
+	if err := s.FailMission(ctx, run, id); err != nil {
+		t.Fatal(err)
+	}
+	if paid, err := s.AnotherCopy(ctx, run, id, 10); !errors.Is(err, store.ErrMissionMoved) || paid || clean() != 40 || copies() != 2 {
+		t.Errorf("for a contract dropped: paid %v (%v), $%d left, %d copies", paid, err, clean(), copies())
+	}
+}
