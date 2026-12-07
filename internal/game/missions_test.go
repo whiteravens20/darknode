@@ -7,11 +7,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/whiteravens20/darknode/internal/store"
 )
@@ -37,7 +39,7 @@ func TestTransferTimeFollowsTheModem(t *testing.T) {
 func TestTheBoardDrawsWorkFromTheCatalogue(t *testing.T) {
 	env, p, ctx := start(t)
 	out := say(t, env, p, ctx, "missions")
-	if !strings.Contains(out, "WORK") || !strings.Contains(out, "rep 0") {
+	if !strings.Contains(out, "ON OFFER") || !strings.Contains(out, "needs rep 0") {
 		t.Fatalf("the board reads:\n%s", out)
 	}
 
@@ -625,5 +627,59 @@ func TestAnOfferSaysOnlyWhatTheBoardPrints(t *testing.T) {
 		if !slices.Equal(got, want) {
 			t.Errorf("contract %d (yours=%v) went out with %v, want %v", c.Number, c.Yours, got, want)
 		}
+	}
+}
+
+// TestTheBoardGivesEachContractTwoLines: the work and what it pays on one
+// line, where it is and what it needs on the next, so that a long change does
+// not push the rest past the edge of the terminal; the amounts line up.
+func TestTheBoardGivesEachContractTwoLines(t *testing.T) {
+	env, p, ctx := start(t)
+	run, err := env.Store.ActiveRun(ctx, p.AccountID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := env.Store.AddMissions(ctx, []store.Mission{{
+		RunID: run.ID, Kind: MissionChange, Target: register, File: record, Field: "employer", Value: "Home Bank",
+		Client: "Somebody", Difficulty: "TRIVIAL", Reward: 700, ReputationGain: 1,
+		State: store.MissionAvailable, CreatedAt: env.Now(),
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	r, err := env.Execute(ctx, p, "missions")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Lines[0] != (Line{Text: "ON OFFER", Kind: KindHead}) {
+		t.Fatalf("the board opens with %+v", r.Lines[0])
+	}
+	work := regexp.MustCompile(`^  #\d+\s+\S.*\S   +\$[\d,]+$`)
+	where := regexp.MustCompile(`^      on .+ · needs rep \d+$`)
+	widths := map[int]bool{}
+	var contracts []Line
+	for _, l := range r.Lines[1:] {
+		if l.Kind == KindDim && strings.HasPrefix(l.Text, "  rep ") {
+			break // the line that says how to take one
+		}
+		contracts = append(contracts, l)
+	}
+	if len(contracts) < 2 || len(contracts)%2 != 0 {
+		t.Fatalf("the contracts take %d lines:\n%+v", len(contracts), contracts)
+	}
+	for i := 0; i < len(contracts); i += 2 {
+		first, second := contracts[i], contracts[i+1]
+		if !work.MatchString(first.Text) || first.Kind != "" {
+			t.Errorf("a contract's first line reads %+v", first)
+		}
+		if !where.MatchString(second.Text) || second.Kind != KindDim {
+			t.Errorf("a contract's second line reads %+v", second)
+		}
+		widths[utf8.RuneCountInString(first.Text)] = true
+	}
+	if len(widths) != 1 {
+		t.Errorf("the amounts do not line up: the first lines are %v long", widths)
+	}
+	if !strings.Contains(text(r), "#1  set employer to Home Bank in "+record) {
+		t.Errorf("the change is not on the board:\n%s", text(r))
 	}
 }

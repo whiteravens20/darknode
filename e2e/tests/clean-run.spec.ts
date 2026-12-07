@@ -19,11 +19,12 @@ test('a contract is taken, done cleanly, and paid', async ({ page }) => {
 
   await test.step('a contract comes with the address of its target', async () => {
     await command(page, 'missions');
-    await expect(page.getByText(/WORK/)).toBeVisible();
+    await expect(page.getByText('ON OFFER')).toBeVisible();
 
     // The board is drawn at random, and a contract may want more reputation
-    // than a new agent has: the first one it allows is taken.
-    contract = /^\s*(\d+)\s.*\srep 0\s*$/m.exec(await terminal(page))?.[1] ?? '';
+    // than a new agent has: the first one it allows is taken. Each takes two
+    // lines, the second saying what it needs.
+    contract = /^ +#(\d+) .*\n +on .* · needs rep 0$/m.exec(await terminal(page))?.[1] ?? '';
     expect(contract, 'the board has a contract a new agent can take').not.toBe('');
     await command(page, `mission accept ${contract}`);
     await expect(page.getByText(/Taken on:/)).toBeVisible();

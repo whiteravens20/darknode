@@ -9,6 +9,7 @@ import (
 	"math/rand/v2"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/whiteravens20/darknode/internal/store"
 	"github.com/whiteravens20/darknode/internal/world"
@@ -307,30 +308,47 @@ func (e *Env) missions(ctx context.Context, c cmd) (Result, error) {
 		return Result{}, err
 	}
 
-	// The contracts on offer and the player's own share one set of columns,
-	// so the two parts of the board line up with each other.
-	var offered, yours [][]string
-	for _, v := range e.contractViews(c.run, missions) {
-		row := []string{fmt.Sprint(v.Number), v.Work, v.Target, "$" + money(v.Reward)}
+	// Each contract takes two lines, as in the panel: the work and what it
+	// pays, then where it is and what it asks of the player's name. A change
+	// names a field, a value and a record, and in one row with the rest it
+	// would push the columns past the edge of the terminal. The contracts on
+	// offer and the player's own share one width, so the amounts line up.
+	views := e.contractViews(c.run, missions)
+	number, work, pays := 0, 0, 0
+	for _, v := range views {
+		number = max(number, len(fmt.Sprint(v.Number)))
+		work = max(work, utf8.RuneCountInString(v.Work))
+		pays = max(pays, len("$"+money(v.Reward)))
+	}
+	contract := func(v ContractView) []Line {
+		where := "on " + v.Target + " · "
 		if v.Yours {
-			yours = append(yours, append(row, v.Left))
+			where += v.Left
 		} else {
-			offered = append(offered, append(row, fmt.Sprintf("rep %d", v.Reputation)))
+			where += fmt.Sprintf("needs rep %d", v.Reputation)
+		}
+		return []Line{
+			{Text: fmt.Sprintf("  #%-*d  %-*s   %*s", number, v.Number, work, v.Work, pays, "$"+money(v.Reward))},
+			{Text: strings.Repeat(" ", number+5) + where, Kind: KindDim},
 		}
 	}
-	rows := append([][]string{{"#", "WORK", "TARGET", "PAYS", "NEEDS"}}, offered...)
-	text := columns(append(rows, yours...), 3)
-	board := Result{Lines: []Line{{Text: text[0], Kind: KindHead}}}
-	for _, t := range text[1 : 1+len(offered)] {
-		board.Lines = append(board.Lines, Line{Text: t})
+	board := Result{Lines: []Line{{Text: "ON OFFER", Kind: KindHead}}}
+	offered := 0
+	for _, v := range views {
+		if !v.Yours {
+			board.Lines = append(board.Lines, contract(v)...)
+			offered++
+		}
 	}
-	if len(offered) == 0 {
+	if offered == 0 {
 		board.Lines = append(board.Lines, Line{Text: "  Nothing on the board.", Kind: KindDim})
 	}
-	if len(yours) > 0 {
+	if offered < len(views) {
 		board.Lines = append(board.Lines, Line{Text: "YOURS", Kind: KindHead})
-		for _, t := range text[1+len(offered):] {
-			board.Lines = append(board.Lines, Line{Text: t})
+		for _, v := range views {
+			if v.Yours {
+				board.Lines = append(board.Lines, contract(v)...)
+			}
 		}
 	}
 	board.Lines = append(board.Lines,
