@@ -313,7 +313,7 @@ func (e *Env) servers(_ context.Context, c cmd) (Result, error) {
 			known = fmt.Sprintf("%s, security %d, %s", p.Type, p.Security, p.layersText())
 		}
 		if k.Root {
-			known += " — you hold root here"
+			known += fmt.Sprintf(" — you hold root here, %s of play left", FormatGameDuration(rootLeft(c.run, k.server)))
 		}
 		rows = append(rows, []string{k.IP, k.Name, known})
 	}

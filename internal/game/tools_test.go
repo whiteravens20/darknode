@@ -346,10 +346,11 @@ func TestWhatRootOpens(t *testing.T) {
 	}
 }
 
-// TestRootLastsForTheRunButTheLayersDoNot is the decision behind working a
-// route out in advance: root won on a server stays for the run, while the
-// proxy and the firewall are the connection's and close with it.
-func TestRootLastsForTheRunButTheLayersDoNot(t *testing.T) {
+// TestRootOutlivesTheConnectionButTheLayersDoNot is the decision behind
+// working a route out in advance: root won on a server outlives the
+// connection, while the proxy and the firewall are the connection's and close
+// with it.
+func TestRootOutlivesTheConnectionButTheLayersDoNot(t *testing.T) {
 	env, now, accounts := engineEnv(t, "agent")
 	e := NewEngine(env, &recorder{}, quietLogger())
 	ctx := context.Background()
@@ -384,7 +385,7 @@ func TestRootLastsForTheRunButTheLayersDoNot(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !run.HasRoot(relay.ID) {
+	if !holdsRoot(run, relay.ID) {
 		t.Fatal("the root won on the relay was not written down for the run")
 	}
 	if _, err := e.Disconnect(account); err != nil {
@@ -477,5 +478,115 @@ func TestACommandReadsTheConnectionWhileTheLoopMovesIt(t *testing.T) {
 	}
 	if c := e.Connection(account); c == nil || !c.open[LayerProxy] {
 		t.Error("the loop never opened the proxy")
+	}
+}
+
+// TestRootLapsesAfterADayOfPlay: root won on a server holds for a day of the
+// game's clock while the player plays; then the password has changed, and
+// coming back means breaking in again, and the list of servers stops saying
+// root. Winning it again starts a new day.
+func TestRootLapsesAfterADayOfPlay(t *testing.T) {
+	env, _, accounts := engineEnv(t, "agent")
+	e := NewEngine(env, &recorder{}, quietLogger())
+	ctx := context.Background()
+	account := accounts[0]
+	p := Player{AccountID: account, Username: "agent"}
+	relay, _ := env.World.ServerByID("relay-1")
+	grant := func() {
+		t.Helper()
+		if err := env.Store.GrantRoot(ctx, mustRun(t, env, account).ID, relay.ID, env.Now()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	play := func(seconds int64) {
+		t.Helper()
+		if err := env.Store.AddExposure(ctx, []int64{account}, seconds); err != nil {
+			t.Fatal(err)
+		}
+	}
+	connect := func() *Connection {
+		t.Helper()
+		if e.Connection(account) != nil {
+			if _, err := e.Disconnect(account); err != nil {
+				t.Fatal(err)
+			}
+		}
+		e.Join(account)
+		if _, err := e.Connect(account, relay, mustRun(t, env, account)); err != nil {
+			t.Fatal(err)
+		}
+		return e.Connection(account)
+	}
+	listed := func() bool {
+		t.Helper()
+		for _, k := range env.knownViews(mustRun(t, env, account)) {
+			if k.server == relay.ID {
+				return k.Root
+			}
+		}
+		t.Fatal("the relay is not among the servers the run knows")
+		return false
+	}
+
+	grant()
+	play(RootLasts - GameHour)
+	if !connect().Root || !listed() {
+		t.Fatal("root lapsed before its day was up")
+	}
+	if out := say(t, env, p, ctx, "servers"); !strings.Contains(out, "you hold root here, 0d 01h 00m of play left") {
+		t.Errorf("an hour before root lapses, servers reads:\n%s", out)
+	}
+	play(GameHour)
+	if connect().Root || listed() {
+		t.Error("root held past its day")
+	}
+	if out := say(t, env, p, ctx, "servers"); strings.Contains(out, "you hold root here") {
+		t.Errorf("once root has lapsed, servers reads:\n%s", out)
+	}
+	grant()
+	if !connect().Root || !listed() {
+		t.Error("root won again did not stand")
+	}
+	if out := say(t, env, p, ctx, "servers"); !strings.Contains(out, "you hold root here, 1d 00h 00m of play left") {
+		t.Errorf("root won again does not start a new day:\n%s", out)
+	}
+}
+
+// TestTheBrowserHearsWhenRootLapses: the list of servers the panel shows says
+// where the run holds root, so when a root runs out with the play just
+// counted, the run state goes out again — once, not on every count after.
+func TestTheBrowserHearsWhenRootLapses(t *testing.T) {
+	env, _, accounts := engineEnv(t, "agent")
+	out := &recorder{}
+	e := NewEngine(env, out, quietLogger())
+	ctx := context.Background()
+	account := accounts[0]
+	if err := env.Store.GrantRoot(ctx, mustRun(t, env, account).ID, "relay-1", env.Now()); err != nil {
+		t.Fatal(err)
+	}
+	runs := func() int {
+		n := 0
+		for _, s := range out.all() {
+			if s.kind == DeltaRun && s.account == account {
+				n++
+			}
+		}
+		return n
+	}
+	for _, step := range []struct {
+		played int64
+		want   int
+	}{
+		{RootLasts - 1, 0}, // still held
+		{2, 1},             // ran out with this count
+		{100, 1},           // long gone: nothing new to say
+	} {
+		if err := env.Store.AddExposure(ctx, []int64{account}, step.played); err != nil {
+			t.Fatal(err)
+		}
+		e.refreshRoots(ctx, []int64{account})
+		if got := runs(); got != step.want {
+			t.Errorf("after %d more seconds of play the run state went out %d times, want %d", step.played, got, step.want)
+		}
 	}
 }

@@ -662,3 +662,62 @@ func TestAnotherCopyIsPaidOnlyForAContractHeld(t *testing.T) {
 		t.Errorf("for a contract dropped: paid %v (%v), $%d left, %d copies", paid, err, clean(), copies())
 	}
 }
+
+// TestRootIsWonAtTheTimePlayed: root keeps the online time it was won at, and
+// winning it again starts it over; a root that ran out within the last window
+// of play is found as just lapsed, and one long gone is not.
+func TestRootIsWonAtTheTimePlayed(t *testing.T) {
+	s := storetest.Open(t)
+	ctx := context.Background()
+	a, err := s.CreateAccount(ctx, newAccount("player"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	run, err := s.CreateRun(ctx, store.NewRun{
+		AccountID: a.ID,
+		Gateway:   store.Gateway{CPUMHz: 2000, RAMMB: 4096, ModemMbps: 100, StorageMB: 256000, NICCount: 2, Security: 1},
+		Bank:      "home-bank",
+		Balance:   100,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	held := func() int64 {
+		t.Helper()
+		r, err := s.ActiveRun(ctx, a.ID)
+		if err != nil || r == nil || len(r.Root) != 1 || r.Root[0].Server != "relay" {
+			t.Fatalf("the run holds %+v (%v)", r, err)
+		}
+		return r.Root[0].OpenedExposure
+	}
+	if err := s.GrantRoot(ctx, run, "relay", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if got := held(); got != 0 {
+		t.Errorf("root won at the start was won at %d", got)
+	}
+	if err := s.AddExposure(ctx, []int64{a.ID}, 500); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.GrantRoot(ctx, run, "relay", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if got := held(); got != 500 {
+		t.Errorf("root won again was won at %d, want 500", got)
+	}
+	for _, step := range []struct {
+		played int64
+		want   bool
+	}{{90, false}, {20, true}, {90, false}} {
+		if err := s.AddExposure(ctx, []int64{a.ID}, step.played); err != nil {
+			t.Fatal(err)
+		}
+		lapsed, err := s.RootsLapsing(ctx, []int64{a.ID}, 100, 15)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := len(lapsed) == 1; got != step.want {
+			t.Errorf("after %d more seconds, lapsing %v, want %v", step.played, lapsed, step.want)
+		}
+	}
+}

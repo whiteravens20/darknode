@@ -67,19 +67,16 @@ type Run struct {
 	Accounts        []BankAccount
 	Software        []Installed
 	Known           []Known
-	// Root are the servers this run holds root on. The layers of a
-	// connection close when it ends; root does not, for the life of the run.
-	Root []string
+	// Root are the servers this run has won root on, each with when. The
+	// layers of a connection close when it ends; root outlives it, for as
+	// long as the game says root lasts.
+	Root []HeldRoot
 }
 
-// HasRoot reports whether the run holds root on the given server.
-func (r *Run) HasRoot(server string) bool {
-	for _, s := range r.Root {
-		if s == server {
-			return true
-		}
-	}
-	return false
+// HeldRoot is root a run won on a server, and the online time it was won at.
+type HeldRoot struct {
+	Server         string
+	OpenedExposure int64
 }
 
 // Knows reports whether the run has the address of the given server.
@@ -165,11 +162,11 @@ func (s *Store) ActiveRun(ctx context.Context, accountID int64) (*Run, error) {
 	if err != nil {
 		return nil, err
 	}
-	r.Root, err = collect(ctx, s, "SELECT server FROM run_root WHERE run_id = $1 ORDER BY server", r.ID,
-		func(row pgx.CollectableRow) (string, error) {
-			var server string
-			err := row.Scan(&server)
-			return server, err
+	r.Root, err = collect(ctx, s, "SELECT server, opened_exposure FROM run_root WHERE run_id = $1 ORDER BY server", r.ID,
+		func(row pgx.CollectableRow) (HeldRoot, error) {
+			var h HeldRoot
+			err := row.Scan(&h.Server, &h.OpenedExposure)
+			return h, err
 		})
 	if err != nil {
 		return nil, err
@@ -441,12 +438,32 @@ func (s *Store) InstallSoftware(ctx context.Context, runID int64, id string, ver
 	return err
 }
 
-// GrantRoot records that the run won root on a server. Winning it twice
-// changes nothing, so the first time is the one that counts.
+// GrantRoot records that the run won root on a server, at the online time the
+// run has played so far. Root won again, once the last lapsed, starts over.
 func (s *Store) GrantRoot(ctx context.Context, runID int64, server string, at time.Time) error {
-	_, err := s.pool.Exec(ctx, `INSERT INTO run_root (run_id, server, opened_at) VALUES ($1, $2, $3)
-		ON CONFLICT (run_id, server) DO NOTHING`, runID, server, at)
+	_, err := s.pool.Exec(ctx, `INSERT INTO run_root (run_id, server, opened_at, opened_exposure)
+		SELECT id, $2, $3, exposure_seconds FROM run WHERE id = $1
+		ON CONFLICT (run_id, server) DO UPDATE
+		SET opened_at = EXCLUDED.opened_at, opened_exposure = EXCLUDED.opened_exposure`, runID, server, at)
 	return err
+}
+
+// RootsLapsing returns those of the given accounts whose active run has root
+// that ran out within the last window seconds of play, lasting as it does
+// for lasts seconds of it: the ones whose list of servers has just changed.
+func (s *Store) RootsLapsing(ctx context.Context, accountIDs []int64, lasts, window int64) ([]int64, error) {
+	if len(accountIDs) == 0 {
+		return nil, nil
+	}
+	rows, err := s.pool.Query(ctx, `SELECT DISTINCT r.account_id FROM run_root rr JOIN run r ON r.id = rr.run_id
+		WHERE r.active AND r.account_id = ANY($1)
+		  AND rr.opened_exposure + $2 <= r.exposure_seconds
+		  AND rr.opened_exposure + $2 > r.exposure_seconds - $3
+		ORDER BY r.account_id`, accountIDs, lasts, window)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[int64])
 }
 
 // Why a run ended.

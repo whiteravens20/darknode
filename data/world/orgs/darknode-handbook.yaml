@@ -88,8 +88,10 @@ servers:
           your memory decides how many may run at all.
 
           `disconnect` ends it. Everything you opened closes with it, except
-          the root you won: that stays yours for the rest of the run, which is
-          why working out a route in advance is worth the time.
+          the root you won: that stays yours for a day of play — twenty-four
+          minutes at the keyboard — before the password changes and has to be
+          broken again. That is why working out a route in advance is worth
+          the time.
       - path: /help/traces.txt
         size_mb: 1
         content: |

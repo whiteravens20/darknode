@@ -171,7 +171,9 @@ func (e *Engine) Run(ctx context.Context) {
 		case <-ticker.C:
 			e.tick(ctx, Tick, e.env.Now())
 		case <-flush.C:
-			e.refreshDeadlines(ctx, e.flush(ctx))
+			counted := e.flush(ctx)
+			e.refreshDeadlines(ctx, counted)
+			e.refreshRoots(ctx, counted)
 			// The walks after a break-in and the windows on a debt are both
 			// measured in online time, which has just been written down.
 			e.advanceInvestigations(ctx)
@@ -190,7 +192,7 @@ func (e *Engine) tick(ctx context.Context, dt time.Duration, now time.Time) {
 		if f.tool.Layer != LayerPassword {
 			continue
 		}
-		// Root lasts for the run, and winning it is an act the server
+		// Root lasts a day of play, and winning it is an act the server
 		// writes down like any other.
 		if err := e.env.Store.GrantRoot(ctx, f.runID, f.server, f.at); err != nil && ctx.Err() == nil {
 			e.log.Error("write down root", "run", f.runID, "server", f.server, "err", err)
@@ -484,7 +486,7 @@ func (e *Engine) ArmTrace(account int64, run *store.Run) {
 	}
 	r.runID = run.ID
 	r.meter = hasTool(run, traceTool)
-	r.trace = newTrace(r.conn, run.Gateway.Security, run.HasRoot, now)
+	r.trace = newTrace(r.conn, run.Gateway.Security, func(server string) bool { return holdsRoot(run, server) }, now)
 	view := r.trace.view(r.meter)
 	target := r.conn.Target.Name
 	e.mu.Unlock()
@@ -587,6 +589,24 @@ func (e *Engine) refreshDeadlines(ctx context.Context, accounts []int64) {
 		return
 	}
 	for _, account := range holding {
+		e.publishRun(ctx, account)
+	}
+}
+
+// refreshRoots sends the run state again to the players whose online time was
+// just written down and whose root on a server ran out with it: the servers
+// they know say where they hold root, and nothing else would tell the browser
+// it is gone. A root counts as just lapsed for a few flushes, so a slow one
+// does not miss it; sending the state twice changes nothing.
+func (e *Engine) refreshRoots(ctx context.Context, accounts []int64) {
+	lapsed, err := e.env.Store.RootsLapsing(ctx, accounts, RootLasts, int64(3*exposureFlush/time.Second))
+	if err != nil {
+		if ctx.Err() == nil {
+			e.log.Error("read whose root lapsed", "err", err)
+		}
+		return
+	}
+	for _, account := range lapsed {
 		e.publishRun(ctx, account)
 	}
 }

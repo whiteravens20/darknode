@@ -152,7 +152,7 @@ func (e *Engine) Connect(account int64, target *world.Server, run *store.Run) (*
 	if target.Type().Public() {
 		conn.State = StateConnected
 	}
-	if run.HasRoot(target.ID) {
+	if holdsRoot(run, target.ID) {
 		conn.open[LayerPassword] = true
 		conn.Root = true
 	}
@@ -162,6 +162,27 @@ func (e *Engine) Connect(account int64, target *world.Server, run *store.Run) (*
 
 	e.out.Publish(account, DeltaConnection, ConnectionDelta{Connection: view})
 	return conn, nil
+}
+
+// RootLasts is how long root won on a server holds, in seconds of play: a day
+// of the game's clock while the player is at it. Then the password has
+// changed, and the layer has to be opened again.
+const RootLasts = 24 * GameHour
+
+// holdsRoot reports whether the run holds root on a server still.
+func holdsRoot(run *store.Run, server string) bool {
+	return rootLeft(run, server) > 0
+}
+
+// rootLeft is how many seconds of play root on a server has left, 0 for root
+// lapsed or never won.
+func rootLeft(run *store.Run, server string) int64 {
+	for _, r := range run.Root {
+		if r.Server == server {
+			return max(r.OpenedExposure+RootLasts-run.ExposureSeconds, 0)
+		}
+	}
+	return 0
 }
 
 // Disconnect closes the player's connection. The layers that were opened on
