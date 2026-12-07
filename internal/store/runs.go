@@ -686,6 +686,36 @@ func (s *Store) MissionsOfRun(ctx context.Context, runID int64) ([]Mission, erro
 		})
 }
 
+// FieldEdit is a value this run wrote into a field of a record.
+type FieldEdit struct {
+	Server   string
+	Path     string
+	Field    string
+	Value    string
+	EditedAt time.Time
+}
+
+// EditField writes a value into a field of a record, for this run alone. A
+// later change of the same field replaces the earlier one.
+func (s *Store) EditField(ctx context.Context, runID int64, e FieldEdit) error {
+	_, err := s.pool.Exec(ctx, `INSERT INTO run_file_field (run_id, server, path, field, value, edited_at)
+		VALUES ($1, $2, $3, $4, $5, $6)
+		ON CONFLICT (run_id, server, path, field) DO UPDATE SET value = EXCLUDED.value, edited_at = EXCLUDED.edited_at`,
+		runID, e.Server, e.Path, e.Field, e.Value, e.EditedAt)
+	return err
+}
+
+// FieldEdits are the values this run has written into records.
+func (s *Store) FieldEdits(ctx context.Context, runID int64) ([]FieldEdit, error) {
+	return collect(ctx, s, `SELECT server, path, field, value, edited_at FROM run_file_field
+		WHERE run_id = $1 ORDER BY server, path, field`, runID,
+		func(row pgx.CollectableRow) (FieldEdit, error) {
+			var e FieldEdit
+			err := row.Scan(&e.Server, &e.Path, &e.Field, &e.Value, &e.EditedAt)
+			return e, err
+		})
+}
+
 // ErrMissionMoved is returned when a contract is no longer in the state a
 // change starts from: something else moved it first.
 var ErrMissionMoved = errors.New("the contract has moved on")

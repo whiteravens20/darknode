@@ -22,6 +22,8 @@ const (
 	KindDim   = "dim"
 	KindOK    = "ok"
 	KindError = "error"
+	// KindField is a field of a record, which a panel can offer to edit.
+	KindField = "field"
 )
 
 // Line is one line of a command's output.
@@ -113,6 +115,7 @@ func init() {
 		{name: "cat", usage: "cat <path>", summary: "read a file", needConn: true, run: (*Env).cat},
 		{name: "cp", usage: "cp <path>", summary: "copy a file to your gateway", needConn: true, run: (*Env).cp},
 		{name: "rm", usage: "rm <path>", summary: "destroy a file", needConn: true, run: (*Env).rm},
+		{name: "edit", usage: "edit <path> <field>=<value>", summary: "change a field of a record", needConn: true, run: (*Env).edit},
 		{name: "missions", usage: "missions", summary: "the contracts on the board and yours", needRun: true, run: (*Env).missions},
 		{name: "mission", usage: "mission …", summary: "accept, submit or abandon a contract", needRun: true, run: (*Env).missionCmd},
 		{name: "tools", usage: "tools", summary: "the programs on your gateway", needRun: true, run: (*Env).tools},
@@ -626,13 +629,13 @@ func (e *Env) cat(ctx context.Context, c cmd) (Result, error) {
 			}
 			written = true
 		}
+		lines, err := e.fileLines(ctx, c.run, c.conn.Target, f)
+		if err != nil {
+			return Result{}, err
+		}
 		// A read the server wrote down is a new line in its log, which the
 		// panel shows.
-		out := Result{Changed: written, Lines: []Line{{Text: f.Path, Kind: KindHead}}}
-		for _, line := range strings.Split(strings.TrimRight(f.Content, "\n"), "\n") {
-			out.Lines = append(out.Lines, Line{Text: "  " + line})
-		}
-		return out, nil
+		return Result{Changed: written, Lines: lines}, nil
 	}
 	return errorResult(fmt.Sprintf("No file at %q. `ls` lists what is here.", c.args[0])), nil
 }

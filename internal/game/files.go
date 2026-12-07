@@ -5,6 +5,7 @@ package game
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/whiteravens20/darknode/internal/store"
@@ -133,6 +134,102 @@ func (e *Env) rm(ctx context.Context, c cmd) (Result, error) {
 		{Text: fmt.Sprintf("%s is gone.", file.Path), Kind: KindOK},
 		{Text: "  Nobody else's copy is touched; this is what you did to this machine.", Kind: KindDim},
 	}}, nil
+}
+
+// fileLines is a file as `cat` shows it: its path, what is in it, and, for a
+// record, its fields as this run sees them — the catalogue's values with what
+// the run has written over them.
+func (e *Env) fileLines(ctx context.Context, run *store.Run, server *world.Server, f world.File) ([]Line, error) {
+	lines := []Line{{Text: f.Path, Kind: KindHead}}
+	if content := strings.TrimRight(f.Content, "\n"); content != "" {
+		for _, line := range strings.Split(content, "\n") {
+			lines = append(lines, Line{Text: "  " + line})
+		}
+	}
+	if len(f.Fields) == 0 {
+		return lines, nil
+	}
+	values, err := e.fieldValues(ctx, run, server, f)
+	if err != nil {
+		return nil, err
+	}
+	for _, field := range f.Fields {
+		lines = append(lines, Line{Text: fmt.Sprintf("  %s: %s", field.Name, values[field.Name]), Kind: KindField})
+	}
+	return lines, nil
+}
+
+// fieldValues are a record's fields as this run sees them.
+func (e *Env) fieldValues(ctx context.Context, run *store.Run, server *world.Server, f world.File) (map[string]string, error) {
+	values := map[string]string{}
+	for _, field := range f.Fields {
+		values[field.Name] = field.Value
+	}
+	edits, err := e.Store.FieldEdits(ctx, run.ID)
+	if err != nil {
+		return nil, err
+	}
+	for _, edit := range edits {
+		if edit.Server == server.ID && edit.Path == f.Path {
+			if _, ok := values[edit.Field]; ok {
+				values[edit.Field] = edit.Value
+			}
+		}
+	}
+	return values, nil
+}
+
+// edit writes a value into a field of a record on the connected server. It is
+// an act against the server, like destroying a file: it needs root, starts a
+// trace and leaves a line in the log. The answer is the record as it reads
+// now, for a panel to show in place of what it showed before.
+func (e *Env) edit(ctx context.Context, c cmd) (Result, error) {
+	if len(c.args) != 2 {
+		return errorResult("Usage: edit <path> <field>=<value>"), nil
+	}
+	if c.conn.State != StateConnected {
+		return errorResult("The connection is still coming up."), nil
+	}
+	file, out := e.fileHere(ctx, c, c.args[0])
+	if file == nil {
+		return out, nil
+	}
+	if !c.conn.Root {
+		return errorResult("Not without root here. Open the password layer first."), nil
+	}
+	if len(file.Fields) == 0 {
+		return errorResult(fmt.Sprintf("%s is not a record; it has no fields to change.", file.Path)), nil
+	}
+	name, value, ok := strings.Cut(c.args[1], "=")
+	if !ok {
+		return errorResult("Usage: edit <path> <field>=<value>"), nil
+	}
+	field, ok := file.Field(name)
+	if !ok {
+		return errorResult(fmt.Sprintf("%s has no field %q. `cat %s` shows its fields.", file.Path, name, file.Path)), nil
+	}
+	if !world.FieldValue(value) {
+		return errorResult("A field takes letters, digits, spaces and . , ' & / -, at most 48 of them."), nil
+	}
+
+	if err := e.Store.EditField(ctx, c.run.ID, store.FieldEdit{
+		Server: c.conn.Target.ID, Path: file.Path, Field: field.Name, Value: value, EditedAt: e.Now(),
+	}); err != nil {
+		return Result{}, err
+	}
+	if err := e.logAct(ctx, c.run.ID, c.conn, ActionEdit, file.Sensitive); err != nil {
+		return Result{}, err
+	}
+	if live, err := e.live(); err == nil {
+		live.ArmTrace(c.p.AccountID, c.run)
+	}
+	record, err := e.fileLines(ctx, c.run, c.conn.Target, *file)
+	if err != nil {
+		return Result{}, err
+	}
+	return Result{Changed: true, Lines: append([]Line{
+		{Text: fmt.Sprintf("%s in %s now reads %q.", field.Name, file.Path, value), Kind: KindOK},
+	}, record...)}, nil
 }
 
 // fileHere finds a file on the connected server, as this run sees it: what

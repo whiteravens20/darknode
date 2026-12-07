@@ -20,6 +20,7 @@ const (
 	ActionRead    = "READ"
 	ActionCopy    = "COPY"
 	ActionDelete  = "DELETE"
+	ActionEdit    = "EDIT"
 )
 
 // logWiper is the program that clears a log, and its version decides how

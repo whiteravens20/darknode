@@ -137,6 +137,27 @@ servers:
       - { path: /pub/notice.txt, size_mb: 1, content: Nothing of interest. }
       - { path: /data/clients.db, size_mb: 9, sensitive: true, content: "Who pays them, and for what." }
 `)},
+		// A register of records, in the hardest band, where no draw of a new
+		// agent's board reaches.
+		"orgs/ssn.yaml": {Data: []byte(`
+id: ssn
+name: Test Social Register
+type: SOCIAL_SECURITY
+location: { x: 85, y: 40 }
+servers:
+  - id: ssn-register
+    name: Test Social Register
+    ip: 192.0.2.80
+    security: 9
+    files:
+      - { path: /pub/notice.txt, size_mb: 1, content: Records are kept here. }
+      - path: /records/0001.rec
+        size_mb: 1
+        content: A person on file.
+        fields:
+          - { name: status, value: active, wanted: [deceased, suspended] }
+          - { name: employer, value: Fort Holdings, wanted: [Home Bank] }
+`)},
 		"orgs/registry.yaml": {Data: []byte(`
 id: registry
 name: Test Registry

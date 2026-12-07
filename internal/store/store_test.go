@@ -459,3 +459,47 @@ func TestAContractMovesOnlyFromTheStateItIsIn(t *testing.T) {
 		t.Errorf("the contract ended as %s, accepted at %v", m.State, m.AcceptedAtExposure)
 	}
 }
+
+// TestAFieldKeepsTheLastValueWritten: what a run writes into a record stands
+// beside the catalogue, the later value in place of the earlier, and never in
+// another run.
+func TestAFieldKeepsTheLastValueWritten(t *testing.T) {
+	s := storetest.Open(t)
+	ctx := context.Background()
+	start := func(name string) int64 {
+		a, err := s.CreateAccount(ctx, newAccount(name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		run, err := s.CreateRun(ctx, store.NewRun{
+			AccountID: a.ID,
+			Gateway:   store.Gateway{CPUMHz: 2000, RAMMB: 4096, ModemMbps: 100, StorageMB: 256000, NICCount: 2, Security: 1},
+			Bank:      "home-bank",
+			Balance:   100,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return run
+	}
+	run, other := start("player"), start("somebody-else")
+	first := time.Date(2049, 6, 1, 12, 0, 0, 0, time.UTC)
+	for i, value := range []string{"suspended", "deceased"} {
+		if err := s.EditField(ctx, run, store.FieldEdit{
+			Server: "registry", Path: "/records/one.rec", Field: "status", Value: value,
+			EditedAt: first.Add(time.Duration(i) * time.Minute),
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	edits, err := s.FieldEdits(ctx, run)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(edits) != 1 || edits[0].Value != "deceased" || !edits[0].EditedAt.Equal(first.Add(time.Minute)) {
+		t.Errorf("the run's edits are %+v, want the second value alone", edits)
+	}
+	if edits, err := s.FieldEdits(ctx, other); err != nil || len(edits) != 0 {
+		t.Errorf("another run sees %+v (%v)", edits, err)
+	}
+}
