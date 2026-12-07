@@ -35,9 +35,9 @@ somebody else runs.
 
 - **Panels to click, and a terminal.** A panel beside the terminal holds the
   servers you know and a map of where they stand, the connection you are on,
-  the files and the log of the server at the other end, the contracts on
-  offer, your accounts and the programs, with buttons for what you would
-  otherwise type; a click shows its command in the terminal.
+  the files and the log of the server at the other end, the contracts on offer,
+  your accounts, the programs and what is on your gateway, with buttons for
+  what you would otherwise type; a click shows its command in the terminal.
 - **A world shared by everyone on the instance.** The organisations, their
   machines and their files are data files in this repository, the same for
   every player; what you do to the world is yours alone.
@@ -190,10 +190,10 @@ map, which draws the known servers, the route and the connection, names a
 server with the pointer on it, spreads over the terminal and folds back with
 Esc, and where a server is picked with the mouse or the keyboard; and the
 sounds, made in the browser for keys and buttons, good and bad news and a trace
-coming closer, and silenced by a switch that is kept — so a client that asks
-the server for something it does not have cannot pass; and the image is built
-and then checked to hold no shell and no package manager and not to run as
-root.
+coming closer, and silenced by a switch that is kept; and the gateway, where a
+copy stays until it is deleted, which asks first — so a client that asks the
+server for something it does not have cannot pass; and the image is built and
+then checked to hold no shell and no package manager and not to run as root.
 [security.yml](.github/workflows/security.yml) runs govulncheck and staticcheck
 on the server, `npm audit` and a signature check on the client's packages, the
 formatter's and the browser test's, Trivy over the tree and over the image, and
