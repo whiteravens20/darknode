@@ -592,6 +592,17 @@ func (s *Store) GatewayFiles(ctx context.Context, runID int64) ([]GatewayFile, e
 		})
 }
 
+// DeleteGatewayFile deletes a copy from the run's gateway, and reports whether
+// there was one to delete.
+func (s *Store) DeleteGatewayFile(ctx context.Context, runID int64, server, path string) (bool, error) {
+	tag, err := s.pool.Exec(ctx, `DELETE FROM gateway_file WHERE run_id = $1 AND server = $2 AND path = $3`,
+		runID, server, path)
+	if err != nil {
+		return false, err
+	}
+	return tag.RowsAffected() == 1, nil
+}
+
 // DeleteFile writes down that the run destroyed a file on a server.
 func (s *Store) DeleteFile(ctx context.Context, runID int64, server, path string, at time.Time) error {
 	_, err := s.pool.Exec(ctx, `INSERT INTO run_file (run_id, server, path, deleted, deleted_at)

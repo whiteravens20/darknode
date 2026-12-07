@@ -191,7 +191,9 @@ servers:
           modem's only job — and the trace runs while it does. `rm <path>`
           destroys one, and that is yours alone: nobody else's world changes.
           A file somebody marked sensitive needs FileCopier to take and
-          FileShredder to destroy. You start with both.
+          FileShredder to destroy. You start with both. What you take stays
+          on your gateway until you delete it: `gateway` lists it, and
+          `gateway rm <path>` deletes a copy.
 
           Some files are records: `cat` shows their fields under what they
           say. `edit <path> <field>=<value>` writes a new value into one, with

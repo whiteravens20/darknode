@@ -90,6 +90,8 @@ type RunView struct {
 	Shop []ShopItemView `json:"shop"`
 	// GatewayAt is where the run's gateway stands on the world map.
 	GatewayAt MapPoint `json:"gateway_at"`
+	// GatewayFiles are the copies on the gateway, as `gateway` lists them.
+	GatewayFiles []GatewayFileView `json:"gateway_files"`
 }
 
 // MapPoint is a place on the world map, each coordinate from 0 to 100.
@@ -347,6 +349,9 @@ func (e *Env) RunState(ctx context.Context, p Player) (*RunView, error) {
 		Accounts:  e.bankViews(r),
 		Shop:      e.shopViews(r),
 		GatewayAt: e.gatewayAt(r.ID),
+	}
+	if v.GatewayFiles, err = e.gatewayFileViews(ctx, r); err != nil {
+		return nil, err
 	}
 	// The board is only read here, never dealt: dealing writes, and it is
 	// done when the run starts and whenever a contract moves.
