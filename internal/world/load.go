@@ -12,6 +12,7 @@ import (
 	"net/netip"
 	"path"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -76,6 +77,16 @@ type orgFile struct {
 				Wanted []string `yaml:"wanted"`
 			} `yaml:"fields"`
 		} `yaml:"files"`
+		People []struct {
+			Name     string `yaml:"name"`
+			Role     string `yaml:"role"`
+			Home     string `yaml:"home"`
+			Evidence []struct {
+				Name    string `yaml:"name"`
+				SizeMB  int    `yaml:"size_mb"`
+				Content string `yaml:"content"`
+			} `yaml:"evidence"`
+		} `yaml:"people"`
 	} `yaml:"servers"`
 }
 
@@ -292,6 +303,57 @@ func (v *validator) org(w *World, orgIDs map[string]string, file string, of *org
 			srv.Files = append(srv.Files, file)
 		}
 		sort.Slice(srv.Files, func(a, b int) bool { return srv.Files[a].Path < srv.Files[b].Path })
+		// Nobody is framed on a public service, where anybody may read what is
+		// there, or on the practice machine, which nobody looks into.
+		if len(s.People) > 0 && (org.Type.Public() || org.Type == TypeDarkNodeTest) {
+			v.add("%s: a %s server has no people to frame", at, org.Type)
+		}
+		names, evidence := map[string]bool{}, map[string]bool{}
+		for j, pp := range s.People {
+			pat := fmt.Sprintf("%s.people[%d]", at, j)
+			if !FieldValue(pp.Name) {
+				v.add("%s: name %q cannot be typed", pat, pp.Name)
+			}
+			if names[pp.Name] {
+				v.add("%s: name %q appears twice on the server", pat, pp.Name)
+			}
+			names[pp.Name] = true
+			if pp.Role == "" {
+				v.add("%s: role is missing", pat)
+			}
+			if !strings.HasPrefix(pp.Home, "/") || path.Clean(pp.Home) != pp.Home || pp.Home == "/" {
+				v.add("%s: home %q must be an absolute, clean directory", pat, pp.Home)
+			}
+			person := Person{Name: pp.Name, Role: pp.Role, Home: pp.Home}
+			// A home is found by what is in it, so it has to hold something.
+			if !slices.ContainsFunc(srv.Files, func(f File) bool { return person.Holds(f.Path) }) {
+				v.add("%s: home %s holds none of the server's files", pat, pp.Home)
+			}
+			for _, other := range srv.People {
+				if other.Holds(pp.Home) || person.Holds(other.Home) || other.Home == pp.Home {
+					v.add("%s: home %s is inside %s's or holds it", pat, pp.Home, other.Name)
+				}
+			}
+			for k, e := range pp.Evidence {
+				eat := fmt.Sprintf("%s.evidence[%d]", pat, k)
+				// `plant <name>` finds a piece by its name alone.
+				if !EvidenceName(e.Name) {
+					v.add("%s: name %q must be a file name of lower case letters, digits, . _ and -", eat, e.Name)
+				}
+				if evidence[e.Name] {
+					v.add("%s: name %q is the name of other evidence on the server", eat, e.Name)
+				}
+				evidence[e.Name] = true
+				if e.SizeMB < 1 {
+					v.add("%s: size_mb %d must be at least 1", eat, e.SizeMB)
+				}
+				if strings.TrimSpace(e.Content) == "" {
+					v.add("%s: content is missing", eat)
+				}
+				person.Evidence = append(person.Evidence, Evidence{Name: e.Name, SizeMB: e.SizeMB, Content: e.Content})
+			}
+			srv.People = append(srv.People, person)
+		}
 		org.Servers = append(org.Servers, srv)
 		w.Servers = append(w.Servers, srv)
 		if s.ID != "" {

@@ -9,6 +9,7 @@ package world
 import (
 	"net/netip"
 	"regexp"
+	"strings"
 	"time"
 )
 
@@ -112,6 +113,35 @@ func FieldName(s string) bool { return fieldName.MatchString(s) }
 // backslash, so that `edit` can be given any value a contract asks for.
 func FieldValue(s string) bool { return fieldValue.MatchString(s) }
 
+// Person is somebody who works at a server's organisation and keeps files of
+// their own on it, in their home directory. A contract may want them framed:
+// evidence the client sends, planted among their files.
+type Person struct {
+	Name string
+	Role string
+	// Home is the directory their own files are in.
+	Home string
+	// Evidence is what a client may send to frame them, one piece to a
+	// contract. Somebody with none is only somebody else's colleague.
+	Evidence []Evidence
+}
+
+// Holds reports whether a path is among the person's own files.
+func (p Person) Holds(path string) bool { return strings.HasPrefix(path, p.Home+"/") }
+
+// Evidence is a file a client sends to frame somebody.
+type Evidence struct {
+	Name    string
+	SizeMB  int
+	Content string
+}
+
+var evidenceName = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,47}$`)
+
+// EvidenceName reports whether a name can be a piece of evidence's: a file
+// name that can be typed as it stands.
+func EvidenceName(s string) bool { return evidenceName.MatchString(s) }
+
 // Server is a machine a player can connect to.
 type Server struct {
 	ID       string
@@ -124,6 +154,18 @@ type Server struct {
 	Monitor  bool
 	Location Point
 	Files    []File
+	// People are the people who keep files of their own on the server.
+	People []Person
+}
+
+// Person returns the person of that name on the server.
+func (s *Server) Person(name string) (Person, bool) {
+	for _, p := range s.People {
+		if p.Name == name {
+			return p, true
+		}
+	}
+	return Person{}, false
 }
 
 // Type is the type of the server's organisation.

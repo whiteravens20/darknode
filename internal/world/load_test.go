@@ -167,6 +167,43 @@ func TestLoadReportsManyProblems(t *testing.T) {
         fields:
           - { name: status, value: active, wanted: [active, closed] }`, 1),
 			"is the value the field holds already"},
+		// Nobody is framed where anybody may read, or where nobody looks.
+		"people on the practice machine": {"orgs/academy.yaml",
+			string(base()["orgs/academy.yaml"].Data) + `    people:
+      - { name: Ann Teach, role: teacher, home: /home/ateach }`,
+			"has no people to frame"},
+		// A home is found by what is in it.
+		"home holds nothing": {"orgs/bank.yaml", staffed(`
+      - { name: Ann Teller, role: cashier, home: /home/nobody }`),
+			"holds none of the server's files"},
+		"home inside another": {"orgs/bank.yaml", staffed(`
+      - { name: Ann Teller, role: cashier, home: /home/ateller }
+      - { name: Bob Clerk, role: clerk, home: /home/ateller/bob }`),
+			"is inside"},
+		"person twice": {"orgs/bank.yaml", staffed(`
+      - { name: Ann Teller, role: cashier, home: /home/ateller }
+      - { name: Ann Teller, role: clerk, home: /home/bclerk }`),
+			"appears twice on the server"},
+		// `plant <name>` finds a piece of evidence by its name alone.
+		"evidence name not typeable": {"orgs/bank.yaml", staffed(`
+      - name: Ann Teller
+        role: cashier
+        home: /home/ateller
+        evidence:
+          - { name: Cash Count.xls, size_mb: 1, content: A count. }`),
+			"must be a file name"},
+		"evidence twice on a server": {"orgs/bank.yaml", staffed(`
+      - name: Ann Teller
+        role: cashier
+        home: /home/ateller
+        evidence:
+          - { name: count.xls, size_mb: 1, content: A count. }
+      - name: Bob Clerk
+        role: clerk
+        home: /home/bclerk
+        evidence:
+          - { name: count.xls, size_mb: 1, content: Another count. }`),
+			"is the name of other evidence"},
 		// Two servers on top of each other on the map cannot be told apart,
 		// nor clicked one without the other.
 		"servers too close": {"orgs/bank.yaml",
@@ -185,6 +222,48 @@ func TestLoadReportsManyProblems(t *testing.T) {
 				t.Fatalf("error does not mention %q:\n%v", tc.want, err)
 			}
 		})
+	}
+}
+
+// staffed is the base bank with two people's files on it and the people
+// given, for the tests of people.
+func staffed(people string) string {
+	return string(base()["orgs/bank.yaml"].Data) + `    files:
+      - { path: /home/ateller/rota.txt, size_mb: 1, content: "Monday to Friday." }
+      - { path: /home/bclerk/notes.txt, size_mb: 1, content: "Ask about the vault." }
+    people:` + people
+}
+
+// TestPeopleLoadWithTheirEvidence: a person comes with their home, which
+// holds their files, and the evidence a client may send against them.
+func TestPeopleLoadWithTheirEvidence(t *testing.T) {
+	fsys := base()
+	fsys["orgs/bank.yaml"] = &fstest.MapFile{Data: []byte(staffed(`
+      - name: Ann Teller
+        role: cashier
+        home: /home/ateller
+        evidence:
+          - { name: count.xls, size_mb: 1, content: "A count, short." }
+      - { name: Bob Clerk, role: clerk, home: /home/bclerk }`))}
+	w, err := Load(fsys)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, _ := w.ServerByID("central-bank")
+	ann, ok := s.Person("Ann Teller")
+	if !ok || ann.Home != "/home/ateller" || len(ann.Evidence) != 1 || ann.Evidence[0].Name != "count.xls" {
+		t.Fatalf("Ann Teller loaded as %+v (%v)", ann, ok)
+	}
+	if bob, _ := s.Person("Bob Clerk"); len(bob.Evidence) != 0 {
+		t.Errorf("Bob Clerk loaded as %+v", bob)
+	}
+	for path, want := range map[string]bool{
+		"/home/ateller/rota.txt": true, "/home/ateller/a/b.txt": true,
+		"/home/ateller": false, "/home/atellerx/c.txt": false, "/home/bclerk/notes.txt": false,
+	} {
+		if got := ann.Holds(path); got != want {
+			t.Errorf("Ann Teller holds %s: %v, want %v", path, got, want)
+		}
 	}
 }
 
