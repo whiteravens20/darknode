@@ -1,0 +1,57 @@
+# The register of social insurance: who is insured, who is alive, who works
+# where, and what the state pays them. A federal office, so an investigation
+# counts everything done here twice, and a trace that reaches the last relay
+# before the gateway is already an arrest. No agent starts with its address:
+# a contract that wants something changed here comes with it.
+
+id: social-insurance
+name: Social Insurance Office
+type: SOCIAL_SECURITY
+faction: GOVERNMENT
+location: { x: 27, y: 89 }
+servers:
+  - id: social-insurance
+    name: Social Insurance Office, Register
+    ip: 172.16.31.1
+    security: 7
+    proxy: true
+    firewall: true
+    monitor: true
+    files:
+      - path: /pub/notice.txt
+        size_mb: 1
+        content: |
+          Social Insurance Office. The register is corrected at a counter, in
+          person, with documents. A change made any other way is a crime, and
+          the office prosecutes every one it finds.
+      - path: /data/index.db
+        size_mb: 30
+        sensitive: true
+        content: Every insurance number ever issued, with the person it was issued to.
+      - path: /records/1187-2203.rec
+        size_mb: 1
+        sensitive: true
+        content: |
+          Insured person 1187-2203: Ada Kessler, born 2003, of Eastholm.
+          Contributions paid without a gap since she was nineteen.
+        fields:
+          - { name: status, value: alive, wanted: [deceased] }
+          - { name: employer, value: Halberd Dynamics, wanted: [none] }
+      - path: /records/2240-0916.rec
+        size_mb: 1
+        sensitive: true
+        content: |
+          Insured person 2240-0916: Tomas Varga, born 1988, of the harbour
+          district. Out of work for two years; the claim is still open.
+        fields:
+          - { name: benefit, value: refused, wanted: [granted] }
+          - { name: employer, value: none, wanted: [Meridian Savings] }
+      - path: /records/3315-4470.rec
+        size_mb: 1
+        sensitive: true
+        content: |
+          Insured person 3315-4470: Imre Halloran, born 1961, retired from Pell
+          Communications. The pension is paid to an account abroad.
+        fields:
+          - { name: status, value: alive, wanted: [deceased] }
+          - { name: pension, value: paid, wanted: [stopped] }
