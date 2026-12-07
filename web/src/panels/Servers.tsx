@@ -1,0 +1,76 @@
+// Copyright (C) 2026 White Ravens. AGPL-3.0-only with an additional term; see LICENSE and NOTICE.
+
+import type { KnownServer, RunState } from '../api';
+import { type Command, Heading, PanelButton } from './ui';
+
+/**
+ * ServersPanel lists the servers the run has the address of, with what a
+ * probe showed of each, and the route the next connection takes. Every button
+ * sends the command a player would type; what may happen is the server's to
+ * decide when the line arrives.
+ */
+export function ServersPanel({ run, onCommand }: { run: RunState; onCommand: Command }) {
+  const connection = run.connection;
+  const onRoute = new Set(run.route.map((s) => s.ip));
+  return (
+    <div className="space-y-4">
+      <section aria-labelledby="route-heading">
+        <Heading id="route-heading">Route</Heading>
+        <p className="text-neutral-300">
+          {['your gateway', ...run.route.map((s) => s.name), 'the server you connect to'].join(
+            ' → ',
+          )}
+        </p>
+        {run.route.length > 0 && (
+          <div className="mt-1">
+            <PanelButton onClick={() => onCommand('bounce clear')}>Clear the route</PanelButton>
+          </div>
+        )}
+      </section>
+      <section aria-labelledby="servers-heading">
+        <Heading id="servers-heading">Servers</Heading>
+        <ul className="divide-y divide-neutral-900">
+          {run.known.map((server) => (
+            <li key={server.ip} className="py-2">
+              <div className="flex items-baseline justify-between gap-2">
+                <span className="text-neutral-100">{server.name}</span>
+                <span className="shrink-0 text-xs text-neutral-500">{server.ip}</span>
+              </div>
+              <p className="text-xs text-neutral-400">
+                {knownText(server)}
+                {server.root && <span className="text-emerald-400"> · root</span>}
+                {onRoute.has(server.ip) && <span className="text-amber-300"> · on your route</span>}
+              </p>
+              <div className="mt-1 flex flex-wrap items-center gap-2">
+                {server.probe === null && (
+                  <PanelButton onClick={() => onCommand(`probe ${server.ip}`)}>Probe</PanelButton>
+                )}
+                {!onRoute.has(server.ip) && connection === null && (
+                  <PanelButton onClick={() => onCommand(`bounce add ${server.ip}`)}>
+                    Add to the route
+                  </PanelButton>
+                )}
+                {connection === null && (
+                  <PanelButton onClick={() => onCommand(`connect ${server.ip}`)}>
+                    Connect
+                  </PanelButton>
+                )}
+                {connection?.target.ip === server.ip && (
+                  <span className="text-xs text-amber-300">connected</span>
+                )}
+              </div>
+            </li>
+          ))}
+        </ul>
+      </section>
+    </div>
+  );
+}
+
+/** knownText is what the player knows of a server, in the terminal's words. */
+function knownText(server: KnownServer): string {
+  const probe = server.probe;
+  if (probe === null) return 'not probed';
+  const layers = probe.public ? 'open to read, no trace' : probe.layers.join(' + ');
+  return `${probe.type} · security ${probe.security} · ${layers}`;
+}

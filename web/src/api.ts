@@ -79,6 +79,42 @@ export interface ServerRef {
   name: string;
 }
 
+/** KnownServer is a server the run has the address of. */
+export interface KnownServer extends ServerRef {
+  /** probe is what probing it showed, or null until it is probed. */
+  probe: Probe | null;
+  /** root says the run holds root on it. */
+  root: boolean;
+}
+
+/**
+ * Probe is what a probe shows of a server: its type, its security, and the
+ * layers in front of it in the order they are opened, the monitor last. A
+ * public service has none.
+ */
+export interface Probe {
+  type: string;
+  security: number;
+  public: boolean;
+  layers: string[];
+}
+
+/** Software is a program on the gateway. */
+export interface Software {
+  id: string;
+  name: string;
+  version: number;
+  /** opens is the layer the program opens, empty for one that does something else. */
+  opens: string;
+}
+
+/** Transfer is a copy on its way to the gateway. */
+export interface Transfer {
+  path: string;
+  size_mb: number;
+  left_seconds: number;
+}
+
 /** Layer is one of a server's defences, and whether it has been opened. */
 export interface Layer {
   name: string;
@@ -117,6 +153,7 @@ export interface Connection {
   root: boolean;
   layers: Layer[];
   tools: Tool[];
+  transfer: Transfer | null;
 }
 
 export interface RunState {
@@ -131,9 +168,9 @@ export interface RunState {
     nic_count: number;
     security: number;
   };
-  software: { id: string; name: string; version: number }[];
+  software: Software[];
   // The servers the run has the address of.
-  known: ServerRef[];
+  known: KnownServer[];
   route: ServerRef[];
   connection: Connection | null;
   trace: Trace | null;

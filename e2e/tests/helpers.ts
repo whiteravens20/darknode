@@ -1,7 +1,7 @@
 // Copyright (C) 2026 White Ravens. AGPL-3.0-only with an additional term; see LICENSE and NOTICE.
 
 import { expect } from '@playwright/test';
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 
 /** password is what every test agent signs up with. */
 export const password = 'a-password-long-enough';
@@ -42,9 +42,17 @@ export async function signUp(page: Page): Promise<string> {
   return agent;
 }
 
+/**
+ * screen is the terminal, apart from the panel beside it: a line looked for
+ * here is one the terminal printed, not a panel showing the same words.
+ */
+export function screen(page: Page): Locator {
+  return page.locator('.cursor-text');
+}
+
 /** terminal is everything the terminal has printed. */
 export async function terminal(page: Page): Promise<string> {
-  return (await page.locator('.cursor-text').innerText()) ?? '';
+  return (await screen(page).innerText()) ?? '';
 }
 
 /**

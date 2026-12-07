@@ -2,6 +2,7 @@
 
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
+import { screen } from './helpers';
 import { ownNetwork } from './instance';
 
 test.use(ownNetwork(3));
@@ -176,7 +177,8 @@ test('an agent signs up, starts a run, reads it, and comes back to it', async ({
     await expect(page.getByText(/has started working out where you are/)).toBeVisible();
     await expect(page.getByTitle('Trace')).toContainText(/trace past \d+%/);
     await command(page, 'trace');
-    await expect(page.getByText(/A TraceMeter would tell you exactly/)).toBeVisible();
+    // The panel beside the terminal says it too; this is the terminal's answer.
+    await expect(screen(page).getByText(/A TraceMeter would tell you exactly/)).toBeVisible();
 
     // Leaving of your own accord is what a trace is raced against.
     await command(page, 'disconnect');

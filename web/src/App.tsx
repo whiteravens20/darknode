@@ -1,10 +1,11 @@
 // Copyright (C) 2026 White Ravens. AGPL-3.0-only with an additional term; see LICENSE and NOTICE.
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ApiError, api, type Registration, type RunState } from './api';
 import { formatWorldTime } from './format';
+import { SidePanel } from './panels/SidePanel';
 import { SignIn } from './SignIn';
-import { Terminal } from './Terminal';
+import { Terminal, type TerminalHandle } from './Terminal';
 import { useStream } from './useStream';
 
 export function App() {
@@ -35,6 +36,9 @@ export function App() {
 
   const signedOut = useCallback(() => setUsername(null), []);
   const { snapshot, status, alerts } = useStream(username !== null, signedOut);
+  // A click in a panel runs through the terminal, as if it had been typed.
+  const terminal = useRef<TerminalHandle>(null);
+  const send = useCallback((line: string) => terminal.current?.send(line), []);
 
   if (!ready) return <div className="p-6 font-mono text-sm text-neutral-500">Loading…</div>;
   if (username === null) {
@@ -44,12 +48,16 @@ export function App() {
   return (
     <div className="flex h-screen flex-col bg-neutral-950 text-neutral-200">
       <StatusBar username={username} snapshot={snapshot} status={status} />
-      <Terminal
-        onSignedOut={signedOut}
-        alerts={alerts}
-        run={snapshot?.run ?? null}
-        ended={snapshot?.ended ?? null}
-      />
+      <div className="flex min-h-0 flex-1">
+        <Terminal
+          ref={terminal}
+          onSignedOut={signedOut}
+          alerts={alerts}
+          run={snapshot?.run ?? null}
+          ended={snapshot?.ended ?? null}
+        />
+        {snapshot?.run && <SidePanel run={snapshot.run} onCommand={send} />}
+      </div>
     </div>
   );
 }

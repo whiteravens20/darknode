@@ -31,8 +31,9 @@ somebody else runs.
 
 ## Features
 
-- **A terminal as the whole interface.** Every action has a command; the
-  panels that come later will be shortcuts for the same ones.
+- **Panels to click, and a terminal.** The servers you know and the
+  connection you are on sit in a panel beside the terminal, with buttons for
+  what you would otherwise type; a click shows its command in the terminal.
 - **A world shared by everyone on the instance.** The organisations, their
   machines and their files are data files in this repository, the same for
   every player; what you do to the world is yours alone.
@@ -94,6 +95,9 @@ docker compose exec game /darknode invite -n 5
 
 Make an agent, **save the recovery codes it gives you** — they are shown once
 and they are the only way back into the account — and you are at a terminal.
+Once a run starts, a panel beside it shows the servers you know and the
+connection you are on, with buttons to probe, route through, connect to and
+break into them.
 
 ```
 help              what you can type
@@ -163,9 +167,12 @@ pays, and a file taken from a bank with the logs left standing, until a fine
 arrives; the same with no relay in the way, until an arrest ends the run, and
 the screen that says how it ended stays through a reload until a new run
 starts; a sign-up with an invite on an instance that takes only invites; one
-with the hidden trap field filled in, which is refused; and the terminal
-itself, where the keyboard stays in the command line after a command and a
-selection on the screen survives to be copied — so a client that asks the
+with the hidden trap field filled in, which is refused; the terminal itself,
+where the keyboard stays in the command line after a command and a selection
+on the screen survives to be copied; and the panel beside it, where a click on
+a server, a layer or a program sends the command a player would type, printed
+in the terminal and kept in its history, without taking the keyboard from a
+line being typed — so a client that asks the
 server for something it does not have cannot pass; and the image is built and then checked to hold no shell and no package
 manager and not to run as root.
 [security.yml](.github/workflows/security.yml) runs govulncheck and staticcheck

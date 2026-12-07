@@ -1,6 +1,6 @@
 // Copyright (C) 2026 White Ravens. AGPL-3.0-only with an additional term; see LICENSE and NOTICE.
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react';
 import {
   ApiError,
   api,
@@ -30,12 +30,20 @@ const kindClass: Record<string, string> = {
 /** Commands the terminal answers itself, without asking the server. */
 const LOCAL = new Set(CLIENT_COMMANDS.map((c) => c.name));
 
+/** TerminalHandle is what the rest of the page may ask of the terminal. */
+export interface TerminalHandle {
+  /** send runs a line as if it had been typed, for a click elsewhere on the page. */
+  send: (line: string) => void;
+}
+
 export function Terminal({
+  ref,
   onSignedOut,
   alerts,
   run: state,
   ended,
 }: {
+  ref?: Ref<TerminalHandle>;
   onSignedOut: () => void;
   alerts: AlertDelta[];
   run: RunState | null;
@@ -92,15 +100,34 @@ export function Terminal({
   const queue = useRef<string[]>([]);
   const running = useRef(false);
 
-  async function submit(raw: string) {
+  function submit(raw: string) {
     const line = raw.trim();
     setInput('');
     setOptions([]);
     setHistoryAt(null);
     if (line === '') return;
+    enqueue(line);
+  }
+
+  /**
+   * send runs a line for a click elsewhere on the page the way a typed one
+   * runs: printed, kept in the history, answered in its turn. What is being
+   * typed stays in the command line, and the keyboard goes back to it at once,
+   * so the next key pressed is not taken by the button that was clicked.
+   */
+  function send(line: string) {
+    field.current?.focus();
+    enqueue(line);
+  }
+  useImperativeHandle(ref, () => ({ send }));
+
+  function enqueue(line: string) {
     setHistory((h) => (h[h.length - 1] === line ? h : [...h, line]));
     queue.current.push(line);
-    if (running.current) return;
+    if (!running.current) void drain();
+  }
+
+  async function drain() {
     running.current = true;
     setBusy(true);
     try {
@@ -192,7 +219,7 @@ export function Terminal({
 
   return (
     <div
-      className="flex min-h-0 flex-1 cursor-text flex-col bg-neutral-950 p-4 font-mono text-sm"
+      className="flex min-h-0 min-w-0 flex-1 cursor-text flex-col bg-neutral-950 p-4 font-mono text-sm"
       onClick={() => {
         // A click brings the keyboard back to the command line, but not the
         // one that ends a selection: that would throw the selected text away
@@ -200,7 +227,7 @@ export function Terminal({
         if (window.getSelection()?.isCollapsed ?? true) field.current?.focus();
       }}
     >
-      {over && <RunOver ended={over} onNewRun={() => void submit('run new')} />}
+      {over && <RunOver ended={over} onNewRun={() => send('run new')} />}
       <div className="min-h-0 flex-1 overflow-y-auto">
         {lines.map((line, i) => (
           <div
@@ -216,7 +243,7 @@ export function Terminal({
         className="mt-2 flex items-center gap-2 border-t border-neutral-800 pt-2"
         onSubmit={(e) => {
           e.preventDefault();
-          void submit(input);
+          submit(input);
         }}
       >
         <span aria-hidden className="text-emerald-400">
