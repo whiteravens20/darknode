@@ -95,7 +95,7 @@ func (s *Server) register(w http.ResponseWriter, r *http.Request) {
 
 	username, ok := normalizeUsername(req.Username)
 	if !ok {
-		writeError(w, http.StatusBadRequest, "username", "A name is 3 to 24 letters, digits, _ or -.")
+		writeError(w, http.StatusBadRequest, "username", "A name is 3 to 24 characters: a–z, A–Z, 0–9, _ or -.")
 		return
 	}
 	if n := len([]rune(req.Password)); n < minPassword || n > maxPassword {
