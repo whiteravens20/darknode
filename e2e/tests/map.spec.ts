@@ -1,0 +1,61 @@
+// Copyright (C) 2026 White Ravens. AGPL-3.0-only with an additional term; see LICENSE and NOTICE.
+
+import { expect, test } from '@playwright/test';
+import { screen, signUp } from './helpers';
+import { ownNetwork } from './instance';
+
+test.use(ownNetwork(9));
+
+// The world map shows the servers the run knows where the world puts them,
+// the route the next connection takes, and the connection once it is up. A
+// server is picked on the map, with the mouse or the keyboard, and dealt with
+// like one in the list.
+test('the map shows the known servers, the route and the connection', async ({ page }) => {
+  await signUp(page);
+  const panel = page.getByRole('complementary', { name: 'Panel' });
+  await panel.getByRole('tab', { name: 'Map' }).click();
+  const map = panel.getByRole('group', { name: 'World map' });
+
+  await test.step('the map holds the addresses a new agent has, and nothing else', async () => {
+    await expect(map.getByRole('button')).toHaveCount(5);
+  });
+
+  await test.step('a server picked on the map is added to the route', async () => {
+    await map.getByRole('button', { name: /^DarkNode Practice Machine, 10\.0\.0\.1,/ }).click();
+    await panel.getByRole('button', { name: 'Add to the route' }).click();
+    await expect(screen(page).getByText('> bounce add 10.0.0.1')).toBeVisible();
+    await expect(
+      map.getByRole('button', { name: /^DarkNode Practice Machine, .*on your route/ }),
+    ).toBeVisible();
+    await expect(panel).toContainText('Route: your gateway → DarkNode Practice Machine');
+  });
+
+  await test.step('the servers next to the picked one can be picked too', async () => {
+    // The picked server's name is written over its neighbours, and takes
+    // none of their clicks.
+    const branch = map.getByRole('button', { name: /^Meridian Savings, Branch Terminal, / });
+    await branch.click();
+    await expect(branch).toHaveAttribute('aria-pressed', 'true');
+    // And from the keyboard.
+    const register = map.getByRole('button', { name: /^InterNIC Registry, / });
+    await register.focus();
+    await page.keyboard.press('Enter');
+    await expect(register).toHaveAttribute('aria-pressed', 'true');
+    await branch.focus();
+    await page.keyboard.press('Enter');
+    await expect(branch).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  await test.step('connecting from the map shows the connection, and the map draws it', async () => {
+    await panel.getByRole('button', { name: 'Connect' }).click();
+    await expect(screen(page).getByText('> connect 172.16.10.9')).toBeVisible();
+    await expect(panel.getByRole('tab', { name: 'Connection' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    await panel.getByRole('tab', { name: 'Map' }).click();
+    await expect(
+      map.getByRole('button', { name: /^Meridian Savings, Branch Terminal, .*connected/ }),
+    ).toBeVisible();
+  });
+});

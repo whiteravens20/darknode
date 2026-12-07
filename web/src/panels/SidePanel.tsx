@@ -7,12 +7,14 @@ import { ConnectionPanel } from './Connection';
 import { ContractsPanel } from './Contracts';
 import { FilesPanel } from './Files';
 import { LogPanel } from './Log';
+import { MapPanel } from './Map';
 import { ProgramsPanel } from './Programs';
 import { ServersPanel } from './Servers';
 import type { Command } from './ui';
 
 const TABS = [
   { id: 'servers', label: 'Servers' },
+  { id: 'map', label: 'Map' },
   { id: 'connection', label: 'Connection' },
   { id: 'files', label: 'Files' },
   { id: 'log', label: 'Log' },
@@ -24,7 +26,13 @@ const TABS = [
 type TabId = (typeof TABS)[number]['id'];
 
 /** The tabs about the network, which follow the connection. */
-const NETWORK: ReadonlySet<TabId> = new Set<TabId>(['servers', 'connection', 'files', 'log']);
+const NETWORK: ReadonlySet<TabId> = new Set<TabId>([
+  'servers',
+  'map',
+  'connection',
+  'files',
+  'log',
+]);
 
 /**
  * SidePanel holds the panels beside the terminal, one tab at a time, and can
@@ -127,6 +135,7 @@ export function SidePanel({
         className="min-h-0 flex-1 overflow-y-auto p-3"
       >
         {tab === 'servers' && <ServersPanel run={run} onCommand={command} />}
+        {tab === 'map' && <MapPanel run={run} onCommand={command} />}
         {tab === 'connection' && <ConnectionPanel run={run} onCommand={command} />}
         {tab === 'files' && <FilesPanel run={run} onCommand={command} />}
         {tab === 'log' && <LogPanel run={run} onCommand={command} />}

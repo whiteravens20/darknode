@@ -32,10 +32,10 @@ somebody else runs.
 ## Features
 
 - **Panels to click, and a terminal.** A panel beside the terminal holds the
-  servers you know, the connection you are on, the files and the log of the
-  server at the other end, the contracts on offer, your accounts and the
-  programs, with buttons for what you would otherwise type; a click shows its
-  command in the terminal.
+  servers you know and a map of where they stand, the connection you are on,
+  the files and the log of the server at the other end, the contracts on
+  offer, your accounts and the programs, with buttons for what you would
+  otherwise type; a click shows its command in the terminal.
 - **A world shared by everyone on the instance.** The organisations, their
   machines and their files are data files in this repository, the same for
   every player; what you do to the world is yours alone.
@@ -100,7 +100,8 @@ and they are the only way back into the account — and you are at a terminal.
 Once a run starts, a panel beside it shows the servers you know and the
 connection you are on, with buttons to probe, route through, connect to and
 break into them, and then to read, copy and destroy the files you find and
-clear the log behind you. The contracts, the bank and the shop are there too.
+clear the log behind you. A map draws them where they stand, with your route
+across it. The contracts, the bank and the shop are there too.
 
 ```
 help              what you can type
@@ -176,7 +177,9 @@ on the screen survives to be copied; and the panel beside it, where a click on
 a server, a layer, a program, a file, the log, a contract or the shop sends
 the command a player would type, printed in the terminal and kept in its
 history, without taking the keyboard from a line being typed, and destroying
-a file, dropping a contract or spending money asks first — so a client that asks the
+a file, dropping a contract or spending money asks first; and the map, which
+draws the known servers, the route and the connection, and where a server is
+picked with the mouse or the keyboard — so a client that asks the
 server for something it does not have cannot pass; and the image is built and then checked to hold no shell and no package
 manager and not to run as root.
 [security.yml](.github/workflows/security.yml) runs govulncheck and staticcheck

@@ -10,8 +10,6 @@ import { type Command, Heading, PanelButton } from './ui';
  * decide when the line arrives.
  */
 export function ServersPanel({ run, onCommand }: { run: RunState; onCommand: Command }) {
-  const connection = run.connection;
-  const onRoute = new Set(run.route.map((s) => s.ip));
   return (
     <div className="space-y-4">
       <section aria-labelledby="route-heading">
@@ -32,38 +30,58 @@ export function ServersPanel({ run, onCommand }: { run: RunState; onCommand: Com
         <ul className="divide-y divide-neutral-900">
           {run.known.map((server) => (
             <li key={server.ip} className="py-2">
-              <div className="flex items-baseline justify-between gap-2">
-                <span className="text-neutral-100">{server.name}</span>
-                <span className="shrink-0 text-xs text-neutral-500">{server.ip}</span>
-              </div>
-              <p className="text-xs text-neutral-400">
-                {knownText(server)}
-                {server.root && <span className="text-emerald-400"> · root</span>}
-                {onRoute.has(server.ip) && <span className="text-amber-300"> · on your route</span>}
-              </p>
-              <div className="mt-1 flex flex-wrap items-center gap-2">
-                {server.probe === null && (
-                  <PanelButton onClick={() => onCommand(`probe ${server.ip}`)}>Probe</PanelButton>
-                )}
-                {!onRoute.has(server.ip) && connection === null && (
-                  <PanelButton onClick={() => onCommand(`bounce add ${server.ip}`)}>
-                    Add to the route
-                  </PanelButton>
-                )}
-                {connection === null && (
-                  <PanelButton onClick={() => onCommand(`connect ${server.ip}`)}>
-                    Connect
-                  </PanelButton>
-                )}
-                {connection?.target.ip === server.ip && (
-                  <span className="text-xs text-amber-300">connected</span>
-                )}
-              </div>
+              <ServerCard server={server} run={run} onCommand={onCommand} />
             </li>
           ))}
         </ul>
       </section>
     </div>
+  );
+}
+
+/**
+ * ServerCard is one server the run knows: its name and address, what a probe
+ * showed of it, and the buttons for what can be done with it from here.
+ */
+export function ServerCard({
+  server,
+  run,
+  onCommand,
+}: {
+  server: KnownServer;
+  run: RunState;
+  onCommand: Command;
+}) {
+  const connection = run.connection;
+  const onRoute = run.route.some((s) => s.ip === server.ip);
+  return (
+    <>
+      <div className="flex items-baseline justify-between gap-2">
+        <span className="text-neutral-100">{server.name}</span>
+        <span className="shrink-0 text-xs text-neutral-500">{server.ip}</span>
+      </div>
+      <p className="text-xs text-neutral-400">
+        {knownText(server)}
+        {server.root && <span className="text-emerald-400"> · root</span>}
+        {onRoute && <span className="text-amber-300"> · on your route</span>}
+      </p>
+      <div className="mt-1 flex flex-wrap items-center gap-2">
+        {server.probe === null && (
+          <PanelButton onClick={() => onCommand(`probe ${server.ip}`)}>Probe</PanelButton>
+        )}
+        {!onRoute && connection === null && (
+          <PanelButton onClick={() => onCommand(`bounce add ${server.ip}`)}>
+            Add to the route
+          </PanelButton>
+        )}
+        {connection === null && (
+          <PanelButton onClick={() => onCommand(`connect ${server.ip}`)}>Connect</PanelButton>
+        )}
+        {connection?.target.ip === server.ip && (
+          <span className="text-xs text-amber-300">connected</span>
+        )}
+      </div>
+    </>
   );
 }
 
