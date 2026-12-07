@@ -421,3 +421,42 @@ func TestNobodyInvestigatesThePracticeMachine(t *testing.T) {
 		t.Errorf("a break-in on the practice machine is being investigated: %+v", walks)
 	}
 }
+
+// TestAPenaltySaysWhatItIsFor: a fine names the server whose log the walk set
+// out from and the relay it followed the trail back to, with the money read
+// as money, below nothing included; taking the player's gear names the last
+// link before the gateway.
+func TestAPenaltySaysWhatItIsFor(t *testing.T) {
+	env, _, accounts := engineEnv(t, "agent")
+	out := &recorder{}
+	e := NewEngine(env, out, quietLogger())
+	ctx := context.Background()
+	account := accounts[0]
+	_, walk := afterTheBreakIn(t, env, account, walkSetup{
+		target: "home-bank", route: []string{"relay-1", "relay-2"}, severity: 2,
+	})
+	if walk == nil {
+		t.Fatal("no walk was opened")
+	}
+	first, last := env.serverName(walk.Route[0]), env.serverName(walk.Route[1])
+	// Two steps of the walk: the first relay, then the last before the gateway.
+	for range 2 {
+		if err := env.Store.AddExposure(ctx, []int64{account}, 100*InvestigationHop); err != nil {
+			t.Fatal(err)
+		}
+		e.advanceInvestigations(ctx)
+	}
+	var said []string
+	for _, s := range out.all() {
+		if d, ok := s.delta.(AlertDelta); ok {
+			said = append(said, d.Text)
+		}
+	}
+	fine := "Home Bank followed the lines you left in its log back to " + first +
+		": a fine of $430. You have -$330 left."
+	gear := "Home Bank followed your trail to " + last +
+		", the last link before your gateway: they came for your gear and took "
+	if len(said) != 2 || said[0] != fine || !strings.HasPrefix(said[1], gear) {
+		t.Errorf("the penalties were told as %q,\nwant %q\nand %q…", said, fine, gear)
+	}
+}

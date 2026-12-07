@@ -45,7 +45,12 @@ test('a break-in left in the logs comes back as a fine', async ({ page }) => {
     // A bank reads its log within twelve minutes of the game's clock, which
     // is twelve seconds of play; the walk then costs the relay's hop. The
     // player is told nothing until the money is taken.
-    await expect(page.getByText(/A fine of \$\d+/)).toBeVisible({ timeout: 60_000 });
+    // The bill says who sent it and how far the trail was followed.
+    await expect(
+      page.getByText(
+        /Meridian Savings, Branch Terminal followed the lines you left in its log back to .+: a fine of \$\d+/,
+      ),
+    ).toBeVisible({ timeout: 60_000 });
 
     await command(page, 'bank');
     const owed = /-([\d,]+)/.exec(await terminal(page));

@@ -157,6 +157,9 @@ type investigationOutcome struct {
 	seized string
 	// arrested ends the run.
 	arrested bool
+	// by is the server whose log the walk set out from, and reached the
+	// node of the route it has come to: what a penalty says it is for.
+	by, reached string
 }
 
 // StepInvestigation moves one walk one node further and says what came of it.
@@ -215,6 +218,10 @@ func (e *Env) StepInvestigation(ctx context.Context, in *store.Investigation, ru
 	// penalty for reaching it is weighed.
 	in.Position++
 	reached := in.Position // 1..relays are the relays, relays+1 is the gateway
+	out.by = target.Name
+	if reached <= relays {
+		out.reached = e.serverName(in.Route[reached-1])
+	}
 	switch {
 	case reached > relays:
 		in.State = store.InvestigationAtGateway
@@ -324,7 +331,8 @@ func (e *Engine) applyOutcome(ctx context.Context, in store.Investigation, run *
 		} else {
 			changed = true
 			out.alerts = append(out.alerts, fmt.Sprintf(
-				"A fine of $%s. You have $%s left.", money(out.fine), money(left)))
+				"%s followed the lines you left in its log back to %s: a fine of %s. You have %s left.",
+				out.by, out.reached, dollars(out.fine), dollars(left)))
 		}
 	}
 	if out.seized != "" {
@@ -332,7 +340,9 @@ func (e *Engine) applyOutcome(ctx context.Context, in store.Investigation, run *
 			e.log.Error("seize a program", "run", run.ID, "err", err)
 		} else if name != "" {
 			changed = true
-			out.alerts = append(out.alerts, fmt.Sprintf("They came for your gear and took %s.", name))
+			out.alerts = append(out.alerts, fmt.Sprintf(
+				"%s followed your trail to %s, the last link before your gateway: they came for your gear and took %s.",
+				out.by, out.reached, name))
 		}
 	}
 	if out.arrested {
