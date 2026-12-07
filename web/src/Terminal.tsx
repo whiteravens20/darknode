@@ -149,13 +149,16 @@ export function Terminal({
         <span aria-hidden className="text-emerald-400">
           &gt;
         </span>
+        {/* Never disabled while a command runs: a disabled field loses the
+            keyboard, and the player would have to click back into it. The form
+            refuses a second line until the first is answered instead. */}
         <input
           ref={field}
           autoFocus
           aria-label="Command"
-          className="flex-1 bg-transparent text-neutral-100 caret-emerald-400 outline-none disabled:opacity-50"
+          aria-busy={busy}
+          className={`flex-1 bg-transparent text-neutral-100 caret-emerald-400 outline-none ${busy ? 'opacity-50' : ''}`}
           value={input}
-          disabled={busy}
           spellCheck={false}
           autoComplete="off"
           onChange={(e) => setInput(e.target.value)}
