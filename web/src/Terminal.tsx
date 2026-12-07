@@ -55,38 +55,65 @@ export function Terminal({
 
   const print = (more: Line[]) => setLines((all) => [...all, ...more]);
 
+  // A line sent while another is still being answered waits here, and the
+  // lines go in the order they were typed: none is lost for having been typed
+  // quickly.
+  const queue = useRef<string[]>([]);
+  const running = useRef(false);
+
   async function submit(raw: string) {
     const line = raw.trim();
     setInput('');
     setHistoryAt(null);
     if (line === '') return;
     setHistory((h) => (h[h.length - 1] === line ? h : [...h, line]));
+    queue.current.push(line);
+    if (running.current) return;
+    running.current = true;
+    setBusy(true);
+    try {
+      for (let next = queue.current.shift(); next !== undefined; next = queue.current.shift()) {
+        if (!(await run(next))) {
+          queue.current = [];
+          break;
+        }
+      }
+    } finally {
+      running.current = false;
+      setBusy(false);
+      field.current?.focus();
+    }
+  }
+
+  /**
+   * run prints one line and carries it out. It reports false once the session
+   * is over, so that nothing typed after it is sent.
+   */
+  async function run(line: string): Promise<boolean> {
     print([{ text: `> ${line}` }]);
 
     const word = line.split(/\s+/)[0]?.toLowerCase() ?? '';
     if (CLIENT_COMMANDS.has(word)) {
       await clientCommand(word);
-      return;
+      return word !== 'logout';
     }
 
-    setBusy(true);
     try {
       // Each command carries an id of its own, so a request the browser has
       // to repeat cannot run the line twice.
       const { lines: out } = await api.command(line, crypto.randomUUID());
       print([...out, { text: '' }]);
+      return true;
     } catch (e) {
       if (e instanceof ApiError && e.status === 401) {
         onSignedOut();
-        return;
+        return false;
       }
       print([
         { text: e instanceof Error ? e.message : 'Something went wrong.', kind: 'error' },
         { text: '' },
       ]);
-    } finally {
-      setBusy(false);
-      field.current?.focus();
+      return true;
     }
   }
 
@@ -148,15 +175,15 @@ export function Terminal({
         className="mt-2 flex items-center gap-2 border-t border-neutral-800 pt-2"
         onSubmit={(e) => {
           e.preventDefault();
-          if (!busy) void submit(input);
+          void submit(input);
         }}
       >
         <span aria-hidden className="text-emerald-400">
           &gt;
         </span>
         {/* Never disabled while a command runs: a disabled field loses the
-            keyboard, and the player would have to click back into it. The form
-            refuses a second line until the first is answered instead. */}
+            keyboard, and the player would have to click back into it. A line
+            sent meanwhile waits its turn instead. */}
         <input
           ref={field}
           autoFocus
