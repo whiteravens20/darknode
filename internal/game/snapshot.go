@@ -161,6 +161,9 @@ type ConnectionView struct {
 	Route  []ServerView `json:"route"`
 	State  string       `json:"state"`
 	Root   bool         `json:"root"`
+	// Public says the target is a public service: what it publishes is open
+	// to read, and nothing there traces the player.
+	Public bool `json:"public"`
 	// Layers are the target's defences and whether each one is open.
 	Layers []LayerView `json:"layers"`
 	// Tools are the programs at work on the connection.

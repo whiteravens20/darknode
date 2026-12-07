@@ -263,6 +263,7 @@ func (c *Connection) viewWithCPU(cpuMHz int) *ConnectionView {
 		Target: serverView(c.Target),
 		State:  string(c.State),
 		Root:   c.Root,
+		Public: c.Target.Type().Public(),
 		Route:  make([]ServerView, 0, len(c.Route)),
 		Layers: c.layerViews(),
 		Tools:  c.toolViews(cpuMHz),

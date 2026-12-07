@@ -279,3 +279,30 @@ func TestAConnectionOutlivesTheBrowserOnlyForTheGrace(t *testing.T) {
 		t.Error("the connection outlived the grace with nobody watching")
 	}
 }
+
+// TestAConnectionSaysWhetherItIsAPublicService: the browser is told a public
+// service from a machine with something in the way, as the terminal tells it
+// on connecting.
+func TestAConnectionSaysWhetherItIsAPublicService(t *testing.T) {
+	env, _, accounts := engineEnv(t, "agent")
+	e := NewEngine(env, &recorder{}, quietLogger())
+	run, err := env.Store.ActiveRun(context.Background(), accounts[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		server string
+		public bool
+	}{{"registry", true}, {"practice", false}} {
+		target, _ := env.World.ServerByID(c.server)
+		if _, err := e.Connect(accounts[0], target, run); err != nil {
+			t.Fatal(err)
+		}
+		if view := e.ConnectionView(accounts[0]); view == nil || view.Public != c.public {
+			t.Errorf("connected to %s, the view says %+v, want public=%v", c.server, view, c.public)
+		}
+		if _, err := e.Disconnect(accounts[0]); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
