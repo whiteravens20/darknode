@@ -18,17 +18,18 @@ A self-hosted hacking simulator for the browser: break in, cover your tracks, ou
 DarkNode is a game in the line of _Uplink_ and _Hacker Evolution_. You are an
 agent with one computer and a list of addresses. You take contracts, break
 into the machines of invented organisations, take, change or destroy what you
-were paid to, clear your traces, and get out before anyone works out where you
-are.
+were paid to, plant what a client hands you, clear your traces, and get out
+before anyone works out where you are.
 Everything you break into is fiction, and it lives on the server you or
 somebody else runs.
 
 > **Early development.** There is no release yet. What works today is the
-> core of the game: contracts that pay for taking or destroying a file or for
-> changing a record, a route through relays, the layers a program opens one by
-> one, a trace that comes down the route while you work, logs to clear on every
-> hop, and an investigation that follows what you left behind. More kinds of
-> work, the darknet, the stock market and the story come later.
+> core of the game: contracts that pay for taking or destroying a file, for
+> changing a record or for framing somebody, a route through relays, the layers
+> a program opens one by one, a trace that comes down the route while you work,
+> logs to clear on every hop, and an investigation that follows what you left
+> behind. More kinds of work, the darknet, the stock market and the story come
+> later.
 
 ## Features
 
@@ -101,9 +102,9 @@ and they are the only way back into the account — and you are at a terminal.
 Once a run starts, a panel beside it shows the servers you know and the
 connection you are on, with buttons to probe, route through, connect to and
 break into them, and then to read, copy and destroy the files you find, change
-the records among them, and clear the log behind you. A map draws them where
-they stand, with your route across it. The contracts, the bank and the shop are
-there too.
+the records among them, plant the evidence a client sends, and clear the log
+behind you. A map draws them where they stand, with your route across it. The
+contracts, the bank and the shop are there too.
 
 ```
 help              what you can type
@@ -181,15 +182,17 @@ the command a player would type, printed in the terminal and kept in its
 history, without taking the keyboard from a line being typed, a file read from
 the panel opens there, a record read there has its fields changed in place, a
 value the server refuses stays in the form with the reason, a change typed in
-the terminal closes what the panel showed, and destroying a file, dropping a
-contract or spending money asks first; and the map, which draws the known
-servers, the route and the connection, names a server with the pointer on it,
-spreads over the terminal and folds back with Esc, and where a server is picked
-with the mouse or the keyboard; and the sounds, made in the browser for keys
-and buttons, good and bad news and a trace coming closer, and silenced by a
-switch that is kept — so a client that asks the server for something it does
-not have cannot pass; and the image is built and then checked to hold no shell
-and no package manager and not to run as root.
+the terminal closes what the panel showed, evidence sent with a contract to
+frame somebody is planted from the panel in a directory the player picks, and
+destroying a file, dropping a contract or spending money asks first; and the
+map, which draws the known servers, the route and the connection, names a
+server with the pointer on it, spreads over the terminal and folds back with
+Esc, and where a server is picked with the mouse or the keyboard; and the
+sounds, made in the browser for keys and buttons, good and bad news and a trace
+coming closer, and silenced by a switch that is kept — so a client that asks
+the server for something it does not have cannot pass; and the image is built
+and then checked to hold no shell and no package manager and not to run as
+root.
 [security.yml](.github/workflows/security.yml) runs govulncheck and staticcheck
 on the server, `npm audit` and a signature check on the client's packages, the
 formatter's and the browser test's, Trivy over the tree and over the image, and
