@@ -333,7 +333,7 @@ func (e *Engine) applyOutcome(ctx context.Context, in store.Investigation, run *
 		}
 	}
 	if out.arrested {
-		if err := e.env.Store.EndRun(ctx, run.ID, e.env.Now()); err != nil {
+		if err := e.env.Store.EndRun(ctx, run.ID, e.env.Now(), store.OutcomeArrest); err != nil {
 			e.log.Error("end a run after an arrest", "run", run.ID, "err", err)
 		} else {
 			e.log.Info("run ended: an investigation reached the gateway", "run", run.ID)

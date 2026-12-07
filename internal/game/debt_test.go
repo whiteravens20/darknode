@@ -5,6 +5,8 @@ package game
 import (
 	"context"
 	"testing"
+
+	"github.com/whiteravens20/darknode/internal/store"
 )
 
 // debtState reads where a run's debt stands.
@@ -95,6 +97,10 @@ func TestOwingMoneyGetsWorseWhileYouPlay(t *testing.T) {
 		t.Fatal(err)
 	} else if r != nil {
 		t.Error("a second window ran out and the run is still active")
+	}
+	if ended, err := env.Store.LastRun(ctx, account); err != nil || ended == nil ||
+		ended.Outcome != store.OutcomeDebt {
+		t.Errorf("the run ended as %+v (%v), want ended by the debt", ended, err)
 	}
 }
 

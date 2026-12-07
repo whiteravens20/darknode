@@ -225,6 +225,45 @@ func TestWhatTheRouteLengthDecides(t *testing.T) {
 	}
 }
 
+// TestAnArrestEndsTheRunAndSaysWhy carries a walk with no relay in its way
+// through the loop: the run is over, written down as an arrest, and the
+// browser is asked for a fresh snapshot.
+func TestAnArrestEndsTheRunAndSaysWhy(t *testing.T) {
+	env, _, accounts := engineEnv(t, "agent")
+	out := &recorder{}
+	e := NewEngine(env, out, quietLogger())
+	ctx := context.Background()
+	account := accounts[0]
+	_, walk := afterTheBreakIn(t, env, account, walkSetup{target: "home-bank", severity: 2})
+	if walk == nil {
+		t.Fatal("no walk was opened")
+	}
+	// The walk moves once the player has been online long enough.
+	if err := env.Store.AddExposure(ctx, []int64{account}, walk.Due); err != nil {
+		t.Fatal(err)
+	}
+	e.advanceInvestigations(ctx)
+
+	if r, err := env.Store.ActiveRun(ctx, account); err != nil {
+		t.Fatal(err)
+	} else if r != nil {
+		t.Fatal("the walk reached the gateway and the run is still active")
+	}
+	if ended, err := env.Store.LastRun(ctx, account); err != nil || ended == nil ||
+		ended.Outcome != store.OutcomeArrest {
+		t.Errorf("the run ended as %+v (%v), want an arrest", ended, err)
+	}
+	resync := false
+	for _, s := range out.all() {
+		if _, ok := s.delta.(ResyncDelta); ok {
+			resync = true
+		}
+	}
+	if !resync {
+		t.Error("the browser was never asked for a fresh snapshot after the arrest")
+	}
+}
+
 // TestACompetentOrganisationRebuildsOneHop is what the cheapest wiper costs:
 // a bank reads the mark version one leaves and gets one hop further, once.
 func TestACompetentOrganisationRebuildsOneHop(t *testing.T) {

@@ -121,7 +121,7 @@ func (e *Engine) advanceDebt(ctx context.Context, d store.Debtor) {
 		return
 	}
 
-	if err := e.env.Store.EndRun(ctx, d.RunID, e.env.Now()); err != nil {
+	if err := e.env.Store.EndRun(ctx, d.RunID, e.env.Now(), store.OutcomeDebt); err != nil {
 		e.log.Error("end a run for debt", "run", d.RunID, "err", err)
 		return
 	}

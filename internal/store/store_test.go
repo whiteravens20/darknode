@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/whiteravens20/darknode/internal/store"
 	"github.com/whiteravens20/darknode/internal/store/storetest"
 )
@@ -246,6 +248,143 @@ func TestOneActiveRunPerAccount(t *testing.T) {
 	r, _ = s.ActiveRun(ctx, a.ID)
 	if r.ExposureSeconds != 5 {
 		t.Fatalf("exposure = %d, want 5", r.ExposureSeconds)
+	}
+}
+
+// TestARunEndsOnceAndSaysWhy: the reason the first ending gives is the one
+// kept, and how the last run ended, with what it came to, can be read until
+// another run starts.
+func TestARunEndsOnceAndSaysWhy(t *testing.T) {
+	s := storetest.Open(t)
+	ctx := context.Background()
+	a, err := s.CreateAccount(ctx, newAccount("player"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r, err := s.LastRun(ctx, a.ID); err != nil || r != nil {
+		t.Fatalf("an account that never played has a last run: %+v %v", r, err)
+	}
+	n := store.NewRun{
+		AccountID: a.ID,
+		Gateway:   store.Gateway{CPUMHz: 2000, RAMMB: 4096, ModemMbps: 100, StorageMB: 256000, NICCount: 2, Security: 1},
+		Bank:      "home-bank",
+		Balance:   100,
+	}
+	run, err := s.CreateRun(ctx, n)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// One contract done and one left on the board: only the one done counts.
+	contract := store.Mission{
+		RunID: run, Kind: "STEAL_FILE", Target: "test-1", Client: "Somebody", Difficulty: "TRIVIAL",
+		ReputationGain: 2, State: store.MissionAvailable, CreatedAt: time.Now(),
+	}
+	done, left := contract, contract
+	done.File, done.Reward = "/data/ledger.db", 900
+	left.File, left.Reward = "/data/payroll.db", 400
+	if err := s.AddMissions(ctx, []store.Mission{done, left}); err != nil {
+		t.Fatal(err)
+	}
+	missions, err := s.MissionsOfRun(ctx, run)
+	if err != nil || len(missions) != 2 {
+		t.Fatalf("missions: %+v %v", missions, err)
+	}
+	for _, m := range missions {
+		if m.File != done.File {
+			continue
+		}
+		if err := s.AcceptMission(ctx, run, m.ID, 0, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.CompleteMission(ctx, run, m.ID, m.Reward, m.ReputationGain); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.AddExposure(ctx, []int64{a.ID}, 75); err != nil {
+		t.Fatal(err)
+	}
+	if r, err := s.LastRun(ctx, a.ID); err != nil || r != nil {
+		t.Fatalf("an account in the middle of a run has a last run: %+v %v", r, err)
+	}
+
+	ended := time.Date(2049, 6, 1, 12, 30, 0, 0, time.UTC)
+	if err := s.EndRun(ctx, run, ended, store.OutcomeArrest); err != nil {
+		t.Fatal(err)
+	}
+	// A run ends once: a second ending, later and for another reason,
+	// changes nothing.
+	if err := s.EndRun(ctx, run, ended.Add(time.Hour), store.OutcomeDebt); err != nil {
+		t.Fatal(err)
+	}
+	r, err := s.LastRun(ctx, a.ID)
+	if err != nil || r == nil {
+		t.Fatalf("last run: %+v %v", r, err)
+	}
+	if r.Outcome != store.OutcomeArrest || !r.EndedAt.Equal(ended) {
+		t.Errorf("the run ended as %q at %v, want %q at %v", r.Outcome, r.EndedAt, store.OutcomeArrest, ended)
+	}
+	if r.Contracts != 1 || r.Paid != 900 || r.Reputation != 2 || r.ExposureSeconds != 75 {
+		t.Errorf("the run came to %+v, want one contract paid $900, reputation 2, 75 s online", r)
+	}
+
+	// A new run takes the old one's place.
+	if _, err := s.CreateRun(ctx, n); err != nil {
+		t.Fatal(err)
+	}
+	if r, err := s.LastRun(ctx, a.ID); err != nil || r != nil {
+		t.Errorf("with a new run under way, the last one is still there to read: %+v %v", r, err)
+	}
+}
+
+// TestARunThatEndedWithoutAReasonKeepsNone is a run that ended before the
+// reason was written down: what it came to can still be read, and no reason
+// is made up for it.
+func TestARunThatEndedWithoutAReasonKeepsNone(t *testing.T) {
+	ctx := context.Background()
+	url := storetest.URL(t)
+	s, err := store.Open(ctx, url, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if err := s.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	a, err := s.CreateAccount(ctx, newAccount("player"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	run, err := s.CreateRun(ctx, store.NewRun{
+		AccountID: a.ID,
+		Gateway:   store.Gateway{CPUMHz: 2000, RAMMB: 4096, ModemMbps: 100, StorageMB: 256000, NICCount: 2, Security: 1},
+		Bank:      "home-bank",
+		Balance:   100,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Ended the way every run ended before there was a reason to give.
+	conn, err := pgx.Connect(ctx, url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close(ctx)
+	if _, err := conn.Exec(ctx, "UPDATE run SET active = false, ended_at = now() WHERE id = $1", run); err != nil {
+		t.Fatal(err)
+	}
+	// And a run under way cannot carry a reason for an ending it has not had.
+	if _, err := conn.Exec(ctx, "UPDATE run SET active = true, ended_at = NULL, outcome = 'DEBT' WHERE id = $1",
+		run); err == nil {
+		t.Error("an active run was given a reason for ending")
+	}
+
+	r, err := s.LastRun(ctx, a.ID)
+	if err != nil || r == nil {
+		t.Fatalf("last run: %+v %v", r, err)
+	}
+	if r.Outcome != "" {
+		t.Errorf("a run that ended without a reason has one: %q", r.Outcome)
 	}
 }
 

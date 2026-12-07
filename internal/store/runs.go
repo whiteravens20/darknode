@@ -449,12 +449,61 @@ func (s *Store) GrantRoot(ctx context.Context, runID int64, server string, at ti
 	return err
 }
 
-// EndRun closes a run: the trace reached the gateway, or the player is out of
-// the game for another reason. A run ends once.
-func (s *Store) EndRun(ctx context.Context, runID int64, at time.Time) error {
-	_, err := s.pool.Exec(ctx, "UPDATE run SET active = false, ended_at = $2 WHERE id = $1 AND active",
-		runID, at)
+// Why a run ended.
+const (
+	// OutcomeBusted is a live trace that reached the gateway.
+	OutcomeBusted = "BUSTED"
+	// OutcomeArrest is an investigation that caught up with the player.
+	OutcomeArrest = "ARREST"
+	// OutcomeDebt is a second window on a debt that ran out.
+	OutcomeDebt = "DEBT"
+)
+
+// EndRun closes a run and writes down why. A run ends once, so the first
+// reason given is the one kept.
+func (s *Store) EndRun(ctx context.Context, runID int64, at time.Time, outcome string) error {
+	_, err := s.pool.Exec(ctx, `UPDATE run SET active = false, ended_at = $2, outcome = $3
+		WHERE id = $1 AND active`, runID, at, outcome)
 	return err
+}
+
+// EndedRun is how a run ended, and what it came to.
+type EndedRun struct {
+	// Outcome is why it ended; empty for a run that ended before the reason
+	// was written down.
+	Outcome         string
+	EndedAt         time.Time
+	Reputation      int
+	ExposureSeconds int64
+	// Contracts is how many contracts were done in it, and Paid what they paid.
+	Contracts int
+	Paid      int64
+}
+
+// LastRun reads how the account's last run ended. It is nil while the account
+// has an active run, and for an account that never had one.
+func (s *Store) LastRun(ctx context.Context, accountID int64) (*EndedRun, error) {
+	var r EndedRun
+	var outcome *string
+	err := s.pool.QueryRow(ctx, `SELECT r.outcome, r.ended_at, r.reputation, r.exposure_seconds,
+			count(m.id)::integer, coalesce(sum(m.reward), 0)::bigint
+		FROM run r LEFT JOIN mission m ON m.run_id = r.id AND m.state = $2
+		WHERE r.account_id = $1 AND NOT r.active
+			AND NOT EXISTS (SELECT 1 FROM run a WHERE a.account_id = $1 AND a.active)
+		GROUP BY r.id
+		ORDER BY r.ended_at DESC, r.id DESC
+		LIMIT 1`, accountID, MissionDone).
+		Scan(&outcome, &r.EndedAt, &r.Reputation, &r.ExposureSeconds, &r.Contracts, &r.Paid)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if outcome != nil {
+		r.Outcome = *outcome
+	}
+	return &r, nil
 }
 
 // AddExposure adds seconds of online time to the active runs of the given accounts.

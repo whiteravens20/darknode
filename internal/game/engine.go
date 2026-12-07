@@ -237,7 +237,7 @@ func (e *Engine) tick(ctx context.Context, dt time.Duration, now time.Time) {
 		}
 	}
 	for _, b := range busted {
-		if err := e.env.Store.EndRun(ctx, b.runID, b.at); err != nil && ctx.Err() == nil {
+		if err := e.env.Store.EndRun(ctx, b.runID, b.at, store.OutcomeBusted); err != nil && ctx.Err() == nil {
 			e.log.Error("end a run the trace caught", "run", b.runID, "err", err)
 			continue
 		}

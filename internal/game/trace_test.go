@@ -287,6 +287,10 @@ func TestTheAdministratorAnswersTheTrace(t *testing.T) {
 	} else if r != nil {
 		t.Error("the trace reached the gateway and the run is still active")
 	}
+	if ended, err := env.Store.LastRun(ctx, account); err != nil || ended == nil ||
+		ended.Outcome != store.OutcomeBusted {
+		t.Errorf("the run ended as %+v (%v), want busted by the trace", ended, err)
+	}
 	resync := false
 	for _, s := range out.all() {
 		if _, ok := s.delta.(ResyncDelta); ok {
