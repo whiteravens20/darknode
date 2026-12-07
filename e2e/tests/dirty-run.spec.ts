@@ -53,7 +53,9 @@ test('a break-in left in the logs comes back as a fine', async ({ page }) => {
     ).toBeVisible({ timeout: 60_000 });
 
     await command(page, 'bank');
-    const owed = /-([\d,]+)/.exec(await terminal(page));
+    const owed = /-\$([\d,]+)/.exec(await terminal(page));
     expect(owed, 'the account is in the red').not.toBeNull();
+    // The status bar writes money below nothing the same way.
+    await expect(page.getByTitle('Balance')).toHaveText(/^-\$[\d,]+$/);
   });
 });
