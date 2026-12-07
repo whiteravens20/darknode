@@ -12,7 +12,8 @@ export interface InstanceConfig {
 
 export interface Line {
   text: string;
-  kind?: '' | 'head' | 'dim' | 'ok' | 'error';
+  /** field is a field of a record, which a panel can offer to change. */
+  kind?: '' | 'head' | 'dim' | 'ok' | 'error' | 'field';
 }
 
 /**
@@ -129,6 +130,11 @@ export interface FileEntry {
   readable: boolean;
   /** on_gateway says a copy is on the player's gateway already. */
   on_gateway: boolean;
+  /**
+   * edited_at is when this run last wrote into a field of the record, null
+   * for a record it never changed and for any other file.
+   */
+  edited_at: string | null;
 }
 
 /** LogLine is one line this run left in a server's log. */

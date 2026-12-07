@@ -25,6 +25,7 @@ const kindClass: Record<string, string> = {
   dim: 'text-neutral-500',
   ok: 'text-emerald-400',
   error: 'text-rose-400',
+  field: 'text-sky-300',
 };
 
 /** Commands the terminal answers itself, without asking the server. */
@@ -136,20 +137,33 @@ export function Terminal({
    * so the next key pressed is not taken by the button that was clicked.
    */
   function send(line: string) {
-    field.current?.focus();
+    takeKeyboard();
     void enqueue(line, false);
   }
   function ask(line: string): Promise<Line[]> {
-    field.current?.focus();
+    takeKeyboard();
     return enqueue(line, true);
   }
   useImperativeHandle(ref, () => ({
     send,
     ask,
     focus: () => {
-      if (window.getSelection()?.isCollapsed ?? true) field.current?.focus();
+      if (window.getSelection()?.isCollapsed ?? true) takeKeyboard();
     },
   }));
+
+  /**
+   * takeKeyboard brings the keyboard to the command line, unless another text
+   * field on the page has it: what is being typed there is not taken from it
+   * by a click beside it or by a command that comes back meanwhile.
+   */
+  function takeKeyboard() {
+    const active = document.activeElement;
+    const typing =
+      active !== field.current &&
+      (active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement);
+    if (!typing) field.current?.focus();
+  }
 
   function enqueue(line: string, toPanel: boolean): Promise<Line[]> {
     setHistory((h) => (h[h.length - 1] === line ? h : [...h, line]));
@@ -175,7 +189,7 @@ export function Terminal({
     } finally {
       running.current = false;
       setBusy(false);
-      field.current?.focus();
+      takeKeyboard();
     }
   }
 

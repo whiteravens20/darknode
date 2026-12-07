@@ -169,7 +169,9 @@ export function SidePanel({
         {tab === 'servers' && <ServersPanel run={run} onCommand={command} />}
         {tab === 'map' && <MapPanel run={run} onCommand={command} wide={wide} onSpread={spread} />}
         {tab === 'connection' && <ConnectionPanel run={run} onCommand={command} />}
-        {tab === 'files' && <FilesPanel run={run} onCommand={command} onAsk={onAsk} />}
+        {tab === 'files' && (
+          <FilesPanel run={run} onCommand={command} onAsk={onAsk} onFocusLine={onFocusLine} />
+        )}
         {tab === 'log' && <LogPanel run={run} onCommand={command} />}
         {tab === 'contracts' && <ContractsPanel run={run} onCommand={command} />}
         {tab === 'bank' && <BankPanel run={run} />}

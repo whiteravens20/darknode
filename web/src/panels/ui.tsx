@@ -14,10 +14,13 @@ export function PanelButton({
   children,
   onClick,
   tone = 'ok',
+  type = 'button',
 }: {
   children: ReactNode;
-  onClick: () => void;
+  onClick?: () => void;
   tone?: 'ok' | 'danger';
+  /** type submit sends the form the button is in. */
+  type?: 'button' | 'submit';
 }) {
   const colours =
     tone === 'danger'
@@ -25,7 +28,7 @@ export function PanelButton({
       : 'border-emerald-800 text-emerald-300 hover:bg-emerald-950 focus-visible:outline-emerald-400';
   return (
     <button
-      type="button"
+      type={type}
       onClick={onClick}
       className={`border px-2 py-0.5 text-xs focus-visible:outline ${colours}`}
     >
