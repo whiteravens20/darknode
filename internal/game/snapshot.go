@@ -235,6 +235,9 @@ type SoftwareView struct {
 	ID      string `json:"id"`
 	Name    string `json:"name"`
 	Version int    `json:"version"`
+	// Opens is the layer the program opens, empty for one that does
+	// something else.
+	Opens string `json:"opens"`
 }
 
 // Snapshot builds the player's current state.
@@ -293,7 +296,9 @@ func (e *Env) RunState(ctx context.Context, p Player) (*RunView, error) {
 		if sw, ok := e.World.SoftwareByID(i.Software); ok {
 			name = sw.Name
 		}
-		v.Software = append(v.Software, SoftwareView{ID: i.Software, Name: name, Version: i.Version})
+		v.Software = append(v.Software, SoftwareView{
+			ID: i.Software, Name: name, Version: i.Version, Opens: string(toolLayer[i.Software]),
+		})
 	}
 	// The route and the connection are live: they are the loop's, not the
 	// database's, and a run has them only while somebody is playing it.

@@ -405,6 +405,14 @@ func TestSnapshot(t *testing.T) {
 		t.Errorf("a public service went out with no list of layers: %s", raw)
 	}
 
+	// Each program says which layer it opens, if it opens one.
+	for _, sw := range s.Run.Software {
+		want := map[string]string{"pass_breaker": "password", "proxy_bypass": "proxy", "firewall_bypass": "firewall",
+			"monitor_mask": "monitor"}[sw.ID]
+		if sw.Opens != want {
+			t.Errorf("%s opens %q, want %q", sw.ID, sw.Opens, want)
+		}
+	}
 }
 
 // TestWinningRootReachesTheServerList: the root a program wins is part of what
