@@ -1,0 +1,66 @@
+# Copyright (C) 2026 White Ravens. AGPL-3.0-only with an additional term; see LICENSE and NOTICE.
+#
+# A DarkNode instance to try from the other machines of a network you trust —
+# a phone, a second computer, a test machine — at the address of the machine
+# it runs on. A browser gives the game's page what a sign-up and its commands
+# need only over HTTPS or on localhost, so Caddy stands in front of the game
+# with a certificate authority of its own. Set .env and secrets/ up as for
+# docker-compose.yml, put the address in DARKNODE_DEV_HOST, then:
+#
+#   docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d
+#
+# and open https://<DARKNODE_DEV_HOST>:<DARKNODE_DEV_HTTPS_PORT>. Nobody but
+# Caddy knows its authority, so every browser warns about the certificate the
+# first time; CONTRIBUTING.md says how to trust it instead. This is not for the
+# internet: a real instance goes behind a proxy with a real certificate.
+
+services:
+  game:
+    environment:
+      # The browser reaches the game over HTTPS here.
+      DARKNODE_COOKIE_SECURE: 'true'
+      # Caddy, and nothing else, may say where a visitor comes from.
+      DARKNODE_TRUSTED_PROXIES: 10.89.89.0/29
+    networks:
+      - proxy
+
+  caddy:
+    image: caddy:2.11.9-alpine
+    restart: unless-stopped
+    depends_on:
+      - game
+    environment:
+      DARKNODE_DEV_HOST: ${DARKNODE_DEV_HOST:-localhost}
+    ports:
+      - '${DARKNODE_DEV_HTTPS_PORT:-8443}:443'
+    volumes:
+      - ./Caddyfile.dev:/etc/caddy/Caddyfile:ro
+      # The certificate authority and its certificates, kept, so that a
+      # browser told to trust the authority once goes on trusting it.
+      - caddy-data:/data
+      - caddy-config:/config
+    networks:
+      - proxy
+    read_only: true
+    tmpfs:
+      - /tmp:mode=1777,size=16m,noexec,nosuid,nodev
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      # The image runs as root, and listens on 443 inside the container.
+      - NET_BIND_SERVICE
+
+networks:
+  # Caddy and the game, with a fixed range so that the game can be told to
+  # believe Caddy alone. It leads out, as a published port needs it to.
+  proxy:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 10.89.89.0/29
+
+volumes:
+  caddy-data:
+  caddy-config:

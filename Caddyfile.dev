@@ -1,0 +1,21 @@
+# Copyright (C) 2026 White Ravens. AGPL-3.0-only with an additional term; see LICENSE and NOTICE.
+#
+# Caddy in front of a DarkNode instance tried from a local network: HTTPS for
+# DARKNODE_DEV_HOST from a certificate authority of Caddy's own. See
+# docker-compose.dev.yml.
+{
+	local_certs
+	# Nothing reconfigures this Caddy while it runs, and only HTTPS is served.
+	admin off
+	auto_https disable_redirects
+	# The authority is trusted on the machines that visit, not in the
+	# container, whose files are read-only.
+	skip_install_trust
+	# A browser that asks for an address by its number sends no server name,
+	# so Caddy is told which certificate to answer with.
+	default_sni {$DARKNODE_DEV_HOST:localhost}
+}
+
+{$DARKNODE_DEV_HOST:localhost} {
+	reverse_proxy game:8080
+}
