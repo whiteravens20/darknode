@@ -30,6 +30,12 @@ type commandResponse struct {
 // command runs one terminal line and answers with its output. When the line
 // changed the player's state, every stream of that account is sent the run's
 // new state; the answer carries the words, the stream carries the state.
+// commandList tells the terminal what each command is called, how it is
+// written and what it needs, for completing and hinting at a line.
+func (s *Server) commandList(w http.ResponseWriter, _ *http.Request, _ sessionContext) {
+	writeJSON(w, http.StatusOK, game.Commands())
+}
+
 func (s *Server) command(w http.ResponseWriter, r *http.Request, sc sessionContext) {
 	var req commandRequest
 	if err := readJSON(w, r, &req); err != nil {

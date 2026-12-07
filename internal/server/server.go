@@ -103,6 +103,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/auth/recover", s.recoverAccount)
 	mux.HandleFunc("GET /api/session", s.withSession(s.sessionInfo))
 	mux.HandleFunc("POST /api/cmd", s.withSession(s.command))
+	mux.HandleFunc("GET /api/commands", s.withSession(s.commandList))
 	mux.HandleFunc("GET /api/stream", s.withSession(s.stream))
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "not_found", "No such endpoint.")

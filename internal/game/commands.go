@@ -67,6 +67,34 @@ type command struct {
 
 var commands []command
 
+// CommandInfo is what the browser is told about a command, so that it can
+// complete a line and say what the line needs while it is typed. Whether the
+// command may run is still decided here, when it arrives.
+type CommandInfo struct {
+	Name    string `json:"name"`
+	Usage   string `json:"usage"`
+	Summary string `json:"summary"`
+	// Needs is "run" for a command that needs a run, "connection" for one
+	// that needs a live connection as well, and empty for the rest.
+	Needs string `json:"needs"`
+}
+
+// Commands lists the commands in the order `help` gives them.
+func Commands() []CommandInfo {
+	out := make([]CommandInfo, 0, len(commands))
+	for _, c := range commands {
+		info := CommandInfo{Name: c.name, Usage: c.usage, Summary: c.summary}
+		switch {
+		case c.needConn:
+			info.Needs = "connection"
+		case c.needRun:
+			info.Needs = "run"
+		}
+		out = append(out, info)
+	}
+	return out
+}
+
 func init() {
 	commands = []command{
 		{name: "help", usage: "help", summary: "list the commands", run: (*Env).help},
@@ -204,7 +232,7 @@ func (e *Env) status(ctx context.Context, c cmd) (Result, error) {
 		row("Gateway", fmt.Sprintf("CPU %.1f GHz, RAM %d GB, modem %d Mbps, storage %d GB, %d NIC, security %d",
 			float64(g.CPUMHz)/1000, g.RAMMB/1024, g.ModemMbps, g.StorageMB/1000, g.NICCount, g.Security)),
 		row("Software", strings.Join(sw, ", ")),
-		row("Links", fmt.Sprintf("%d known servers; type `servers`", run.KnownServers)),
+		row("Links", fmt.Sprintf("%d known servers; type `servers`", len(run.Known))),
 		row("Route", routeText(run.Route)),
 	}
 	if conn := run.Connection; conn != nil {

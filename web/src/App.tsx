@@ -71,7 +71,7 @@ function StatusBar({
         <>
           <span className="text-neutral-300">${run.balance.clean.toLocaleString('en')}</span>
           <span className="text-neutral-500">rep {run.reputation}</span>
-          <span className="text-neutral-500">{run.known_servers} links</span>
+          <span className="text-neutral-500">{run.known.length} links</span>
           <span title="Connection" className="text-amber-300">
             {connectionText(run.connection)}
           </span>

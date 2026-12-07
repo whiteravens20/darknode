@@ -34,7 +34,9 @@ type RunView struct {
 	Balance         BalanceView    `json:"balance"`
 	Gateway         GatewayView    `json:"gateway"`
 	Software        []SoftwareView `json:"software"`
-	KnownServers    int            `json:"known_servers"`
+	// Known are the servers the run has the address of: what `servers`
+	// lists, and what a line typed in the terminal can be completed with.
+	Known []ServerView `json:"known"`
 	// Route are the relays chosen for the next connection, in order from the
 	// gateway outwards.
 	Route []ServerView `json:"route"`
@@ -165,8 +167,13 @@ func (e *Env) RunState(ctx context.Context, p Player) (*RunView, error) {
 			CPUMHz: r.Gateway.CPUMHz, RAMMB: r.Gateway.RAMMB, ModemMbps: r.Gateway.ModemMbps,
 			StorageMB: r.Gateway.StorageMB, NICCount: r.Gateway.NICCount, Security: r.Gateway.Security,
 		},
-		Software:     []SoftwareView{},
-		KnownServers: len(r.Known),
+		Software: []SoftwareView{},
+		Known:    []ServerView{},
+	}
+	for _, k := range r.Known {
+		if s, ok := e.World.ServerByID(k.Server); ok {
+			v.Known = append(v.Known, ServerView{IP: s.IP.String(), Name: s.Name})
+		}
 	}
 	for _, a := range r.Accounts {
 		if a.Primary {

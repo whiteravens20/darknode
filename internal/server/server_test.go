@@ -304,10 +304,43 @@ func TestProtectedEndpointsNeedASession(t *testing.T) {
 	for _, c := range []struct{ method, path, body string }{
 		{http.MethodGet, "/api/session", ""},
 		{http.MethodPost, "/api/cmd", `{"line":"status"}`},
+		{http.MethodGet, "/api/commands", ""},
 		{http.MethodGet, "/api/stream", ""},
 	} {
 		if status, _ := ts.do(c.method, c.path, c.body); status != http.StatusUnauthorized {
 			t.Errorf("%s %s without a session: %d, want 401", c.method, c.path, status)
+		}
+	}
+}
+
+// TestTheTerminalIsToldTheCommands: the list a typed line is completed from
+// is the server's own table of commands, with what each one needs.
+func TestTheTerminalIsToldTheCommands(t *testing.T) {
+	ts := newTestServer(t)
+	ts.registerPlayer("player", "a-decent-password")
+
+	resp, err := ts.http.Get(ts.URL + "/api/commands")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	var list []game.CommandInfo
+	if err := json.NewDecoder(resp.Body).Decode(&list); err != nil || resp.StatusCode != http.StatusOK {
+		t.Fatalf("commands: %d %v", resp.StatusCode, err)
+	}
+	byName := map[string]game.CommandInfo{}
+	for _, c := range list {
+		byName[c.Name] = c
+	}
+	for name, want := range map[string]game.CommandInfo{
+		"connect":    {Name: "connect", Usage: "connect <ip>", Needs: "run"},
+		"disconnect": {Name: "disconnect", Usage: "disconnect", Needs: "connection"},
+		"help":       {Name: "help", Usage: "help", Needs: ""},
+		"run":        {Name: "run", Usage: "run new|<program>", Needs: ""},
+	} {
+		got, ok := byName[name]
+		if !ok || got.Usage != want.Usage || got.Needs != want.Needs || got.Summary == "" {
+			t.Errorf("%s: %+v, want usage %q and needs %q", name, got, want.Usage, want.Needs)
 		}
 	}
 }

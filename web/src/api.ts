@@ -117,10 +117,19 @@ export interface RunState {
     security: number;
   };
   software: { id: string; name: string; version: number }[];
-  known_servers: number;
+  // The servers the run has the address of.
+  known: ServerRef[];
   route: ServerRef[];
   connection: Connection | null;
   trace: Trace | null;
+}
+
+/** CommandInfo is how a command is written and what it needs, for the terminal's hints. */
+export interface CommandInfo {
+  name: string;
+  usage: string;
+  summary: string;
+  needs: '' | 'run' | 'connection';
 }
 
 /** ApiError carries the server's own message, which is written for the player. */
@@ -158,6 +167,8 @@ export const api = {
   config: () => request<InstanceConfig>('/api/config'),
 
   session: () => request<{ username: string }>('/api/session'),
+
+  commands: () => request<CommandInfo[]>('/api/commands'),
 
   challenge: () =>
     request<{ id: string; bits: number; min_age_ms: number }>('/api/auth/challenge', {

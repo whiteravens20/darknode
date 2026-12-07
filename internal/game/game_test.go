@@ -362,7 +362,14 @@ func TestSnapshot(t *testing.T) {
 	if s.Run.Balance.Clean != StartBalance || s.Run.Gateway != (GatewayView{2000, 4096, 100, 256000, 2, 1}) {
 		t.Errorf("run view: %+v", s.Run)
 	}
-	if len(s.Run.Software) != 8 || s.Run.Software[0].Name != "AddressProbe" || s.Run.KnownServers != 7 {
-		t.Errorf("software %+v, known %d", s.Run.Software, s.Run.KnownServers)
+	if len(s.Run.Software) != 8 || s.Run.Software[0].Name != "AddressProbe" || len(s.Run.Known) != 7 {
+		t.Errorf("software %+v, known %+v", s.Run.Software, s.Run.Known)
+	}
+	// The known servers come with what the player knows of them: the address
+	// a line can be completed with, and the name.
+	for _, k := range s.Run.Known {
+		if k.IP == "" || k.Name == "" {
+			t.Errorf("a known server without its address or name: %+v", k)
+		}
 	}
 }
