@@ -534,3 +534,57 @@ func TestAContractToChangeDataKeepsWhatItWants(t *testing.T) {
 		t.Errorf("the contract came back as %+v (%v)", missions, err)
 	}
 }
+
+// TestPlantedEvidenceStaysWithItsRun: a contract to frame somebody keeps the
+// person and the evidence, and what the run planted comes back in the order
+// it was planted, to that run alone — the same path twice included, as a path
+// can hold evidence again once what stood there is gone.
+func TestPlantedEvidenceStaysWithItsRun(t *testing.T) {
+	s := storetest.Open(t)
+	ctx := context.Background()
+	start := func(name string) int64 {
+		a, err := s.CreateAccount(ctx, newAccount(name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		run, err := s.CreateRun(ctx, store.NewRun{
+			AccountID: a.ID,
+			Gateway:   store.Gateway{CPUMHz: 2000, RAMMB: 4096, ModemMbps: 100, StorageMB: 256000, NICCount: 2, Security: 1},
+			Bank:      "home-bank",
+			Balance:   100,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return run
+	}
+	run, other := start("player"), start("somebody-else")
+	if err := s.AddMissions(ctx, []store.Mission{{
+		RunID: run, Kind: "FRAME_SOMEONE", Target: "bank", Person: "Ann Teller", Evidence: "count.xls",
+		Client: "Somebody", Difficulty: "TRIVIAL", Reward: 500, ReputationGain: 1,
+		State: store.MissionAvailable, CreatedAt: time.Now(),
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	missions, err := s.MissionsOfRun(ctx, run)
+	if err != nil || len(missions) != 1 || missions[0].Person != "Ann Teller" || missions[0].Evidence != "count.xls" {
+		t.Fatalf("the contract came back as %+v (%v)", missions, err)
+	}
+	first := time.Date(2049, 6, 1, 12, 0, 0, 0, time.UTC)
+	for i, path := range []string{"/home/bob/count.xls", "/home/ann/count.xls", "/home/bob/count.xls"} {
+		if err := s.Plant(ctx, run, store.Planted{
+			MissionID: missions[0].ID, Server: "bank", Path: path, Evidence: "count.xls",
+			PlantedAt: first.Add(time.Duration(i) * time.Minute),
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	planted, err := s.PlantedEvidence(ctx, run)
+	if err != nil || len(planted) != 3 || planted[1].Path != "/home/ann/count.xls" ||
+		!planted[2].PlantedAt.Equal(first.Add(2*time.Minute)) || planted[0].MissionID != missions[0].ID {
+		t.Errorf("the run planted %+v (%v)", planted, err)
+	}
+	if planted, err := s.PlantedEvidence(ctx, other); err != nil || len(planted) != 0 {
+		t.Errorf("another run sees %+v (%v)", planted, err)
+	}
+}

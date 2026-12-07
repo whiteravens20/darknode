@@ -34,7 +34,23 @@ const (
 	MissionDestroy = "DESTROY_FILE"
 	// MissionChange asks for a value written into a field of a record.
 	MissionChange = "CHANGE_DATA"
+	// MissionFrame asks for evidence the client sends planted among
+	// somebody's own files.
+	MissionFrame = "FRAME_SOMEONE"
 )
+
+// boardState is what the board does not offer again: targets already under
+// contract, and what the run has done to the world.
+type boardState struct {
+	// taken are the targets already under contract.
+	taken map[string]bool
+	// gone are the files the run destroyed, as server\x00path.
+	gone map[string]bool
+	// holds are the values the run wrote into records, by server\x00path\x00field.
+	holds map[string]string
+	// framed is the evidence the run planted, as server\x00name.
+	framed map[string]bool
+}
 
 // difficulty is a band of contract: what it pays, what it asks of the
 // player's name, and how long they have. The security band is what makes the
@@ -73,19 +89,18 @@ func (e *Env) fillBoard(ctx context.Context, run *store.Run) ([]store.Mission, b
 		return nil, false, err
 	}
 	standing := 0
-	taken := map[string]bool{} // a target already under contract is left alone
+	st := boardState{taken: map[string]bool{}, holds: map[string]string{}, framed: map[string]bool{}}
 	for _, m := range missions {
 		if m.State == store.MissionAvailable {
 			standing++
 		}
 		if m.State == store.MissionAvailable || m.State == store.MissionAccepted {
-			taken[m.Target] = true
+			st.taken[m.Target] = true
 		}
 	}
 	// Nothing is offered on a file this run has already destroyed: it is not
 	// there to take or to destroy again.
-	gone, err := e.Store.GoneFiles(ctx, run.ID)
-	if err != nil {
+	if st.gone, err = e.Store.GoneFiles(ctx, run.ID); err != nil {
 		return nil, false, err
 	}
 	// Nor is a contract asking for a value a field already holds.
@@ -93,9 +108,16 @@ func (e *Env) fillBoard(ctx context.Context, run *store.Run) ([]store.Mission, b
 	if err != nil {
 		return nil, false, err
 	}
-	holds := map[string]string{}
 	for _, ed := range edits {
-		holds[ed.Server+"\x00"+ed.Path+"\x00"+ed.Field] = ed.Value
+		st.holds[ed.Server+"\x00"+ed.Path+"\x00"+ed.Field] = ed.Value
+	}
+	// Nor evidence the run has planted already: it has been used.
+	planted, err := e.Store.PlantedEvidence(ctx, run.ID)
+	if err != nil {
+		return nil, false, err
+	}
+	for _, pl := range planted {
+		st.framed[pl.Server+"\x00"+pl.Evidence] = true
 	}
 
 	var fresh []store.Mission
@@ -103,11 +125,11 @@ func (e *Env) fillBoard(ctx context.Context, run *store.Run) ([]store.Mission, b
 		// One stream of numbers per run, per draw: the same run drawing its
 		// fourth contract always draws the same one.
 		dice := rand.New(rand.NewPCG(uint64(run.ID), uint64(i)))
-		m, ok := e.drawMission(run, dice, taken, gone, holds, false)
+		m, ok := e.drawMission(run, dice, st, false)
 		if !ok {
 			break // the catalogue has nothing left this player could take on
 		}
-		taken[m.Target] = true
+		st.taken[m.Target] = true
 		fresh = append(fresh, m)
 		standing++
 	}
@@ -118,7 +140,7 @@ func (e *Env) fillBoard(ctx context.Context, run *store.Run) ([]store.Mission, b
 	// happens, one contract is drawn that they can actually take.
 	if !withinReach(missions, fresh, run.Reputation) {
 		dice := rand.New(rand.NewPCG(uint64(run.ID), uint64(len(missions)+len(fresh)+1)))
-		if m, ok := e.drawMission(run, dice, taken, gone, holds, true); ok {
+		if m, ok := e.drawMission(run, dice, st, true); ok {
 			fresh = append(fresh, m)
 		}
 	}
@@ -156,18 +178,41 @@ type ContractView struct {
 	Yours      bool   `json:"yours"`
 	Address    string `json:"address,omitempty"`
 	Left       string `json:"left,omitempty"`
+	// Person is who a contract to frame somebody is against.
+	Person string `json:"person,omitempty"`
+	// Evidence is what the client sent with a contract to frame somebody,
+	// once the player has taken it on.
+	Evidence *EvidenceView `json:"evidence,omitempty"`
+}
+
+// EvidenceView is the evidence a client sent with a contract to frame
+// somebody.
+type EvidenceView struct {
+	Name   string `json:"name"`
+	SizeMB int    `json:"size_mb"`
+	// Held says it is on the player's gateway, not planted yet.
+	Held bool `json:"held"`
 }
 
 // contractViews are the contracts on the board and the player's own, the
 // offers first, as `missions` lists them. A contract's number counts every
 // contract of the run, the done and the dropped included, so it stays the same
 // while the board changes around it.
-func (e *Env) contractViews(run *store.Run, missions []store.Mission) []ContractView {
+func (e *Env) contractViews(run *store.Run, missions []store.Mission, planted []store.Planted) []ContractView {
+	held := map[int64]bool{}
+	for _, h := range e.heldFrom(missions, planted) {
+		held[h.mission.ID] = true
+	}
 	var offered, yours []ContractView
 	for i, m := range missions {
 		v := ContractView{
 			Number: i + 1, Work: e.missionWork(m), Target: e.serverName(m.Target),
-			Reward: m.Reward, Reputation: m.ReputationRequired,
+			Reward: m.Reward, Reputation: m.ReputationRequired, Person: m.Person,
+		}
+		if s, ok := e.World.ServerByID(m.Target); ok && m.Kind == MissionFrame && m.State == store.MissionAccepted {
+			if ev, ok := evidenceOn(s, m.Evidence); ok {
+				v.Evidence = &EvidenceView{Name: ev.Name, SizeMB: ev.SizeMB, Held: held[m.ID]}
+			}
 		}
 		switch m.State {
 		case store.MissionAvailable:
@@ -199,7 +244,7 @@ func withinReach(standing, fresh []store.Mission, reputation int) bool {
 
 // drawMission makes one contract for the run. With reach set, it stays inside
 // what the player's name can take instead of reaching a band above it.
-func (e *Env) drawMission(run *store.Run, dice *rand.Rand, taken, gone map[string]bool, holds map[string]string, reach bool) (store.Mission, bool) {
+func (e *Env) drawMission(run *store.Run, dice *rand.Rand, st boardState, reach bool) (store.Mission, bool) {
 	// A band the player's name can carry, with a chance of one above it: a
 	// board of nothing but easy work is no board at all.
 	var bands []difficulty
@@ -230,20 +275,35 @@ func (e *Env) drawMission(run *store.Run, dice *rand.Rand, taken, gone map[strin
 		field, value string
 	}
 	var changes []change
+	// A frame names somebody with evidence against them that the run has
+	// not used yet.
+	type frame struct {
+		server   *world.Server
+		person   world.Person
+		evidence world.Evidence
+	}
+	var frames []frame
 	for _, s := range e.World.Servers {
-		if s.Type().Public() || taken[s.ID] ||
+		if s.Type().Public() || st.taken[s.ID] ||
 			s.Security < band.minSecurity || s.Security > band.maxSecurity {
 			continue
 		}
+		for _, person := range s.People {
+			for _, ev := range person.Evidence {
+				if !st.framed[s.ID+"\x00"+ev.Name] {
+					frames = append(frames, frame{server: s, person: person, evidence: ev})
+				}
+			}
+		}
 		for _, f := range s.Files {
-			if gone[s.ID+"\x00"+f.Path] {
+			if st.gone[s.ID+"\x00"+f.Path] {
 				continue
 			}
 			if f.Sensitive && !f.Encrypted {
 				pool = append(pool, candidate{server: s, file: f})
 			}
 			for _, field := range f.Fields {
-				now, edited := holds[s.ID+"\x00"+f.Path+"\x00"+field.Name]
+				now, edited := st.holds[s.ID+"\x00"+f.Path+"\x00"+field.Name]
 				if !edited {
 					now = field.Value
 				}
@@ -255,19 +315,26 @@ func (e *Env) drawMission(run *store.Run, dice *rand.Rand, taken, gone map[strin
 			}
 		}
 	}
-	if len(pool) == 0 && len(changes) == 0 {
+	if len(pool) == 0 && len(changes) == 0 && len(frames) == 0 {
 		return store.Mission{}, false
 	}
-	// The dice are only asked about a change when there is one to make, so a
-	// world without records draws exactly the work it drew before.
+	// The dice are only asked about a kind of work when there is some of it
+	// to offer, so a world without people or records draws exactly the work
+	// it drew before.
 	kind := MissionSteal
 	var pick candidate
 	var wanted change
-	if len(changes) > 0 && (len(pool) == 0 || dice.IntN(3) == 0) {
+	var framed frame
+	switch {
+	case len(frames) > 0 && ((len(pool) == 0 && len(changes) == 0) || dice.IntN(4) == 0):
+		kind = MissionFrame
+		framed = frames[dice.IntN(len(frames))]
+		pick = candidate{server: framed.server}
+	case len(changes) > 0 && (len(pool) == 0 || dice.IntN(3) == 0):
 		kind = MissionChange
 		wanted = changes[dice.IntN(len(changes))]
 		pick = candidate{server: wanted.server, file: wanted.file}
-	} else {
+	default:
 		pick = pool[dice.IntN(len(pool))]
 		if dice.IntN(2) == 0 {
 			kind = MissionDestroy
@@ -277,6 +344,7 @@ func (e *Env) drawMission(run *store.Run, dice *rand.Rand, taken, gone map[strin
 	return store.Mission{
 		RunID: run.ID, Kind: kind, Target: pick.server.ID, File: pick.file.Path,
 		Field: wanted.field, Value: wanted.value,
+		Person: framed.person.Name, Evidence: framed.evidence.Name,
 		Client: e.client(dice, pick.server), Difficulty: band.name, Reward: reward,
 		ReputationRequired: band.reputationRequired, ReputationGain: band.reputationGain,
 		Deadline: int64(band.deadlineHours) * GameHour,
@@ -313,7 +381,11 @@ func (e *Env) missions(ctx context.Context, c cmd) (Result, error) {
 	// names a field, a value and a record, and in one row with the rest it
 	// would push the columns past the edge of the terminal. The contracts on
 	// offer and the player's own share one width, so the amounts line up.
-	views := e.contractViews(c.run, missions)
+	planted, err := e.Store.PlantedEvidence(ctx, c.run.ID)
+	if err != nil {
+		return Result{}, err
+	}
+	views := e.contractViews(c.run, missions, planted)
 	number, work, pays := 0, 0, 0
 	for _, v := range views {
 		number = max(number, len(fmt.Sprint(v.Number)))
@@ -359,6 +431,52 @@ func (e *Env) missions(ctx context.Context, c cmd) (Result, error) {
 	return board, nil
 }
 
+// heldEvidence is a piece of evidence on the player's gateway: what a client
+// sent with a contract to frame somebody, not planted yet.
+type heldEvidence struct {
+	mission  store.Mission
+	server   *world.Server
+	evidence world.Evidence
+}
+
+// heldFrom is the evidence on the gateway: the evidence of each contract to
+// frame somebody the player holds, until it is planted. A contract dropped,
+// failed or done takes its evidence with it; what was planted stays where it
+// was put.
+func (e *Env) heldFrom(missions []store.Mission, planted []store.Planted) []heldEvidence {
+	used := map[int64]bool{}
+	for _, pl := range planted {
+		used[pl.MissionID] = true
+	}
+	var out []heldEvidence
+	for _, m := range missions {
+		if m.Kind != MissionFrame || m.State != store.MissionAccepted || used[m.ID] {
+			continue
+		}
+		s, ok := e.World.ServerByID(m.Target)
+		if !ok {
+			continue
+		}
+		if ev, ok := evidenceOn(s, m.Evidence); ok {
+			out = append(out, heldEvidence{mission: m, server: s, evidence: ev})
+		}
+	}
+	return out
+}
+
+// evidenceHeld is the evidence on the run's gateway.
+func (e *Env) evidenceHeld(ctx context.Context, run *store.Run) ([]heldEvidence, error) {
+	missions, err := e.Store.MissionsOfRun(ctx, run.ID)
+	if err != nil {
+		return nil, err
+	}
+	planted, err := e.Store.PlantedEvidence(ctx, run.ID)
+	if err != nil {
+		return nil, err
+	}
+	return e.heldFrom(missions, planted), nil
+}
+
 // missionWork says what a contract asks for, in the player's words.
 func (e *Env) missionWork(m store.Mission) string {
 	switch m.Kind {
@@ -366,6 +484,8 @@ func (e *Env) missionWork(m store.Mission) string {
 		return "destroy " + m.File
 	case MissionChange:
 		return fmt.Sprintf("set %s to %s in %s", m.Field, m.Value, m.File)
+	case MissionFrame:
+		return "frame " + m.Person
 	}
 	return "steal " + m.File
 }
@@ -462,6 +582,15 @@ func (e *Env) missionAccept(ctx context.Context, c cmd, m store.Mission, all []s
 			e.missionWork(m), e.serverName(m.Target), address, m.Client, money(m.Reward)),
 		Kind: KindOK,
 	}}
+	if m.Kind == MissionFrame {
+		// The contract names the person, not the place: where their own
+		// files are is for the player to find out.
+		lines = append(lines, Line{
+			Text: fmt.Sprintf("  The client sent %s to your gateway. Plant it among %s's own files: `plant %s <directory>`.",
+				m.Evidence, m.Person, m.Evidence),
+			Kind: KindDim,
+		})
+	}
 	if m.Deadline > 0 {
 		lines = append(lines, Line{
 			Text: fmt.Sprintf("  %s of play to do it in.", FormatGameDuration(m.Deadline)),
@@ -581,6 +710,42 @@ func (e *Env) missionDone(ctx context.Context, run *store.Run, m store.Mission) 
 		}
 		return false, fmt.Sprintf("%s in %s does not read %q yet. `edit %s %s=...` on %s, with root.",
 			m.Field, m.File, m.Value, m.File, m.Field, e.serverName(m.Target)), nil
+
+	case MissionFrame:
+		s, ok := e.World.ServerByID(m.Target)
+		if !ok {
+			return false, "Nobody knows what that contract wanted.", nil
+		}
+		person, ok := s.Person(m.Person)
+		if !ok {
+			return false, "Nobody knows what that contract wanted.", nil
+		}
+		planted, err := e.Store.PlantedEvidence(ctx, run.ID)
+		if err != nil {
+			return false, "", err
+		}
+		mine := map[string]bool{}
+		for _, pl := range planted {
+			if pl.MissionID == m.ID {
+				mine[pl.Path] = true
+			}
+		}
+		if len(mine) == 0 {
+			return false, fmt.Sprintf("%s is still on your gateway. Plant it among %s's own files on %s, with root.",
+				m.Evidence, m.Person, s.Name), nil
+		}
+		// What counts is a copy still standing among the person's files: one
+		// planted anywhere else, or destroyed since, frames nobody.
+		files, err := e.filesOnServer(ctx, run, s)
+		if err != nil {
+			return false, "", err
+		}
+		for _, f := range files {
+			if f.Planted && mine[f.Path] && person.Holds(f.Path) {
+				return true, "", nil
+			}
+		}
+		return false, fmt.Sprintf("No copy of %s is among %s's own files.", m.Evidence, m.Person), nil
 	}
 	return false, "Nobody knows what that contract wanted.", nil
 }

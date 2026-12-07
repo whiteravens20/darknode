@@ -116,6 +116,7 @@ func init() {
 		{name: "cp", usage: "cp <path>", summary: "copy a file to your gateway", needConn: true, run: (*Env).cp},
 		{name: "rm", usage: "rm <path>", summary: "destroy a file", needConn: true, run: (*Env).rm},
 		{name: "edit", usage: "edit <path> <field>=<value>", summary: "change a field of a record", needConn: true, run: (*Env).edit},
+		{name: "plant", usage: "plant <evidence> <directory>", summary: "leave a client's evidence on the server", needConn: true, run: (*Env).plant},
 		{name: "missions", usage: "missions", summary: "the contracts on the board and yours", needRun: true, run: (*Env).missions},
 		{name: "mission", usage: "mission …", summary: "accept, submit or abandon a contract", needRun: true, run: (*Env).missionCmd},
 		{name: "tools", usage: "tools", summary: "the programs on your gateway", needRun: true, run: (*Env).tools},
@@ -267,12 +268,19 @@ func (e *Env) status(ctx context.Context, c cmd) (Result, error) {
 	} else {
 		lines = append(lines, row("Connection", "none"))
 	}
-	if taken, err := e.gatewayFiles(ctx, c.run); err == nil && len(taken) > 0 {
-		var names []string
+	var onGateway []string
+	if taken, err := e.gatewayFiles(ctx, c.run); err == nil {
 		for _, f := range taken {
-			names = append(names, f.Path)
+			onGateway = append(onGateway, f.Path)
 		}
-		lines = append(lines, row("On gateway", strings.Join(names, ", ")))
+	}
+	if held, err := e.evidenceHeld(ctx, c.run); err == nil {
+		for _, h := range held {
+			onGateway = append(onGateway, h.evidence.Name+" (evidence)")
+		}
+	}
+	if len(onGateway) > 0 {
+		lines = append(lines, row("On gateway", strings.Join(onGateway, ", ")))
 	}
 	if tr := run.Trace; tr != nil {
 		if tr.Exact {
@@ -583,6 +591,9 @@ func (e *Env) ls(ctx context.Context, c cmd) (Result, error) {
 		if f.OnGateway {
 			marks = append(marks, "on your gateway")
 		}
+		if f.Planted {
+			marks = append(marks, "planted by you")
+		}
 		what := "plain"
 		if len(marks) > 0 {
 			what = strings.Join(marks, ", ")
@@ -599,18 +610,15 @@ func (e *Env) cat(ctx context.Context, c cmd) (Result, error) {
 	if c.conn.State != StateConnected {
 		return errorResult("The connection is still coming up."), nil
 	}
-	gone, err := e.Store.DeletedFiles(ctx, c.run.ID, c.conn.Target.ID)
+	files, err := e.filesOnServer(ctx, c.run, c.conn.Target)
 	if err != nil {
 		return Result{}, err
 	}
-	for _, f := range c.conn.Target.Files {
+	for _, f := range files {
 		if f.Path != c.args[0] {
 			continue
 		}
-		if _, deleted := gone[f.Path]; deleted {
-			break
-		}
-		if !e.mayRead(c.conn, f) {
+		if !e.mayRead(c.conn, f.File) {
 			return errorResult("Not without root here. Open the password layer first."), nil
 		}
 		if f.Encrypted {
@@ -629,7 +637,7 @@ func (e *Env) cat(ctx context.Context, c cmd) (Result, error) {
 			}
 			written = true
 		}
-		lines, err := e.fileLines(ctx, c.run, c.conn.Target, f)
+		lines, err := e.fileLines(ctx, c.run, c.conn.Target, f.File)
 		if err != nil {
 			return Result{}, err
 		}

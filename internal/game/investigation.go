@@ -73,7 +73,8 @@ func federal(t world.ServerType) bool {
 
 // severityOf is what one act is worth. Reading what somebody marked
 // sensitive counts; reading the notice beside it does not. Taking a copy is
-// worse, and destroying something worse again.
+// worse, destroying something or changing a record worse again, and planting
+// evidence on somebody worst of all.
 func severityOf(action string, sensitive bool) int {
 	switch action {
 	case ActionRead:
@@ -85,6 +86,8 @@ func severityOf(action string, sensitive bool) int {
 		return 2
 	case ActionDelete, ActionEdit:
 		return 3
+	case ActionPlant:
+		return 4
 	}
 	return 0
 }

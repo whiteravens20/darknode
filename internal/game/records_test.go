@@ -190,7 +190,8 @@ func TestTheBoardAsksForChangesARecordCanTake(t *testing.T) {
 	draw := func(holds map[string]string, gone map[string]bool) []store.Mission {
 		var drawn []store.Mission
 		for seed := range uint64(400) {
-			if m, ok := env.drawMission(run, rand.New(rand.NewPCG(seed, 1)), map[string]bool{}, gone, holds, false); ok {
+			st := boardState{taken: map[string]bool{}, gone: gone, holds: holds}
+			if m, ok := env.drawMission(run, rand.New(rand.NewPCG(seed, 1)), st, false); ok {
 				drawn = append(drawn, m)
 			}
 		}

@@ -5,6 +5,8 @@ package game
 import (
 	"context"
 	"fmt"
+	"path"
+	"sort"
 	"strings"
 	"time"
 
@@ -74,8 +76,11 @@ func (e *Env) cp(ctx context.Context, c cmd) (Result, error) {
 	if file == nil {
 		return out, nil
 	}
-	if !e.mayRead(c.conn, *file) {
+	if !e.mayRead(c.conn, file.File) {
 		return errorResult("Not without root here. Open the password layer first."), nil
+	}
+	if file.Planted {
+		return errorResult("You planted that yourself. It stays where you put it."), nil
 	}
 	if (file.Sensitive || file.Encrypted) && !hasTool(c.run, fileCopier) {
 		return e.missingTool(fileCopier), nil
@@ -223,7 +228,7 @@ func (e *Env) edit(ctx context.Context, c cmd) (Result, error) {
 	if live, err := e.live(); err == nil {
 		live.ArmTrace(c.p.AccountID, c.run)
 	}
-	record, err := e.fileLines(ctx, c.run, c.conn.Target, *file)
+	record, err := e.fileLines(ctx, c.run, c.conn.Target, file.File)
 	if err != nil {
 		return Result{}, err
 	}
@@ -232,22 +237,141 @@ func (e *Env) edit(ctx context.Context, c cmd) (Result, error) {
 	}, record...)}, nil
 }
 
+// plant leaves a piece of evidence a client sent on the connected server, in
+// the directory given — any directory at all. Whether that is among the right
+// person's files is for the client to say when the contract is handed in; a
+// piece planted is used, wherever it went. Like changing a record it is an
+// act against the server: it needs root, starts a trace and leaves a line in
+// the log, the heaviest there is.
+func (e *Env) plant(ctx context.Context, c cmd) (Result, error) {
+	if len(c.args) != 2 {
+		return errorResult("Usage: plant <evidence> <directory>"), nil
+	}
+	if c.conn.State != StateConnected {
+		return errorResult("The connection is still coming up."), nil
+	}
+	if !c.conn.Root {
+		return errorResult("Not without root here. Open the password layer first."), nil
+	}
+	name, dir := c.args[0], c.args[1]
+	held, err := e.evidenceHeld(ctx, c.run)
+	if err != nil {
+		return Result{}, err
+	}
+	// Names are a server's own, so the same name may be held for two
+	// machines; the one meant for this machine is the one planted here.
+	var piece *heldEvidence
+	for i := range held {
+		if held[i].evidence.Name == name && held[i].server.ID == c.conn.Target.ID {
+			piece = &held[i]
+			break
+		}
+	}
+	if piece == nil {
+		for _, h := range held {
+			if h.evidence.Name == name {
+				return errorResult(fmt.Sprintf("%s is meant for %s, not this machine.", name, h.server.Name)), nil
+			}
+		}
+		return errorResult(fmt.Sprintf("You hold no evidence called %q. `status` lists what is on your gateway.", name)), nil
+	}
+	if !strings.HasPrefix(dir, "/") || path.Clean(dir) != dir {
+		return errorResult("A directory is a whole path from /, like /home/someone."), nil
+	}
+	target := path.Join(dir, name)
+	files, err := e.filesOnServer(ctx, c.run, c.conn.Target)
+	if err != nil {
+		return Result{}, err
+	}
+	for _, f := range files {
+		if f.Path == target {
+			return errorResult(fmt.Sprintf("There is a file at %s already.", target)), nil
+		}
+	}
+
+	if err := e.Store.Plant(ctx, c.run.ID, store.Planted{
+		MissionID: piece.mission.ID, Server: c.conn.Target.ID, Path: target, Evidence: name, PlantedAt: e.Now(),
+	}); err != nil {
+		return Result{}, err
+	}
+	if err := e.logAct(ctx, c.run.ID, c.conn, ActionPlant, false); err != nil {
+		return Result{}, err
+	}
+	if live, err := e.live(); err == nil {
+		live.ArmTrace(c.p.AccountID, c.run)
+	}
+	return Result{Changed: true, Lines: []Line{
+		{Text: fmt.Sprintf("%s is in %s now.", name, dir), Kind: KindOK},
+		{Text: "  Whether that is among the right person's files, the client says when you hand the contract in.", Kind: KindDim},
+	}}, nil
+}
+
+// seen is a file on a server as this run sees it: one of the catalogue's, or
+// evidence the run planted there.
+type seen struct {
+	world.File
+	// Planted is set for evidence this run planted.
+	Planted bool
+}
+
+// filesOnServer are the files on a server as this run sees them, by path: the
+// catalogue's less what the run destroyed, and the evidence it planted there
+// after whatever stood at that path last was destroyed.
+func (e *Env) filesOnServer(ctx context.Context, run *store.Run, s *world.Server) ([]seen, error) {
+	gone, err := e.Store.DeletedFiles(ctx, run.ID, s.ID)
+	if err != nil {
+		return nil, err
+	}
+	var out []seen
+	for _, f := range s.Files {
+		if _, deleted := gone[f.Path]; !deleted {
+			out = append(out, seen{File: f})
+		}
+	}
+	planted, err := e.Store.PlantedEvidence(ctx, run.ID)
+	if err != nil {
+		return nil, err
+	}
+	for _, p := range planted {
+		if p.Server != s.ID {
+			continue
+		}
+		if at, deleted := gone[p.Path]; deleted && !p.PlantedAt.After(at) {
+			continue
+		}
+		if ev, ok := evidenceOn(s, p.Evidence); ok {
+			out = append(out, seen{File: world.File{Path: p.Path, SizeMB: ev.SizeMB, Content: ev.Content}, Planted: true})
+		}
+	}
+	sort.Slice(out, func(a, b int) bool { return out[a].Path < out[b].Path })
+	return out, nil
+}
+
+// evidenceOn finds a piece of evidence against one of the server's people by
+// its name, which is the server's alone.
+func evidenceOn(s *world.Server, name string) (world.Evidence, bool) {
+	for _, p := range s.People {
+		for _, ev := range p.Evidence {
+			if ev.Name == name {
+				return ev, true
+			}
+		}
+	}
+	return world.Evidence{}, false
+}
+
 // fileHere finds a file on the connected server, as this run sees it: what
-// the run has destroyed is not there any more.
-func (e *Env) fileHere(ctx context.Context, c cmd, path string) (*world.File, Result) {
-	gone, err := e.Store.DeletedFiles(ctx, c.run.ID, c.conn.Target.ID)
+// the run has destroyed is not there any more, and what it planted is.
+func (e *Env) fileHere(ctx context.Context, c cmd, path string) (*seen, Result) {
+	files, err := e.filesOnServer(ctx, c.run, c.conn.Target)
 	if err != nil {
 		return nil, errorResult("Something went wrong.")
 	}
-	for _, f := range c.conn.Target.Files {
-		if f.Path != path {
-			continue
+	for _, f := range files {
+		if f.Path == path {
+			file := f
+			return &file, Result{}
 		}
-		if _, deleted := gone[f.Path]; deleted {
-			break
-		}
-		file := f
-		return &file, Result{}
 	}
 	return nil, errorResult(fmt.Sprintf("No file at %q. `ls` lists what is here.", path))
 }

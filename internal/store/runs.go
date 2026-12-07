@@ -644,8 +644,12 @@ type Mission struct {
 	File   string
 	// Field and Value are, for a contract to change data, the field of the
 	// record and the value it wants written there.
-	Field              string
-	Value              string
+	Field string
+	Value string
+	// Person and Evidence are, for a contract to frame somebody, who it is
+	// and the evidence the client sends to do it with.
+	Person             string
+	Evidence           string
 	Client             string
 	Difficulty         string
 	Reward             int64
@@ -663,10 +667,10 @@ type Mission struct {
 // AddMissions writes new contracts onto the board.
 func (s *Store) AddMissions(ctx context.Context, missions []Mission) error {
 	for _, m := range missions {
-		if _, err := s.pool.Exec(ctx, `INSERT INTO mission (run_id, kind, target, file, field, value, client,
-				difficulty, reward, reputation_required, reputation_gain, deadline, state, created_at)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`,
-			m.RunID, m.Kind, m.Target, m.File, m.Field, m.Value, m.Client, m.Difficulty, m.Reward,
+		if _, err := s.pool.Exec(ctx, `INSERT INTO mission (run_id, kind, target, file, field, value, person,
+				evidence, client, difficulty, reward, reputation_required, reputation_gain, deadline, state, created_at)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)`,
+			m.RunID, m.Kind, m.Target, m.File, m.Field, m.Value, m.Person, m.Evidence, m.Client, m.Difficulty, m.Reward,
 			m.ReputationRequired, m.ReputationGain, m.Deadline, m.State, m.CreatedAt); err != nil {
 			return err
 		}
@@ -677,13 +681,13 @@ func (s *Store) AddMissions(ctx context.Context, missions []Mission) error {
 // MissionsOfRun returns the run's contracts: what is on the board and what it
 // has taken on, oldest first.
 func (s *Store) MissionsOfRun(ctx context.Context, runID int64) ([]Mission, error) {
-	return collect(ctx, s, `SELECT id, run_id, kind, target, file, field, value, client, difficulty, reward,
+	return collect(ctx, s, `SELECT id, run_id, kind, target, file, field, value, person, evidence, client, difficulty, reward,
 			reputation_required, reputation_gain, deadline, state, accepted_at_exposure,
 			accepted_at, created_at
 		FROM mission WHERE run_id = $1 ORDER BY id`, runID,
 		func(row pgx.CollectableRow) (Mission, error) {
 			var m Mission
-			err := row.Scan(&m.ID, &m.RunID, &m.Kind, &m.Target, &m.File, &m.Field, &m.Value, &m.Client, &m.Difficulty,
+			err := row.Scan(&m.ID, &m.RunID, &m.Kind, &m.Target, &m.File, &m.Field, &m.Value, &m.Person, &m.Evidence, &m.Client, &m.Difficulty,
 				&m.Reward, &m.ReputationRequired, &m.ReputationGain, &m.Deadline, &m.State,
 				&m.AcceptedAtExposure, &m.AcceptedAt, &m.CreatedAt)
 			return m, err
@@ -717,6 +721,35 @@ func (s *Store) FieldEdits(ctx context.Context, runID int64) ([]FieldEdit, error
 			var e FieldEdit
 			err := row.Scan(&e.Server, &e.Path, &e.Field, &e.Value, &e.EditedAt)
 			return e, err
+		})
+}
+
+// Planted is a piece of evidence this run planted on a server.
+type Planted struct {
+	MissionID int64
+	Server    string
+	Path      string
+	Evidence  string
+	PlantedAt time.Time
+}
+
+// Plant writes down evidence planted on a server.
+func (s *Store) Plant(ctx context.Context, runID int64, p Planted) error {
+	_, err := s.pool.Exec(ctx, `INSERT INTO run_planted (run_id, mission_id, server, path, evidence, planted_at)
+		VALUES ($1, $2, $3, $4, $5, $6)`,
+		runID, p.MissionID, p.Server, p.Path, p.Evidence, p.PlantedAt)
+	return err
+}
+
+// PlantedEvidence is the evidence this run has planted, oldest first, what
+// it destroyed since included.
+func (s *Store) PlantedEvidence(ctx context.Context, runID int64) ([]Planted, error) {
+	return collect(ctx, s, `SELECT mission_id, server, path, evidence, planted_at FROM run_planted
+		WHERE run_id = $1 ORDER BY id`, runID,
+		func(row pgx.CollectableRow) (Planted, error) {
+			var p Planted
+			err := row.Scan(&p.MissionID, &p.Server, &p.Path, &p.Evidence, &p.PlantedAt)
+			return p, err
 		})
 }
 

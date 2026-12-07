@@ -157,6 +157,17 @@ servers:
         fields:
           - { name: status, value: active, wanted: [deceased, suspended] }
           - { name: employer, value: Fort Holdings, wanted: [Home Bank] }
+      - { path: /home/aclerk/rota.txt, size_mb: 1, content: Mondays at the counter. }
+      - { path: /home/bkeeper/keys.txt, size_mb: 1, content: The archive key is in the second drawer. }
+    people:
+      - name: Ann Clerk
+        role: clerk
+        home: /home/aclerk
+        evidence:
+          - { name: payments.csv, size_mb: 1, content: Pensions paid to the dead into her own account. }
+          - { name: letters.txt, size_mb: 1, content: Letters to a buyer of the register. }
+          - { name: diary.txt, size_mb: 2, content: A diary of what she took and when. }
+      - { name: Bob Keeper, role: archivist, home: /home/bkeeper }
 `)},
 		"orgs/registry.yaml": {Data: []byte(`
 id: registry

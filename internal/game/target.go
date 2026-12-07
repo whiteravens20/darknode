@@ -35,6 +35,8 @@ type FileView struct {
 	// for a record it never changed and for any other file. A panel showing
 	// the record can tell from it that what it shows is out of date.
 	EditedAt *time.Time `json:"edited_at"`
+	// Planted says it is evidence this run planted.
+	Planted bool `json:"planted"`
 }
 
 // LogLineView is one line this run left in a server's log.
@@ -56,10 +58,11 @@ func readable(s *world.Server, root bool, f world.File) bool {
 }
 
 // filesOn are the files on the server as this run sees them: what it has
-// destroyed is not there any more. `ls` writes its table from the same
-// views, so the terminal and the panel never tell the files differently.
+// destroyed is not there any more, and what it planted is. `ls` writes its
+// table from the same views, so the terminal and the panel never tell the
+// files differently.
 func (e *Env) filesOn(ctx context.Context, run *store.Run, s *world.Server, root bool) ([]FileView, error) {
-	gone, err := e.Store.DeletedFiles(ctx, run.ID, s.ID)
+	files, err := e.filesOnServer(ctx, run, s)
 	if err != nil {
 		return nil, err
 	}
@@ -78,15 +81,12 @@ func (e *Env) filesOn(ctx context.Context, run *store.Run, s *world.Server, root
 		return nil, err
 	}
 	out := []FileView{}
-	for _, f := range s.Files {
-		if _, deleted := gone[f.Path]; deleted {
-			continue
-		}
+	for _, f := range files {
 		v := FileView{
 			Path: f.Path, SizeMB: f.SizeMB, Sensitive: f.Sensitive, Encrypted: f.Encrypted,
-			Readable: readable(s, root, f), OnGateway: copied[f.Path],
+			Readable: readable(s, root, f.File), OnGateway: !f.Planted && copied[f.Path], Planted: f.Planted,
 		}
-		if at, ok := edited[f.Path]; ok {
+		if at, ok := edited[f.Path]; ok && !f.Planted {
 			v.EditedAt = &at
 		}
 		out = append(out, v)

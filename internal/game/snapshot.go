@@ -351,7 +351,11 @@ func (e *Env) RunState(ctx context.Context, p Player) (*RunView, error) {
 		return nil, err
 	}
 	if len(missions) > 0 {
-		v.Contracts = e.contractViews(r, missions)
+		planted, err := e.Store.PlantedEvidence(ctx, r.ID)
+		if err != nil {
+			return nil, err
+		}
+		v.Contracts = e.contractViews(r, missions, planted)
 	}
 	for _, a := range r.Accounts {
 		if a.Primary {
