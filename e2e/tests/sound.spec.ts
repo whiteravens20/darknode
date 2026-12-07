@@ -10,7 +10,7 @@ test.use(ownNetwork(10));
 const KEY = 'square:2400';
 const CLICK = 'square:1500';
 const GOOD = 'sine:660';
-const BAD = 'sawtooth:440';
+const BAD = 'sine:392';
 const TRACE = /^triangle:/;
 
 /** heard is every tone played since the page loaded, oldest first. */

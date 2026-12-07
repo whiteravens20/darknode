@@ -2,8 +2,8 @@
 
 /**
  * The game's sounds are made in the browser, with nothing to download: a
- * quiet tick for a key or a button, two rising notes for good news, a falling
- * one for bad, and a beep that climbs as a trace comes down the route. They
+ * quiet tick for a key or a button, two rising notes for good news, two soft
+ * falling ones for bad, and a beep that climbs as a trace comes down the route. They
  * are on unless the player turns them off, and the choice is kept in this
  * browser.
  */
@@ -71,7 +71,10 @@ export const sound = {
     tone(660, 0.08, 'sine', 0.05);
     tone(990, 0.12, 'sine', 0.05, { after: 0.08 });
   },
-  bad: () => tone(440, 0.35, 'sawtooth', 0.035, { glideTo: 180 }),
+  bad: () => {
+    tone(392, 0.12, 'sine', 0.05);
+    tone(294, 0.2, 'sine', 0.05, { after: 0.12 });
+  },
   /** trace climbs with how far the trace has come, from 0 to 1. */
   trace: (progress: number) => tone(260 + 640 * progress, 0.1, 'triangle', 0.04),
 };
