@@ -49,8 +49,8 @@ servers:
       - path: /readers/0412.rec
         size_mb: 1
         content: |
-          Reader 0412, third year of law. Borrowing stopped after the third
-          letter about the same four books.
+          Reader 0412, third year of law, with the same four books out since
+          the spring.
         fields:
           - { name: borrowing, value: stopped, wanted: [allowed] }
           - { name: owed, value: '46.20', wanted: ['0.00'] }

@@ -42,8 +42,8 @@ servers:
         size_mb: 1
         sensitive: true
         content: |
-          Personnel file 0193: a test engineer on the Kestrel programme,
-          suspended while somebody works out who took what home.
+          Personnel file 0193: a test engineer on the Kestrel programme, eight
+          years with the company.
         fields:
           - { name: status, value: suspended, wanted: [cleared, dismissed] }
           - { name: clearance, value: none, wanted: [Kestrel] }
