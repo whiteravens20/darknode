@@ -6,12 +6,6 @@ import { ServerCard } from './Servers';
 import { type Command, Note, PanelButton } from './ui';
 
 /**
- * Where the player's gateway is drawn. The world does not place it, so it
- * stands in a corner of its own, outside the grid of the servers.
- */
-const GATEWAY = { x: 4, y: 96 };
-
-/**
  * MapPanel draws the servers the run knows where the world puts them, the
  * route the next connection takes, and the connection when one is up. A
  * server is picked by clicking it, and what can be done with it is below the
@@ -21,11 +15,13 @@ export function MapPanel({ run, onCommand }: { run: RunState; onCommand: Command
   const [picked, setPicked] = useState<string | null>(null);
   const byIP = new Map(run.known.map((s) => [s.ip, s]));
   const connection = run.connection;
+  // Every run puts its gateway in a place of its own, clear of the servers.
+  const gateway = run.gateway_at;
   // The line from the gateway: the connection's own route and its target
   // while one is up, the route planned for the next one otherwise.
   const hops: ServerRef[] = connection ? [...connection.route, connection.target] : run.route;
   const line = [
-    GATEWAY,
+    gateway,
     ...hops.map((h) => byIP.get(h.ip)).filter((s): s is KnownServer => s !== undefined),
   ];
   const onRoute = new Set(run.route.map((s) => s.ip));
@@ -59,8 +55,8 @@ export function MapPanel({ run, onCommand }: { run: RunState; onCommand: Command
         <g aria-label="Your gateway">
           {tracedAt === 'your gateway' && (
             <circle
-              cx={GATEWAY.x}
-              cy={GATEWAY.y}
+              cx={gateway.x}
+              cy={gateway.y}
               r={3.4}
               fill="none"
               className="stroke-rose-500"
@@ -68,15 +64,15 @@ export function MapPanel({ run, onCommand }: { run: RunState; onCommand: Command
             />
           )}
           <rect
-            x={GATEWAY.x - 1.4}
-            y={GATEWAY.y - 1.4}
+            x={gateway.x - 1.4}
+            y={gateway.y - 1.4}
             width={2.8}
             height={2.8}
             className="fill-emerald-400"
           />
           <text
-            x={GATEWAY.x + 2.4}
-            y={GATEWAY.y + 1}
+            x={gateway.x + 2.4}
+            y={gateway.y + 1}
             fontSize={2.6}
             pointerEvents="none"
             className="fill-emerald-300"

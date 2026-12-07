@@ -215,6 +215,8 @@ export interface RunState {
   contracts: Contract[] | null;
   accounts: BankAccount[];
   shop: ShopItem[];
+  /** gateway_at is where the run's gateway stands on the world map. */
+  gateway_at: { x: number; y: number };
 }
 
 /**
