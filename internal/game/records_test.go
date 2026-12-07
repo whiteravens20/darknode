@@ -61,6 +61,10 @@ func TestARecordIsChangedWithRoot(t *testing.T) {
 		}
 	}
 
+	// One field changed, and later another: the record was last changed by
+	// the second.
+	say(t, env, p, ctx, "edit "+record+" status=suspended")
+	*now = now.Add(Tick)
 	r, err := env.Execute(ctx, p, "edit "+record+` employer="Home Bank"`)
 	if err != nil {
 		t.Fatal(err)
@@ -77,8 +81,22 @@ func TestARecordIsChangedWithRoot(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !slices.Contains(read.Lines, Line{Text: "  employer: Home Bank", Kind: KindField}) ||
-		!slices.Contains(read.Lines, Line{Text: "  status: active", Kind: KindField}) {
+		!slices.Contains(read.Lines, Line{Text: "  status: suspended", Kind: KindField}) {
 		t.Errorf("cat shows the record as:\n%+v", read.Lines)
+	}
+	// The panel's view of the server says when the record was changed, so a
+	// panel showing it can tell it is out of date; no other file has a date.
+	files, err := env.filesOn(ctx, run, target, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range files {
+		if f.Path == record && (f.EditedAt == nil || !f.EditedAt.Equal(env.Now())) {
+			t.Errorf("the record's view says it was changed at %v, want %v", f.EditedAt, env.Now())
+		}
+		if f.Path != record && f.EditedAt != nil {
+			t.Errorf("%s was never changed, but its view says %v", f.Path, f.EditedAt)
+		}
 	}
 
 	logs, err := env.Store.LogsOn(ctx, run.ID, register)
@@ -91,8 +109,8 @@ func TestARecordIsChangedWithRoot(t *testing.T) {
 			edits = append(edits, l)
 		}
 	}
-	if len(edits) != 1 || edits[0].Severity != 3 {
-		t.Errorf("the edit went into the log as %+v", edits)
+	if len(edits) != 2 || edits[0].Severity != 3 || edits[1].Severity != 3 {
+		t.Errorf("the edits went into the log as %+v", edits)
 	}
 	if tr, _ := e.Trace(account); tr == nil {
 		t.Error("changing a record started no trace")

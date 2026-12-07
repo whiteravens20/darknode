@@ -4,6 +4,7 @@ package game
 
 import (
 	"context"
+	"slices"
 	"time"
 
 	"github.com/whiteravens20/darknode/internal/store"
@@ -30,6 +31,10 @@ type FileView struct {
 	Readable bool `json:"readable"`
 	// OnGateway says a copy of it is on the player's gateway.
 	OnGateway bool `json:"on_gateway"`
+	// EditedAt is when this run last wrote into a field of the record, null
+	// for a record it never changed and for any other file. A panel showing
+	// the record can tell from it that what it shows is out of date.
+	EditedAt *time.Time `json:"edited_at"`
 }
 
 // LogLineView is one line this run left in a server's log.
@@ -68,17 +73,44 @@ func (e *Env) filesOn(ctx context.Context, run *store.Run, s *world.Server, root
 			copied[g.Path] = true
 		}
 	}
+	edited, err := e.recordsEdited(ctx, run, s)
+	if err != nil {
+		return nil, err
+	}
 	out := []FileView{}
 	for _, f := range s.Files {
 		if _, deleted := gone[f.Path]; deleted {
 			continue
 		}
-		out = append(out, FileView{
+		v := FileView{
 			Path: f.Path, SizeMB: f.SizeMB, Sensitive: f.Sensitive, Encrypted: f.Encrypted,
 			Readable: readable(s, root, f), OnGateway: copied[f.Path],
-		})
+		}
+		if at, ok := edited[f.Path]; ok {
+			v.EditedAt = &at
+		}
+		out = append(out, v)
 	}
 	return out, nil
+}
+
+// recordsEdited is, for each record on the server this run has written into,
+// when it last did. A server without records costs no query.
+func (e *Env) recordsEdited(ctx context.Context, run *store.Run, s *world.Server) (map[string]time.Time, error) {
+	edited := map[string]time.Time{}
+	if !slices.ContainsFunc(s.Files, func(f world.File) bool { return len(f.Fields) > 0 }) {
+		return edited, nil
+	}
+	edits, err := e.Store.FieldEdits(ctx, run.ID)
+	if err != nil {
+		return nil, err
+	}
+	for _, ed := range edits {
+		if ed.Server == s.ID && ed.EditedAt.After(edited[ed.Path]) {
+			edited[ed.Path] = ed.EditedAt
+		}
+	}
+	return edited, nil
 }
 
 // logOn are the lines this run left in the server's log. `log` writes its
