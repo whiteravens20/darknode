@@ -91,7 +91,13 @@ export function SignIn({
       const result = await register();
       setCodes(result.recovery_codes);
     } catch (e) {
-      setError(e instanceof ApiError ? e.message : 'Something went wrong.');
+      setError(
+        e instanceof ApiError
+          ? e.message
+          : !window.isSecureContext
+            ? 'A page served over plain HTTP cannot do this. Reach the instance over HTTPS, or through http://localhost.'
+            : 'Something went wrong.',
+      );
     } finally {
       setBusy(null);
     }
