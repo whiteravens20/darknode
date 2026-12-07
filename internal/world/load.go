@@ -70,6 +70,11 @@ type orgFile struct {
 			Encrypted bool   `yaml:"encrypted"`
 			Sensitive bool   `yaml:"sensitive"`
 			Content   string `yaml:"content"`
+			Fields    []struct {
+				Name   string   `yaml:"name"`
+				Value  string   `yaml:"value"`
+				Wanted []string `yaml:"wanted"`
+			} `yaml:"fields"`
 		} `yaml:"files"`
 	} `yaml:"servers"`
 }
@@ -254,10 +259,37 @@ func (v *validator) org(w *World, orgIDs map[string]string, file string, of *org
 			if f.SizeMB < 1 {
 				v.add("%s: size_mb %d must be at least 1", fat, f.SizeMB)
 			}
-			srv.Files = append(srv.Files, File{
+			file := File{
 				Path: f.Path, SizeMB: f.SizeMB, Encrypted: f.Encrypted,
 				Sensitive: f.Sensitive, Content: f.Content,
-			})
+			}
+			if len(f.Fields) > 0 && f.Encrypted {
+				v.add("%s: an encrypted file cannot be a record with fields", fat)
+			}
+			names := map[string]bool{}
+			for k, fd := range f.Fields {
+				dat := fmt.Sprintf("%s.fields[%d]", fat, k)
+				if !FieldName(fd.Name) {
+					v.add("%s: name %q must be lower case letters, digits and _", dat, fd.Name)
+				}
+				if names[fd.Name] {
+					v.add("%s: name %q appears twice in the record", dat, fd.Name)
+				}
+				names[fd.Name] = true
+				// A value a contract asks for has to be one `edit` takes.
+				for _, value := range append([]string{fd.Value}, fd.Wanted...) {
+					if !FieldValue(value) {
+						v.add("%s: value %q cannot be typed into a field", dat, value)
+					}
+				}
+				for _, w := range fd.Wanted {
+					if w == fd.Value {
+						v.add("%s: wanted value %q is the value the field holds already", dat, w)
+					}
+				}
+				file.Fields = append(file.Fields, Field{Name: fd.Name, Value: fd.Value, Wanted: fd.Wanted})
+			}
+			srv.Files = append(srv.Files, file)
 		}
 		sort.Slice(srv.Files, func(a, b int) bool { return srv.Files[a].Path < srv.Files[b].Path })
 		org.Servers = append(org.Servers, srv)

@@ -8,6 +8,7 @@ package world
 
 import (
 	"net/netip"
+	"regexp"
 	"time"
 )
 
@@ -74,7 +75,42 @@ type File struct {
 	Encrypted bool
 	Sensitive bool
 	Content   string
+	// Fields are the record's fields, for a file that is a record: what
+	// `cat` shows after its content, and what `edit` changes.
+	Fields []Field
 }
+
+// Field is one field of a record: its name, the value it holds, and the
+// values a contract may ask to have written into it.
+type Field struct {
+	Name   string
+	Value  string
+	Wanted []string
+}
+
+// Field returns the record's field of that name.
+func (f File) Field(name string) (Field, bool) {
+	for _, field := range f.Fields {
+		if field.Name == name {
+			return field, true
+		}
+	}
+	return Field{}, false
+}
+
+var (
+	fieldName  = regexp.MustCompile(`^[a-z][a-z0-9_]{0,23}$`)
+	fieldValue = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9 .,'&/-]{0,47}$`)
+)
+
+// FieldName reports whether a name can be a field's: short, lower case, no
+// spaces, so it can be typed as it stands.
+func FieldName(s string) bool { return fieldName.MatchString(s) }
+
+// FieldValue reports whether a value can stand in a field: one line of
+// letters, digits, spaces and a little punctuation, never a quote or a
+// backslash, so that `edit` can be given any value a contract asks for.
+func FieldValue(s string) bool { return fieldValue.MatchString(s) }
 
 // Server is a machine a player can connect to.
 type Server struct {

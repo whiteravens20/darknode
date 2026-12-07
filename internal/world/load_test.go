@@ -128,6 +128,45 @@ func TestLoadReportsManyProblems(t *testing.T) {
 		"unknown yaml key": {"orgs/academy.yaml",
 			string(base()["orgs/academy.yaml"].Data) + "colour: green\n",
 			"field colour not found"},
+		// A record's fields are typed by the player, so the catalogue may only
+		// hold what can be typed.
+		"field name not typeable": {"orgs/academy.yaml",
+			strings.Replace(string(base()["orgs/academy.yaml"].Data),
+				`      - { path: /readme.txt, size_mb: 1, content: "A practice machine." }`,
+				`      - { path: /readme.txt, size_mb: 1, content: "A practice machine." }
+      - path: /records/one.rec
+        size_mb: 1
+        fields:
+          - { name: Status, value: active }`, 1),
+			"must be lower case letters"},
+		"field twice": {"orgs/academy.yaml",
+			strings.Replace(string(base()["orgs/academy.yaml"].Data),
+				`      - { path: /readme.txt, size_mb: 1, content: "A practice machine." }`,
+				`      - { path: /readme.txt, size_mb: 1, content: "A practice machine." }
+      - path: /records/one.rec
+        size_mb: 1
+        fields:
+          - { name: status, value: active }
+          - { name: status, value: closed }`, 1),
+			"appears twice in the record"},
+		"field value not typeable": {"orgs/academy.yaml",
+			strings.Replace(string(base()["orgs/academy.yaml"].Data),
+				`      - { path: /readme.txt, size_mb: 1, content: "A practice machine." }`,
+				`      - { path: /readme.txt, size_mb: 1, content: "A practice machine." }
+      - path: /records/one.rec
+        size_mb: 1
+        fields:
+          - { name: status, value: "say \"hi\"" }`, 1),
+			"cannot be typed into a field"},
+		"wanted value held already": {"orgs/academy.yaml",
+			strings.Replace(string(base()["orgs/academy.yaml"].Data),
+				`      - { path: /readme.txt, size_mb: 1, content: "A practice machine." }`,
+				`      - { path: /readme.txt, size_mb: 1, content: "A practice machine." }
+      - path: /records/one.rec
+        size_mb: 1
+        fields:
+          - { name: status, value: active, wanted: [active, closed] }`, 1),
+			"is the value the field holds already"},
 		// Two servers on top of each other on the map cannot be told apart,
 		// nor clicked one without the other.
 		"servers too close": {"orgs/bank.yaml",
@@ -146,5 +185,34 @@ func TestLoadReportsManyProblems(t *testing.T) {
 				t.Fatalf("error does not mention %q:\n%v", tc.want, err)
 			}
 		})
+	}
+}
+
+// TestARecordLoadsWithItsFields: a file of the catalogue that is a record
+// carries its fields, in order, with the values a contract may ask for.
+func TestARecordLoadsWithItsFields(t *testing.T) {
+	fsys := base()
+	old := `      - { path: /readme.txt, size_mb: 1, content: "A practice machine." }`
+	fsys["orgs/academy.yaml"] = &fstest.MapFile{Data: []byte(strings.Replace(
+		string(fsys["orgs/academy.yaml"].Data), old, old+`
+      - path: /records/one.rec
+        size_mb: 1
+        fields:
+          - { name: status, value: active, wanted: [suspended, closed] }
+          - { name: employer, value: Riverside Academy }`, 1))}
+	w, err := Load(fsys)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, _ := w.ServerByID("test-1")
+	var record File
+	for _, f := range s.Files {
+		if f.Path == "/records/one.rec" {
+			record = f
+		}
+	}
+	status, ok := record.Field("status")
+	if len(record.Fields) != 2 || !ok || status.Value != "active" || len(status.Wanted) != 2 {
+		t.Errorf("the record loaded as %+v", record)
 	}
 }
