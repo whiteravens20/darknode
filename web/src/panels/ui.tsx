@@ -5,17 +5,34 @@ import type { ReactNode } from 'react';
 /** Command is what a panel does with a click: it sends the line a player would type. */
 export type Command = (line: string) => void;
 
-/** PanelButton is a button that sends one command. */
-export function PanelButton({ children, onClick }: { children: ReactNode; onClick: () => void }) {
+/** PanelButton is a button that sends one command, or asks before one that cannot be undone. */
+export function PanelButton({
+  children,
+  onClick,
+  tone = 'ok',
+}: {
+  children: ReactNode;
+  onClick: () => void;
+  tone?: 'ok' | 'danger';
+}) {
+  const colours =
+    tone === 'danger'
+      ? 'border-rose-800 text-rose-300 hover:bg-rose-950 focus-visible:outline-rose-400'
+      : 'border-emerald-800 text-emerald-300 hover:bg-emerald-950 focus-visible:outline-emerald-400';
   return (
     <button
       type="button"
       onClick={onClick}
-      className="border border-emerald-800 px-2 py-0.5 text-xs text-emerald-300 hover:bg-emerald-950 focus-visible:outline focus-visible:outline-emerald-400"
+      className={`border px-2 py-0.5 text-xs focus-visible:outline ${colours}`}
     >
       {children}
     </button>
   );
+}
+
+/** Note is what a panel says when it has nothing else to show. */
+export function Note({ children }: { children: ReactNode }) {
+  return <p className="text-neutral-400">{children}</p>;
 }
 
 /** Heading names a part of a panel. */

@@ -108,6 +108,36 @@ export interface Software {
   opens: string;
 }
 
+/** TargetState is the server the player is connected to, as `ls` and `log` show it. */
+export interface TargetState {
+  ip: string;
+  files: FileEntry[];
+  /** log is what this run left in the server's log, or null without root. */
+  log: LogLine[] | null;
+}
+
+/** FileEntry is a file on the server the player is connected to. */
+export interface FileEntry {
+  path: string;
+  size_mb: number;
+  sensitive: boolean;
+  encrypted: boolean;
+  /** readable says the player may read it on this connection. */
+  readable: boolean;
+  /** on_gateway says a copy is on the player's gateway already. */
+  on_gateway: boolean;
+}
+
+/** LogLine is one line this run left in a server's log. */
+export interface LogLine {
+  /** when is the world time the line was written. */
+  when: string;
+  action: string;
+  from: string;
+  /** wiped is the LogWiper version that cleared it, 0 while it stands. */
+  wiped: number;
+}
+
 /** Transfer is a copy on its way to the gateway. */
 export interface Transfer {
   path: string;
@@ -174,6 +204,8 @@ export interface RunState {
   route: ServerRef[];
   connection: Connection | null;
   trace: Trace | null;
+  /** target is the server the player is on, once the connection is up. */
+  target: TargetState | null;
 }
 
 /** CommandInfo is how a command is written and what it needs, for the terminal's hints. */

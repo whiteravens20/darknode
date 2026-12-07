@@ -3,12 +3,16 @@
 import { useEffect, useState } from 'react';
 import type { RunState } from '../api';
 import { ConnectionPanel } from './Connection';
+import { FilesPanel } from './Files';
+import { LogPanel } from './Log';
 import { ServersPanel } from './Servers';
 import type { Command } from './ui';
 
 const TABS = [
   { id: 'servers', label: 'Servers' },
   { id: 'connection', label: 'Connection' },
+  { id: 'files', label: 'Files' },
+  { id: 'log', label: 'Log' },
 ] as const;
 
 type TabId = (typeof TABS)[number]['id'];
@@ -95,11 +99,10 @@ export function SidePanel({
         aria-labelledby={`tab-${tab}`}
         className="min-h-0 flex-1 overflow-y-auto p-3"
       >
-        {tab === 'servers' ? (
-          <ServersPanel run={run} onCommand={onCommand} />
-        ) : (
-          <ConnectionPanel run={run} onCommand={onCommand} />
-        )}
+        {tab === 'servers' && <ServersPanel run={run} onCommand={onCommand} />}
+        {tab === 'connection' && <ConnectionPanel run={run} onCommand={onCommand} />}
+        {tab === 'files' && <FilesPanel run={run} onCommand={onCommand} />}
+        {tab === 'log' && <LogPanel run={run} onCommand={onCommand} />}
       </div>
     </aside>
   );

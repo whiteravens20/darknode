@@ -75,7 +75,48 @@ test('the panel sends the commands a player would type', async ({ page }) => {
     await expect(panel.getByText('root', { exact: true })).toBeVisible();
   });
 
+  await test.step('the files and the log of the server are in the panel too', async () => {
+    await panel.getByRole('tab', { name: 'Files' }).click();
+    const opening = panel.getByRole('listitem').filter({ hasText: '/pub/opening.txt' });
+    await opening.getByRole('button', { name: 'Read' }).click();
+    await expect(screen(page).getByText('> cat /pub/opening.txt')).toBeVisible();
+    await expect(screen(page).getByText(/Branch hours and the forms/)).toBeVisible();
+
+    const daybook = panel.getByRole('listitem').filter({ hasText: '/data/daybook.db' });
+    await daybook.getByRole('button', { name: 'Copy to your gateway' }).click();
+    await expect(screen(page).getByText('> cp /data/daybook.db')).toBeVisible();
+    await expect(daybook).toContainText('on your gateway', { timeout: 30_000 });
+    await expect(daybook.getByRole('button', { name: 'Copy to your gateway' })).toBeHidden();
+
+    // Destroying a file asks first, and sends nothing until it is answered.
+    const config = panel.getByRole('listitem').filter({ hasText: '/sys/terminal.cfg' });
+    await config.getByRole('button', { name: 'Destroy…' }).click();
+    await config.getByRole('button', { name: 'Keep it' }).click();
+    await expect(screen(page).getByText('> rm /sys/terminal.cfg')).toBeHidden();
+    // Answering sends nothing, and the keyboard is back in the command line.
+    await page.keyboard.type('tools');
+    await page.keyboard.press('Enter');
+    await expect(screen(page).getByText('> tools')).toBeVisible();
+    await config.getByRole('button', { name: 'Destroy…' }).click();
+    await config.getByRole('button', { name: 'Destroy', exact: true }).click();
+    await expect(screen(page).getByText('> rm /sys/terminal.cfg')).toBeVisible();
+    await expect(config).toBeHidden();
+
+    // The log holds every one of those acts, and the panel clears it.
+    await panel.getByRole('tab', { name: 'Log' }).click();
+    const log = panel.getByRole('table');
+    for (const act of ['ROOT', 'READ', 'COPY', 'DELETE']) {
+      await expect(log.getByRole('cell', { name: act, exact: true }).first()).toBeVisible();
+    }
+    await panel.getByRole('button', { name: 'Wipe it with LogWiper v1' }).click();
+    await expect(screen(page).getByText('> log wipe')).toBeVisible();
+    await expect(log.getByRole('cell', { name: 'stands' })).toHaveCount(0);
+    await expect(log.getByRole('cell', { name: 'cleared with v1' }).first()).toBeVisible();
+    await expect(panel.getByRole('button', { name: 'Wipe it with LogWiper v1' })).toBeHidden();
+  });
+
   await test.step('disconnecting brings the servers back, with the root that was won', async () => {
+    await panel.getByRole('tab', { name: 'Connection' }).click();
     await panel.getByRole('button', { name: 'Disconnect' }).click();
     await expect(screen(page).getByText('> disconnect')).toBeVisible();
     await expect(panel.getByRole('tab', { name: 'Servers' })).toHaveAttribute(
