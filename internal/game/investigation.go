@@ -337,12 +337,13 @@ func (e *Engine) applyOutcome(ctx context.Context, in store.Investigation, run *
 			e.log.Error("end a run after an arrest", "run", run.ID, "err", err)
 		} else {
 			e.log.Info("run ended: an investigation reached the gateway", "run", run.ID)
-			e.out.Publish(in.AccountID, DeltaAlert, AlertDelta{
-				Text: "They have you. This run is over.", Kind: KindError,
-			})
+			// How they got there comes first, and the end of the run after it.
 			for _, text := range out.alerts {
 				e.out.Publish(in.AccountID, DeltaAlert, AlertDelta{Text: text, Kind: KindError})
 			}
+			e.out.Publish(in.AccountID, DeltaAlert, AlertDelta{
+				Text: "They have you. This run is over.", Kind: KindError,
+			})
 			e.out.Publish(in.AccountID, DeltaResync, ResyncDelta{})
 			return
 		}

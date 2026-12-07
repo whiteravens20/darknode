@@ -253,11 +253,21 @@ func TestAnArrestEndsTheRunAndSaysWhy(t *testing.T) {
 		ended.Outcome != store.OutcomeArrest {
 		t.Errorf("the run ended as %+v (%v), want an arrest", ended, err)
 	}
+	// The player is told how they were found, then that the run is over, and
+	// then the browser is asked for a fresh snapshot.
+	var said []string
 	resync := false
 	for _, s := range out.all() {
-		if _, ok := s.delta.(ResyncDelta); ok {
+		switch d := s.delta.(type) {
+		case AlertDelta:
+			said = append(said, d.Text)
+		case ResyncDelta:
 			resync = true
 		}
+	}
+	if len(said) < 2 || !strings.Contains(said[len(said)-2], "followed the trail to your gateway") ||
+		said[len(said)-1] != "They have you. This run is over." {
+		t.Errorf("the arrest was told as %q, want how they got there and then the end of the run", said)
 	}
 	if !resync {
 		t.Error("the browser was never asked for a fresh snapshot after the arrest")
