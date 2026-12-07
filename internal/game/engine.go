@@ -201,6 +201,9 @@ func (e *Engine) tick(ctx context.Context, dt time.Duration, now time.Time) {
 		}}); err != nil && ctx.Err() == nil {
 			e.log.Error("write down the root in the log", "run", f.runID, "server", f.server, "err", err)
 		}
+		// The servers the run knows say where it holds root, so the whole run
+		// goes out again, not only the connection.
+		e.publishRun(ctx, f.account)
 	}
 	for _, f := range copied {
 		// The copy is the player's now, and the server writes down that it

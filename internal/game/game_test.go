@@ -4,6 +4,7 @@ package game
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"reflect"
 	"slices"
@@ -370,6 +371,84 @@ func TestSnapshot(t *testing.T) {
 	for _, k := range s.Run.Known {
 		if k.IP == "" || k.Name == "" {
 			t.Errorf("a known server without its address or name: %+v", k)
+		}
+	}
+
+	// What a probe shows comes only after the probe: a server nobody probed
+	// goes out with its address and its name, and nothing in place of the rest.
+	raw, err := json.Marshal(s.Run.Known)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Count(string(raw), `"probe":null`); got != len(s.Run.Known) {
+		t.Errorf("%d of %d servers nobody probed went out without a probe: %s", got, len(s.Run.Known), raw)
+	}
+	say(t, env, p, ctx, "probe 172.16.0.9")  // a corporate server with every layer
+	say(t, env, p, ctx, "probe 10.10.10.50") // the registry, a public service
+	s, err = env.Snapshot(ctx, p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, k := range s.Run.Known {
+		var want *ProbeView
+		switch k.IP {
+		case "172.16.0.9":
+			want = &ProbeView{Type: "CORPORATE", Security: 2, Layers: []string{"proxy", "firewall", "password", "monitor"}}
+		case "10.10.10.50":
+			want = &ProbeView{Type: "INTERNIC", Security: 4, Public: true, Layers: []string{}}
+		}
+		if !reflect.DeepEqual(k.Probe, want) {
+			t.Errorf("%s was sent as probed %+v, want %+v", k.IP, k.Probe, want)
+		}
+	}
+	if raw, _ := json.Marshal(s.Run.Known); !strings.Contains(string(raw), `"layers":[]`) {
+		t.Errorf("a public service went out with no list of layers: %s", raw)
+	}
+
+}
+
+// TestWinningRootReachesTheServerList: the root a program wins is part of what
+// the run knows of its servers, so the whole run goes out again when it is
+// won, not only the connection.
+func TestWinningRootReachesTheServerList(t *testing.T) {
+	env, now, accounts := engineEnv(t, "agent")
+	out := &recorder{}
+	e := NewEngine(env, out, quietLogger())
+	ctx := context.Background()
+	account := accounts[0]
+	target, _ := env.World.ServerByID("practice")
+	run, err := env.Store.ActiveRun(ctx, account)
+	if err != nil {
+		t.Fatal(err)
+	}
+	breaker, _ := env.World.SoftwareByID("pass_breaker")
+
+	e.Join(account)
+	if _, err := e.Connect(account, target, run); err != nil {
+		t.Fatal(err)
+	}
+	*now = now.Add(Handshake)
+	e.tick(ctx, Tick, env.Now())
+	if _, err := e.StartTool(account, run, breaker, 1); err != nil {
+		t.Fatal(err)
+	}
+	for range 25 {
+		*now = now.Add(Tick)
+		e.tick(ctx, Tick, env.Now())
+	}
+
+	var last *RunView
+	for _, s := range out.all() {
+		if d, ok := s.delta.(RunDelta); ok {
+			last = d.Run
+		}
+	}
+	if last == nil {
+		t.Fatal("no run state went out after root was won")
+	}
+	for _, k := range last.Known {
+		if (k.IP == target.IP.String()) != k.Root {
+			t.Errorf("after root was won on %s, %s went out with root=%v", target.IP, k.IP, k.Root)
 		}
 	}
 }

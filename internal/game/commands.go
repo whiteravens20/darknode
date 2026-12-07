@@ -296,42 +296,19 @@ func routeText(route []ServerView) string {
 
 func (e *Env) servers(_ context.Context, c cmd) (Result, error) {
 	var rows [][]string
-	for _, k := range c.run.Known {
-		s, ok := e.World.ServerByID(k.Server)
-		if !ok {
-			continue // a server removed from the catalogue since the run began
-		}
+	for _, k := range e.knownViews(c.run) {
 		known := "not probed"
-		if k.Probed {
-			known = fmt.Sprintf("%s, security %d, %s", s.Type(), s.Security, layersText(s))
+		if p := k.Probe; p != nil {
+			known = fmt.Sprintf("%s, security %d, %s", p.Type, p.Security, p.layersText())
 		}
-		if c.run.HasRoot(s.ID) {
+		if k.Root {
 			known += " — you hold root here"
 		}
-		rows = append(rows, []string{s.IP.String(), s.Name, known})
+		rows = append(rows, []string{k.IP, k.Name, known})
 	}
 	out := Result{Lines: tableLines([]string{"ADDRESS", "NAME", "WHAT YOU KNOW OF IT"}, KindHead, rows)}
 	out.Lines = append(out.Lines, Line{Text: "  `probe <ip>` tells you what stands in the way.", Kind: KindDim})
 	return out, nil
-}
-
-// layersText names a server's layers in the order they have to be opened.
-func layersText(s *world.Server) string {
-	var layers []string
-	if s.Proxy {
-		layers = append(layers, "proxy")
-	}
-	if s.Firewall {
-		layers = append(layers, "firewall")
-	}
-	layers = append(layers, "password")
-	if s.Monitor {
-		layers = append(layers, "monitor")
-	}
-	if s.Type().Public() {
-		return "open to read, no trace"
-	}
-	return strings.Join(layers, " + ")
 }
 
 // probeTool is the program that lookup and probe need.
@@ -418,7 +395,7 @@ func (e *Env) probe(ctx context.Context, c cmd) (Result, error) {
 		row("Owner", s.Org.Name),
 		row("Type", string(s.Type())),
 		row("Security", fmt.Sprint(s.Security)),
-		row("Layers", layersText(s)),
+		row("Layers", probeView(s).layersText()),
 	}}, nil
 }
 
@@ -538,7 +515,7 @@ func (e *Env) connect(ctx context.Context, c cmd) (Result, error) {
 		return Result{Lines: lines}, nil
 	}
 	lines = append(lines,
-		Line{Text: fmt.Sprintf("Connected without root. In the way: %s.", layersText(target)), Kind: KindOK},
+		Line{Text: fmt.Sprintf("Connected without root. In the way: %s.", probeView(target).layersText()), Kind: KindOK},
 		Line{Text: "  `tools` lists what you can set against it, outermost layer first.", Kind: KindDim})
 	return Result{Lines: lines}, nil
 }

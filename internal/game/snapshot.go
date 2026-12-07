@@ -4,6 +4,7 @@ package game
 
 import (
 	"context"
+	"strings"
 	"time"
 
 	"github.com/whiteravens20/darknode/internal/store"
@@ -66,7 +67,7 @@ type RunView struct {
 	Software        []SoftwareView `json:"software"`
 	// Known are the servers the run has the address of: what `servers`
 	// lists, and what a line typed in the terminal can be completed with.
-	Known []ServerView `json:"known"`
+	Known []KnownView `json:"known"`
 	// Route are the relays chosen for the next connection, in order from the
 	// gateway outwards.
 	Route []ServerView `json:"route"`
@@ -82,6 +83,73 @@ type RunView struct {
 type ServerView struct {
 	IP   string `json:"ip"`
 	Name string `json:"name"`
+}
+
+// KnownView is a server the run has the address of, with what probing it
+// showed and whether the run holds root on it.
+type KnownView struct {
+	IP   string `json:"ip"`
+	Name string `json:"name"`
+	// Probe is what probing the server showed, or null until it is probed:
+	// an address on its own tells a player nothing more than its name.
+	Probe *ProbeView `json:"probe"`
+	Root  bool       `json:"root"`
+}
+
+// ProbeView is what a probe shows of a server: its type, its security, and
+// the layers in front of it in the order they are opened, the monitor last.
+// A public service has none: it is open to read, and nothing there traces.
+type ProbeView struct {
+	Type     string   `json:"type"`
+	Security int      `json:"security"`
+	Public   bool     `json:"public"`
+	Layers   []string `json:"layers"`
+}
+
+// probeView is what a probe of the server shows.
+func probeView(s *world.Server) *ProbeView {
+	p := &ProbeView{Type: string(s.Type()), Security: s.Security, Public: s.Type().Public(), Layers: []string{}}
+	if p.Public {
+		return p
+	}
+	if s.Proxy {
+		p.Layers = append(p.Layers, string(LayerProxy))
+	}
+	if s.Firewall {
+		p.Layers = append(p.Layers, string(LayerFirewall))
+	}
+	p.Layers = append(p.Layers, string(LayerPassword))
+	if s.Monitor {
+		p.Layers = append(p.Layers, string(LayerMonitor))
+	}
+	return p
+}
+
+// layersText says what stands in front of the server, as the terminal says it.
+func (p *ProbeView) layersText() string {
+	if p.Public {
+		return "open to read, no trace"
+	}
+	return strings.Join(p.Layers, " + ")
+}
+
+// knownViews are the servers the run has the address of. The `servers` list
+// is written from the same views, so the terminal and the panel never tell a
+// server differently.
+func (e *Env) knownViews(r *store.Run) []KnownView {
+	out := make([]KnownView, 0, len(r.Known))
+	for _, k := range r.Known {
+		s, ok := e.World.ServerByID(k.Server)
+		if !ok {
+			continue // a server removed from the catalogue since the run began
+		}
+		v := KnownView{IP: s.IP.String(), Name: s.Name, Root: r.HasRoot(s.ID)}
+		if k.Probed {
+			v.Probe = probeView(s)
+		}
+		out = append(out, v)
+	}
+	return out
 }
 
 // ConnectionView is the live connection.
@@ -213,12 +281,7 @@ func (e *Env) RunState(ctx context.Context, p Player) (*RunView, error) {
 			StorageMB: r.Gateway.StorageMB, NICCount: r.Gateway.NICCount, Security: r.Gateway.Security,
 		},
 		Software: []SoftwareView{},
-		Known:    []ServerView{},
-	}
-	for _, k := range r.Known {
-		if s, ok := e.World.ServerByID(k.Server); ok {
-			v.Known = append(v.Known, ServerView{IP: s.IP.String(), Name: s.Name})
-		}
+		Known:    e.knownViews(r),
 	}
 	for _, a := range r.Accounts {
 		if a.Primary {
