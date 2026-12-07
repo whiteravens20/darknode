@@ -4,6 +4,8 @@ package game
 
 import (
 	"context"
+	"math"
+	"math/rand/v2"
 	"strings"
 	"time"
 
@@ -86,6 +88,42 @@ type RunView struct {
 	Accounts []BankAccountView `json:"accounts"`
 	// Shop is the catalogue as the shop sells it to this run.
 	Shop []ShopItemView `json:"shop"`
+	// GatewayAt is where the run's gateway stands on the world map.
+	GatewayAt MapPoint `json:"gateway_at"`
+}
+
+// MapPoint is a place on the world map, each coordinate from 0 to 100.
+type MapPoint struct {
+	X float64 `json:"x"`
+	Y float64 `json:"y"`
+}
+
+// gatewaySeed keeps the draw of a gateway's place apart from every other draw
+// made from a run's number.
+const gatewaySeed = 0x6761746577617921
+
+// gatewayAt is where a run's gateway stands on the world map: a place of its
+// own for every run, the same each time the run is drawn, and never closer to
+// a server than two servers may stand to each other. It is only a place on
+// the map: no time and no trace depends on it.
+func (e *Env) gatewayAt(runID int64) MapPoint {
+	dice := rand.New(rand.NewPCG(uint64(runID), gatewaySeed))
+	var best MapPoint
+	bestGap := -1.0
+	for range 64 {
+		p := MapPoint{X: math.Round((5+dice.Float64()*90)*10) / 10, Y: math.Round((5+dice.Float64()*90)*10) / 10}
+		gap := math.Inf(1)
+		for _, s := range e.World.Servers {
+			gap = min(gap, math.Hypot(p.X-s.Location.X, p.Y-s.Location.Y))
+		}
+		if gap >= world.MinSpacing {
+			return p
+		}
+		if gap > bestGap {
+			best, bestGap = p, gap
+		}
+	}
+	return best
 }
 
 // ServerView is a server as the player knows it: the address and the name,
@@ -300,10 +338,11 @@ func (e *Env) RunState(ctx context.Context, p Player) (*RunView, error) {
 			CPUMHz: r.Gateway.CPUMHz, RAMMB: r.Gateway.RAMMB, ModemMbps: r.Gateway.ModemMbps,
 			StorageMB: r.Gateway.StorageMB, NICCount: r.Gateway.NICCount, Security: r.Gateway.Security,
 		},
-		Software: []SoftwareView{},
-		Known:    e.knownViews(r),
-		Accounts: e.bankViews(r),
-		Shop:     e.shopViews(r),
+		Software:  []SoftwareView{},
+		Known:     e.knownViews(r),
+		Accounts:  e.bankViews(r),
+		Shop:      e.shopViews(r),
+		GatewayAt: e.gatewayAt(r.ID),
 	}
 	// The board is only read here, never dealt: dealing writes, and it is
 	// done when the run starts and whenever a contract moves.

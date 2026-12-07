@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"math"
 	"reflect"
 	"slices"
 	"strings"
@@ -517,5 +518,48 @@ func TestASnapshotSaysHowTheLastRunEnded(t *testing.T) {
 	say(t, env, p, ctx, "run new")
 	if s, err := env.Snapshot(ctx, p); err != nil || s.Run == nil || s.Ended != nil {
 		t.Errorf("with a new run under way: run %+v, ended %+v (%v)", s.Run, s.Ended, err)
+	}
+}
+
+// TestEveryRunHasAGatewayOfItsOwnOnTheMap: a run's gateway stands in a place
+// of its own on the map, the same every time the run is drawn, inside the map
+// and clear of every server in the world.
+func TestEveryRunHasAGatewayOfItsOwnOnTheMap(t *testing.T) {
+	env, p, ctx := start(t)
+	first, err := env.RunState(ctx, p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	again, err := env.RunState(ctx, p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := first.GatewayAt
+	if again.GatewayAt != at {
+		t.Errorf("the gateway moved from %+v to %+v between two looks", at, again.GatewayAt)
+	}
+	if at.X < 0 || at.X > 100 || at.Y < 0 || at.Y > 100 {
+		t.Errorf("the gateway stands off the map at %+v", at)
+	}
+	for _, s := range env.World.Servers {
+		if d := math.Hypot(at.X-s.Location.X, at.Y-s.Location.Y); d < world.MinSpacing {
+			t.Errorf("the gateway at %+v stands %.1f from %s", at, d, s.ID)
+		}
+	}
+	run, err := env.Store.ActiveRun(ctx, p.AccountID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if other := env.gatewayAt(run.ID + 1); other == at {
+		t.Errorf("two runs put their gateways in the same place, %+v", at)
+	}
+	// However many runs there are, none puts its gateway on a server.
+	for id := range int64(200) {
+		g := env.gatewayAt(id)
+		for _, s := range env.World.Servers {
+			if d := math.Hypot(g.X-s.Location.X, g.Y-s.Location.Y); d < world.MinSpacing {
+				t.Fatalf("run %d put its gateway at %+v, %.1f from %s", id, g, d, s.ID)
+			}
+		}
 	}
 }
