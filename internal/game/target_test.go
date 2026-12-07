@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/whiteravens20/darknode/internal/store"
 )
 
 // lastRun is the run state the browser was last sent, or nil.
@@ -227,5 +229,52 @@ func TestLosingRootReachesThePanel(t *testing.T) {
 	}
 	if after == nil || after.Connection != nil || after.Target != nil {
 		t.Errorf("after the connection was cut the run went out as %+v", after)
+	}
+}
+
+// TestTimeLeftGoesOutWhileItRunsDown: the time left on a contract is counted
+// in online time, so each time the loop writes that down it sends the run
+// again to a player holding a deadline, and only to one.
+func TestTimeLeftGoesOutWhileItRunsDown(t *testing.T) {
+	env, now, accounts := engineEnv(t, "agent", "other")
+	out := &recorder{}
+	e := NewEngine(env, out, quietLogger())
+	ctx := context.Background()
+	holder, idle := accounts[0], accounts[1]
+	run, err := env.Store.ActiveRun(ctx, holder)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := env.Store.AddMissions(ctx, []store.Mission{{
+		RunID: run.ID, Kind: MissionSteal, Target: "fort-main", File: "/data/ledger.db",
+		Client: "Somebody", Difficulty: "EASY", Reward: 1200, ReputationGain: 2, Deadline: 72 * GameHour,
+		State: store.MissionAvailable, CreatedAt: env.Now(),
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	missions, err := env.Store.MissionsOfRun(ctx, run.ID)
+	if err != nil || len(missions) != 1 {
+		t.Fatalf("missions: %+v %v", missions, err)
+	}
+	if err := env.Store.AcceptMission(ctx, run.ID, missions[0].ID, 0, env.Now()); err != nil {
+		t.Fatal(err)
+	}
+
+	e.Join(holder)
+	e.Join(idle)
+	for range 12 {
+		*now = now.Add(Tick)
+		e.tick(ctx, Tick, env.Now())
+	}
+	sent := len(out.all())
+	e.refreshDeadlines(ctx, e.flush(ctx))
+	var to []int64
+	for _, s := range out.all()[sent:] {
+		if _, ok := s.delta.(RunDelta); ok {
+			to = append(to, s.account)
+		}
+	}
+	if !slices.Equal(to, []int64{holder}) {
+		t.Errorf("after online time was written down the run went to %v, want only %d", to, holder)
 	}
 }

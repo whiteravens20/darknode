@@ -506,6 +506,21 @@ func (s *Store) LastRun(ctx context.Context, accountID int64) (*EndedRun, error)
 	return &r, nil
 }
 
+// HoldingDeadlines returns those of the given accounts whose active run holds
+// a contract with a deadline: the ones whose time left changes as they play.
+func (s *Store) HoldingDeadlines(ctx context.Context, accountIDs []int64) ([]int64, error) {
+	if len(accountIDs) == 0 {
+		return nil, nil
+	}
+	rows, err := s.pool.Query(ctx, `SELECT DISTINCT r.account_id FROM mission m JOIN run r ON r.id = m.run_id
+		WHERE r.active AND m.state = $2 AND m.deadline > 0 AND r.account_id = ANY($1)
+		ORDER BY r.account_id`, accountIDs, MissionAccepted)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[int64])
+}
+
 // AddExposure adds seconds of online time to the active runs of the given accounts.
 func (s *Store) AddExposure(ctx context.Context, accountIDs []int64, seconds int64) error {
 	if len(accountIDs) == 0 {

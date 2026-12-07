@@ -171,7 +171,7 @@ func (e *Engine) Run(ctx context.Context) {
 		case <-ticker.C:
 			e.tick(ctx, Tick, e.env.Now())
 		case <-flush.C:
-			e.flush(ctx)
+			e.refreshDeadlines(ctx, e.flush(ctx))
 			// The walks after a break-in and the windows on a debt are both
 			// measured in online time, which has just been written down.
 			e.advanceInvestigations(ctx)
@@ -562,11 +562,32 @@ func (e *Engine) TraceView(account int64) *TraceView {
 //
 // A failed write loses the seconds it carried, deliberately: they are worth
 // less than a loop that grows a backlog it can never clear.
-func (e *Engine) flush(ctx context.Context) {
+func (e *Engine) flush(ctx context.Context) []int64 {
+	var counted []int64
 	for seconds, accounts := range e.takeOwed() {
 		if err := e.env.Store.AddExposure(ctx, accounts, seconds); err != nil && ctx.Err() == nil {
 			e.log.Error("count online time", "err", err, "accounts", len(accounts), "seconds", seconds)
+			continue
 		}
+		counted = append(counted, accounts...)
+	}
+	return counted
+}
+
+// refreshDeadlines sends the run state again to the players whose online time
+// was just written down and who hold a contract with a deadline: the time
+// left on it is counted in that online time, and nothing else would tell the
+// browser it went down.
+func (e *Engine) refreshDeadlines(ctx context.Context, accounts []int64) {
+	holding, err := e.env.Store.HoldingDeadlines(ctx, accounts)
+	if err != nil {
+		if ctx.Err() == nil {
+			e.log.Error("read who holds a deadline", "err", err)
+		}
+		return
+	}
+	for _, account := range holding {
+		e.publishRun(ctx, account)
 	}
 }
 
