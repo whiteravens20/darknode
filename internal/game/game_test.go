@@ -90,6 +90,12 @@ software:
     name: Decrypter
     description: Heavy on the processor and the memory.
     versions: [{ version: 1, price: 3000, size_mb: 3, cpu_mhz: 3000, ram_mb: 8192 }]
+  - id: informant
+    name: Informant
+    description: Tells whose investigation it is, and with the second version how far it has come.
+    versions:
+      - { version: 1, price: 2500, size_mb: 1, cpu_mhz: 0, ram_mb: 0 }
+      - { version: 2, price: 6000, size_mb: 2, cpu_mhz: 0, ram_mb: 0 }
 `)},
 		"orgs/academy.yaml": {Data: []byte(`
 id: academy

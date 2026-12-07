@@ -68,3 +68,12 @@ software:
     description: Shows exactly how far a trace has come, hop by hop.
     versions:
       - { version: 1, price: 2000, size_mb: 1, cpu_mhz: 0, ram_mb: 0 }
+
+  # Works by itself, like the TraceMeter: an investigation into one of your
+  # break-ins goes on the status bar while it runs.
+  - id: informant
+    name: Informant
+    description: Tells you who is looking into one of your break-ins; the second version also how far back along your route they have come.
+    versions:
+      - { version: 1, price: 2500, size_mb: 1, cpu_mhz: 0, ram_mb: 0 }
+      - { version: 2, price: 6000, size_mb: 2, cpu_mhz: 0, ram_mb: 0 }

@@ -460,3 +460,124 @@ func TestAPenaltySaysWhatItIsFor(t *testing.T) {
 		t.Errorf("the penalties were told as %q,\nwant %q\nand %q…", said, fine, gear)
 	}
 }
+
+// TestTheInformantTellsWhoAndHowFar: without the Informant nothing is said of
+// a walk until it bites; the first version says whose it is, the second also
+// how far back along the route it has come, and a walk that has lost the
+// trail is no longer told.
+func TestTheInformantTellsWhoAndHowFar(t *testing.T) {
+	env, _, accounts := engineEnv(t, "agent")
+	ctx := context.Background()
+	account := accounts[0]
+	p := Player{AccountID: account, Username: "agent"}
+	run, walk := afterTheBreakIn(t, env, account, walkSetup{
+		target: "home-bank", route: []string{"relay-1", "relay-2"}, severity: 2,
+	})
+	if walk == nil {
+		t.Fatal("no walk was opened")
+	}
+	views := func() []InvestigationView {
+		t.Helper()
+		v, err := env.investigationViews(ctx, mustRun(t, env, account))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	install := func(version int) {
+		t.Helper()
+		if err := env.Store.InstallSoftware(ctx, run.ID, informantTool, version); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if v := views(); v != nil {
+		t.Errorf("without the Informant the run was told %+v", v)
+	}
+	if out := say(t, env, p, ctx, "status"); strings.Contains(out, "Informant") {
+		t.Errorf("status tells of a walk without the Informant:\n%s", out)
+	}
+
+	install(1)
+	if v := views(); len(v) != 1 || v[0] != (InvestigationView{By: "Home Bank"}) {
+		t.Errorf("the first version tells %+v", v)
+	}
+	if out := say(t, env, p, ctx, "status"); !strings.Contains(out, "Home Bank is looking into your break-in") {
+		t.Errorf("status with the first version:\n%s", out)
+	}
+
+	install(2)
+	if v := views(); len(v) != 1 || v[0].Reach == nil || *v[0].Reach != (ReachView{Passed: 0, Relays: 2}) {
+		t.Errorf("the second version tells %+v", v)
+	}
+	if _, err := env.StepInvestigation(ctx, walk, mustRun(t, env, account)); err != nil {
+		t.Fatal(err)
+	}
+	if err := env.Store.SaveInvestigation(ctx, *walk); err != nil {
+		t.Fatal(err)
+	}
+	if v := views(); len(v) != 1 || v[0].Reach == nil || v[0].Reach.Passed != 1 {
+		t.Errorf("a step on, the second version tells %+v", v)
+	}
+	if out := say(t, env, p, ctx, "status"); !strings.Contains(out, "Home Bank, back through 1 of 2 relays") {
+		t.Errorf("status with the second version:\n%s", out)
+	}
+
+	walk.State = store.InvestigationStalled
+	if err := env.Store.SaveInvestigation(ctx, *walk); err != nil {
+		t.Fatal(err)
+	}
+	if v := views(); v == nil || len(v) != 0 {
+		t.Errorf("a walk that lost the trail is still told: %+v", v)
+	}
+	if out := say(t, env, p, ctx, "status"); !strings.Contains(out, "nobody is looking into you") {
+		t.Errorf("status with no walk left:\n%s", out)
+	}
+}
+
+// TestAWatchedWalkIsNewsAtEveryStep: a step that costs the player nothing goes
+// unannounced, unless the player holds the Informant, who sees every step.
+func TestAWatchedWalkIsNewsAtEveryStep(t *testing.T) {
+	for _, watched := range []bool{false, true} {
+		env, _, accounts := engineEnv(t, "agent")
+		out := &recorder{}
+		e := NewEngine(env, out, quietLogger())
+		ctx := context.Background()
+		account := accounts[0]
+		// The target's own log was cleared, but what was done there was loud
+		// enough to be noticed: the walk opens and loses the trail at once,
+		// which costs nothing.
+		run, walk := afterTheBreakIn(t, env, account, walkSetup{
+			target: "fort-main", route: []string{"relay-1", "relay-2"}, wiped: []string{"fort-main"}, severity: 2,
+		})
+		if walk == nil {
+			t.Fatal("no walk was opened")
+		}
+		if watched {
+			if err := env.Store.InstallSoftware(ctx, run.ID, informantTool, 1); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for range 2 {
+			if err := env.Store.AddExposure(ctx, []int64{account}, 100*InvestigationHop); err != nil {
+				t.Fatal(err)
+			}
+			e.advanceInvestigations(ctx)
+		}
+		runs, alerts := 0, 0
+		for _, s := range out.all() {
+			switch s.kind {
+			case DeltaRun:
+				runs++
+			case DeltaAlert:
+				alerts++
+			}
+		}
+		if alerts != 0 {
+			t.Fatalf("watched=%v: the walk was supposed to cost nothing, and sent %d alerts", watched, alerts)
+		}
+		if got := runs > 0; got != watched {
+			t.Errorf("watched=%v: the run state went out %d times", watched, runs)
+		}
+	}
+}

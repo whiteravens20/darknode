@@ -92,6 +92,9 @@ type RunView struct {
 	GatewayAt MapPoint `json:"gateway_at"`
 	// GatewayFiles are the copies on the gateway, as `gateway` lists them.
 	GatewayFiles []GatewayFileView `json:"gateway_files"`
+	// Investigations are the walks following the run's break-ins, for a run
+	// with the Informant; null without it.
+	Investigations []InvestigationView `json:"investigations"`
 }
 
 // MapPoint is a place on the world map, each coordinate from 0 to 100.
@@ -351,6 +354,9 @@ func (e *Env) RunState(ctx context.Context, p Player) (*RunView, error) {
 		GatewayAt: e.gatewayAt(r.ID),
 	}
 	if v.GatewayFiles, err = e.gatewayFileViews(ctx, r); err != nil {
+		return nil, err
+	}
+	if v.Investigations, err = e.investigationViews(ctx, r); err != nil {
 		return nil, err
 	}
 	// The board is only read here, never dealt: dealing writes, and it is

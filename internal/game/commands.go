@@ -283,6 +283,14 @@ func (e *Env) status(ctx context.Context, c cmd) (Result, error) {
 	if len(onGateway) > 0 {
 		lines = append(lines, row("On gateway", strings.Join(onGateway, ", ")))
 	}
+	if views, err := e.investigationViews(ctx, c.run); err == nil && views != nil {
+		if len(views) == 0 {
+			lines = append(lines, row("Informant", "nobody is looking into you"))
+		}
+		for _, v := range views {
+			lines = append(lines, row("Informant", investigationText(v)))
+		}
+	}
 	if tr := run.Trace; tr != nil {
 		if tr.Exact {
 			lines = append(lines, row("Trace",

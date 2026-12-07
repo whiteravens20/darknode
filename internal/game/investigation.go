@@ -365,7 +365,9 @@ func (e *Engine) applyOutcome(ctx context.Context, in store.Investigation, run *
 	for _, text := range out.alerts {
 		e.out.Publish(in.AccountID, DeltaAlert, AlertDelta{Text: text, Kind: KindError})
 	}
-	if changed {
+	// A player with the Informant watches the walk, so every step of it is
+	// news, the one that ends it included.
+	if changed || hasTool(run, informantTool) {
 		// Money or programs moved, so the whole run state goes out again.
 		if view, err := e.env.RunState(ctx, Player{AccountID: in.AccountID}); err == nil {
 			e.out.Publish(in.AccountID, DeltaRun, RunDelta{Run: view})
@@ -402,4 +404,70 @@ func (e *Engine) seizeDearest(ctx context.Context, run *store.Run) (string, erro
 		name = sw.Name
 	}
 	return fmt.Sprintf("%s v%d", name, version), nil
+}
+
+// informantTool is the program that tells a player an investigation is
+// following one of their break-ins: the first version whose it is, the
+// second also how far back along the route it has come.
+const informantTool = "informant"
+
+// InvestigationView is an investigation into one of the run's break-ins, as
+// the Informant tells it.
+type InvestigationView struct {
+	// By is the server whose log the walk set out from.
+	By string `json:"by"`
+	// Reach is how far it has come, which only the second version tells.
+	Reach *ReachView `json:"reach"`
+}
+
+// ReachView is how far back along the route an investigation has come: the
+// relays it has followed the trail through, of those on the route.
+type ReachView struct {
+	Passed int `json:"passed"`
+	Relays int `json:"relays"`
+}
+
+// toolVersion is the newest version of a program the run has, 0 for none.
+func toolVersion(run *store.Run, id string) int {
+	version := 0
+	for _, i := range run.Software {
+		if i.Software == id && i.Version > version {
+			version = i.Version
+		}
+	}
+	return version
+}
+
+// investigationViews are the walks still following the run's break-ins, as
+// the Informant tells them, and nil for a run without it: then nobody is told
+// anything until a walk bites.
+func (e *Env) investigationViews(ctx context.Context, run *store.Run) ([]InvestigationView, error) {
+	version := toolVersion(run, informantTool)
+	if version == 0 {
+		return nil, nil
+	}
+	walks, err := e.Store.InvestigationsOfRun(ctx, run.ID)
+	if err != nil {
+		return nil, err
+	}
+	out := []InvestigationView{}
+	for _, in := range walks {
+		if in.State != store.InvestigationRunning {
+			continue
+		}
+		v := InvestigationView{By: e.serverName(in.Target)}
+		if version >= 2 {
+			v.Reach = &ReachView{Passed: min(in.Position, len(in.Route)), Relays: len(in.Route)}
+		}
+		out = append(out, v)
+	}
+	return out, nil
+}
+
+// investigationText is how the Informant says what it knows of a walk.
+func investigationText(v InvestigationView) string {
+	if v.Reach == nil {
+		return v.By + " is looking into your break-in"
+	}
+	return fmt.Sprintf("%s, back through %d of %d relays", v.By, v.Reach.Passed, v.Reach.Relays)
 }
