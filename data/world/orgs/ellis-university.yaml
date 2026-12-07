@@ -46,3 +46,11 @@ servers:
         content: |
           Proxy log, this term. Rotated at the end of term, kept nowhere
           else: the department pays for the disk out of its own budget.
+      - path: /readers/0412.rec
+        size_mb: 1
+        content: |
+          Reader 0412, third year of law. Borrowing stopped after the third
+          letter about the same four books.
+        fields:
+          - { name: borrowing, value: stopped, wanted: [allowed] }
+          - { name: owed, value: '46.20', wanted: ['0.00'] }

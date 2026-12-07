@@ -15,7 +15,11 @@ test('a contract is taken, done cleanly, and paid', async ({ page }) => {
   let contract = '';
   let target = '';
   let file = '';
-  let steal = true;
+  // What the contract wants done to the file, and for a change, the field
+  // and the value it wants there.
+  let work = '';
+  let field = '';
+  let value = '';
 
   await test.step('a contract comes with the address of its target', async () => {
     await command(page, 'missions');
@@ -28,13 +32,16 @@ test('a contract is taken, done cleanly, and paid', async ({ page }) => {
     expect(contract, 'the board has a contract a new agent can take').not.toBe('');
     await command(page, `mission accept ${contract}`);
     await expect(page.getByText(/Taken on:/)).toBeVisible();
-    const taken = /Taken on: (steal|destroy) (\S+) on .*? at (\d+\.\d+\.\d+\.\d+)/.exec(
-      await terminal(page),
-    );
+    const taken =
+      /Taken on: (?:(steal|destroy) (\S+)|set (\S+) to (.+?) in (\S+)) on .*? at (\d+\.\d+\.\d+\.\d+)/.exec(
+        await terminal(page),
+      );
     expect(taken, 'the contract says what to do and where').not.toBeNull();
-    steal = taken?.[1] === 'steal';
-    file = taken?.[2] ?? '';
-    target = taken?.[3] ?? '';
+    work = taken?.[1] ?? 'change';
+    file = taken?.[2] ?? taken?.[5] ?? '';
+    field = taken?.[3] ?? '';
+    value = taken?.[4] ?? '';
+    target = taken?.[6] ?? '';
     expect(file).toMatch(/^\//);
     expect(target).toMatch(/^\d+\./);
   });
@@ -51,14 +58,17 @@ test('a contract is taken, done cleanly, and paid', async ({ page }) => {
   });
 
   await test.step('the work is done', async () => {
-    if (steal) {
+    if (work === 'steal') {
       await command(page, `cp ${file}`);
       await expect(page.getByText(new RegExp(`${file} is on your gateway`))).toBeVisible({
         timeout: 30_000,
       });
-    } else {
+    } else if (work === 'destroy') {
       await command(page, `rm ${file}`);
       await expect(page.getByText(new RegExp(`${file} is gone`))).toBeVisible();
+    } else {
+      await command(page, `edit ${file} ${field}="${value}"`);
+      await expect(page.getByText(`${field} in ${file} now reads "${value}".`)).toBeVisible();
     }
   });
 

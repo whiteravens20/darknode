@@ -38,3 +38,12 @@ servers:
         content: |
           Fourth-quarter forecast, not yet public. Revenue down eleven per
           cent on the guidance given to the market in August.
+      - path: /staff/0193.rec
+        size_mb: 1
+        sensitive: true
+        content: |
+          Personnel file 0193: a test engineer on the Kestrel programme,
+          suspended while somebody works out who took what home.
+        fields:
+          - { name: status, value: suspended, wanted: [cleared, dismissed] }
+          - { name: clearance, value: none, wanted: [Kestrel] }

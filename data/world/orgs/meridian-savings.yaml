@@ -34,6 +34,15 @@ servers:
           Third-quarter audit: passed. One finding, carried over from last
           year: the proxy and the firewall are managed by the same team, so
           one careless change opens both.
+      - path: /credit/customer-5508.rec
+        size_mb: 1
+        sensitive: true
+        content: |
+          Credit file of customer 5508, a builder with two lorries and a
+          dispute with the bank over the second one.
+        fields:
+          - { name: rating, value: D, wanted: [A, B] }
+          - { name: blocked, value: 'yes', wanted: ['no'] }
 
   # The branch terminal: the weak point of a bank that is otherwise hard, and
   # the first machine a new agent can really take. A bank notices quickly,
@@ -58,3 +67,15 @@ servers:
         content: |
           Terminal 11, branch 4. Connected to the main system twice a day,
           which is also how often anybody looks at this log.
+      # A record: its fields are what `cat` shows under the text, and what a
+      # contract may ask to have changed. The first one a new agent can reach.
+      - path: /loans/application-3321.rec
+        size_mb: 1
+        sensitive: true
+        content: |
+          Loan application 3321, for a used delivery van, over four years. The
+          applicant has banked here for eleven years. Refused by the branch
+          manager on the morning it came in.
+        fields:
+          - { name: decision, value: refused, wanted: [approved] }
+          - { name: rate, value: '14.9', wanted: ['4.9'] }

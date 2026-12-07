@@ -76,8 +76,8 @@ servers:
           The way in has layers, and the server decides their order: the proxy
           first, then the firewall, then the password. `tools` lists your
           programs and `run <program>` sets one to work. The password layer is
-          what gives you root, and root is what lets you read, copy and
-          destroy.
+          what gives you root, and root is what lets you read, copy, change
+          and destroy.
 
           A monitor is not a layer in the way. It makes the trace against you
           much faster, and MonitorMask hides you from it — run it first, and
@@ -162,7 +162,8 @@ servers:
           A government or a bank reads a log the same day. A university takes a
           term, and an internet provider longer still. What you did matters
           too: reading something somebody marked sensitive is one thing,
-          taking a copy worse, destroying it worse again.
+          taking a copy worse, changing a record or destroying a file worse
+          again.
 
           A break-in with every log cleared and nothing loud done is silence.
           That is what clean means here.
@@ -172,13 +173,14 @@ servers:
           WORK, MONEY, AND WHAT YOU OWE
 
           `missions` is the board: a few contracts at a time, each naming a
-          machine and a file. `mission accept <#>` takes one on, and it comes
-          with the address of its target. `mission submit <#>` delivers it,
-          and `mission abandon <#>` drops it — whoever was paying remembers
-          that.
+          machine and a file on it. `mission accept <#>` takes one on, and it
+          comes with the address of its target. `mission submit <#>` delivers
+          it, and `mission abandon <#>` drops it — whoever was paying
+          remembers that.
 
           A contract is done by doing it. For a theft, the copy has to be on
-          your gateway; for a destruction, the file has to be gone. Either must
+          your gateway; for a destruction, the file has to be gone; for a
+          change, the record has to read what the client asked for. Each must
           have happened after you took the contract on: taking the file first
           and the contract afterwards counts for nothing.
 
@@ -187,6 +189,12 @@ servers:
           destroys one, and that is yours alone: nobody else's world changes.
           A file somebody marked sensitive needs FileCopier to take and
           FileShredder to destroy. You start with both.
+
+          Some files are records: `cat` shows their fields under what they
+          say. `edit <path> <field>=<value>` writes a new value into one, with
+          root and no program; put the value in double quotes when it has a
+          space in it. Like a destruction, a change is yours alone, and it
+          weighs as much when somebody looks into what you did.
 
           Harder work asks for a name you have earned, and pays for it. A
           contract with a deadline counts it in the time you spend playing, not

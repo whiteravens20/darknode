@@ -93,6 +93,38 @@ func TestPracticeServerIsGentle(t *testing.T) {
 	if len(practice.Files) == 0 {
 		t.Error("the practice machine has nothing to read")
 	}
+	// Nobody investigates the practice machine, so nothing on it may be
+	// worth a contract: no file to take or destroy, no record to change.
+	for _, f := range practice.Files {
+		if f.Sensitive {
+			t.Errorf("the practice machine holds %s, which a contract could ask for", f.Path)
+		}
+		for _, field := range f.Fields {
+			if len(field.Wanted) > 0 {
+				t.Errorf("the practice machine holds %s, whose %s a contract could ask to change", f.Path, field.Name)
+			}
+		}
+	}
+}
+
+// TestANewAgentCanBeAskedToChangeARecord keeps a record within reach of the
+// first board: on a machine a new agent knows, and in the first band of
+// contracts, which draws from security one and two.
+func TestANewAgentCanBeAskedToChangeARecord(t *testing.T) {
+	w := load(t)
+	for _, s := range w.Start.Links {
+		if s.Type().Public() || s.Type() == world.TypeDarkNodeTest || s.Security > 2 {
+			continue
+		}
+		for _, f := range s.Files {
+			for _, field := range f.Fields {
+				if len(field.Wanted) > 0 {
+					return
+				}
+			}
+		}
+	}
+	t.Error("no machine a new agent knows holds a record the first board could ask to change")
 }
 
 // load reads the catalogue that ships, failing the test if it does not.

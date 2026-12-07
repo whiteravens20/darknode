@@ -25,9 +25,10 @@ test('the contracts, the bank and the programs are in the panel', async ({ page 
       .filter({ has: page.getByRole('button', { name: 'Accept' }) })
       .first();
     const text = await offer.innerText();
-    const found = /#(\d+)\s+((?:steal|destroy) \S+)[\s\S]*?\non ([^\n]+?)(?: \(| ·|\n|$)/.exec(
-      text,
-    );
+    const found =
+      /#(\d+)\s+((?:steal|destroy) \S+|set \S+ to [^\n]+? in \S+)[\s\S]*?\non ([^\n]+?)(?: \(| ·|\n|$)/.exec(
+        text,
+      );
     if (!found) throw new Error(`no number, work and target in:\n${text}`);
     const [, number, work, target] = found;
     await offer.getByRole('button', { name: 'Accept' }).click();
