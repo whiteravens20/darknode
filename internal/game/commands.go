@@ -792,6 +792,9 @@ func (e *Env) runTool(ctx context.Context, c cmd) (Result, error) {
 	if version == 0 {
 		return e.missingTool(sw.ID), nil
 	}
+	if _, opens := toolLayer[sw.ID]; !opens {
+		return errorResult(fmt.Sprintf("%s is not run against a server: it works by itself.", sw.Name)), nil
+	}
 
 	tool, err := live.StartTool(c.p.AccountID, run, sw, version)
 	switch {

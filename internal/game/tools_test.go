@@ -590,3 +590,13 @@ func TestTheBrowserHearsWhenRootLapses(t *testing.T) {
 		}
 	}
 }
+
+// TestAProgramThatWorksByItselfIsNotRun: a program that opens no layer — the
+// probe, the meter, the Informant — is not set against a server, and `run`
+// says so instead of naming a layer that is not there.
+func TestAProgramThatWorksByItselfIsNotRun(t *testing.T) {
+	env, p, ctx := start(t)
+	if out := say(t, env, p, ctx, "run address_probe"); !strings.Contains(out, "AddressProbe is not run against a server: it works by itself.") {
+		t.Errorf("running the probe:\n%s", out)
+	}
+}
