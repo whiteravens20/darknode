@@ -43,7 +43,7 @@ export function App() {
   return (
     <div className="flex h-screen flex-col bg-neutral-950 text-neutral-200">
       <StatusBar username={username} snapshot={snapshot} status={status} />
-      <Terminal onSignedOut={signedOut} alerts={alerts} />
+      <Terminal onSignedOut={signedOut} alerts={alerts} run={snapshot?.run ?? null} />
     </div>
   );
 }

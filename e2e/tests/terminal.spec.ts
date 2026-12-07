@@ -66,4 +66,40 @@ test('the keyboard stays in the command line, and the screen can be copied', asy
     await page.getByText(/ADDRESS\s+NAME/).click();
     await expect(field).toBeFocused();
   });
+
+  await test.step('Tab finishes a word, and the line says what the command needs', async () => {
+    await page.keyboard.type('con');
+    await page.keyboard.press('Tab');
+    await expect(field).toHaveValue('connect ');
+    await expect(field).toHaveAccessibleDescription(
+      'connect <ip> — connect to a server through your route',
+    );
+
+    // Two known addresses begin the same way: Tab goes as far as they agree
+    // and names both.
+    await page.keyboard.type('10.0.0.');
+    await page.keyboard.press('Tab');
+    await expect(field).toHaveValue('connect 10.0.0.');
+    await expect(field).toHaveAccessibleDescription(/10\.0\.0\.1\s+10\.0\.0\.2/);
+    await page.keyboard.type('2');
+    await page.keyboard.press('Tab');
+    await expect(field).toHaveValue('connect 10.0.0.2 ');
+    await expect(field).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(page.getByTitle('Connection')).toHaveText(/^on DarkNode Handbook/);
+
+    await page.keyboard.type('run p');
+    await page.keyboard.press('Tab');
+    await expect(field).toHaveValue('run pass_breaker ');
+    await field.fill('');
+
+    await page.keyboard.type('disconnect');
+    await page.keyboard.press('Enter');
+    await expect(page.getByTitle('Connection')).toHaveText('not connected');
+    await page.keyboard.type('ls');
+    await expect(field).toHaveAccessibleDescription(
+      'ls — the files on the server you are on · needs a connection: `connect <ip>`',
+    );
+    await field.fill('');
+  });
 });

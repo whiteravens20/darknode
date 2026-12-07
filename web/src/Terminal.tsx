@@ -1,7 +1,8 @@
 // Copyright (C) 2026 White Ravens. AGPL-3.0-only with an additional term; see LICENSE and NOTICE.
 
 import { useEffect, useRef, useState } from 'react';
-import { ApiError, api, type AlertDelta, type Line } from './api';
+import { ApiError, api, type AlertDelta, type CommandInfo, type Line, type RunState } from './api';
+import { CLIENT_COMMANDS, complete, hint } from './complete';
 
 const WELCOME: Line[] = [
   { text: 'DarkNode', kind: 'head' },
@@ -18,22 +19,35 @@ const kindClass: Record<string, string> = {
 };
 
 /** Commands the terminal answers itself, without asking the server. */
-const CLIENT_COMMANDS = new Set(['clear', 'history', 'logout']);
+const LOCAL = new Set(CLIENT_COMMANDS.map((c) => c.name));
 
 export function Terminal({
   onSignedOut,
   alerts,
+  run: state,
 }: {
   onSignedOut: () => void;
   alerts: AlertDelta[];
+  run: RunState | null;
 }) {
   const [lines, setLines] = useState<Line[]>(WELCOME);
   const [input, setInput] = useState('');
   const [busy, setBusy] = useState(false);
   const [history, setHistory] = useState<string[]>([]);
   const [historyAt, setHistoryAt] = useState<number | null>(null);
+  const [commands, setCommands] = useState<CommandInfo[]>([]);
+  const [options, setOptions] = useState<string[]>([]);
   const bottom = useRef<HTMLDivElement>(null);
   const field = useRef<HTMLInputElement>(null);
+
+  // How each command is written and what it needs, for completing a line and
+  // hinting at it. Without the list the terminal still works, only unhelped.
+  useEffect(() => {
+    void api
+      .commands()
+      .then(setCommands)
+      .catch(() => {});
+  }, []);
 
   useEffect(() => {
     bottom.current?.scrollIntoView({ block: 'end' });
@@ -64,6 +78,7 @@ export function Terminal({
   async function submit(raw: string) {
     const line = raw.trim();
     setInput('');
+    setOptions([]);
     setHistoryAt(null);
     if (line === '') return;
     setHistory((h) => (h[h.length - 1] === line ? h : [...h, line]));
@@ -93,7 +108,7 @@ export function Terminal({
     print([{ text: `> ${line}` }]);
 
     const word = line.split(/\s+/)[0]?.toLowerCase() ?? '';
-    if (CLIENT_COMMANDS.has(word)) {
+    if (LOCAL.has(word)) {
       await clientCommand(word);
       return word !== 'logout';
     }
@@ -138,6 +153,14 @@ export function Terminal({
   }
 
   function onKeyDown(event: React.KeyboardEvent<HTMLInputElement>) {
+    if (event.key === 'Tab') {
+      // Tab finishes the word, and never takes the keyboard out of the line.
+      event.preventDefault();
+      const done = complete(input, commands, state);
+      setInput(done.line);
+      setOptions(done.options);
+      return;
+    }
     if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
       event.preventDefault();
       if (history.length === 0) return;
@@ -193,10 +216,30 @@ export function Terminal({
           value={input}
           spellCheck={false}
           autoComplete="off"
-          onChange={(e) => setInput(e.target.value)}
+          onChange={(e) => {
+            setInput(e.target.value);
+            setOptions([]);
+          }}
           onKeyDown={onKeyDown}
+          aria-describedby="command-hint"
         />
       </form>
+      <p
+        id="command-hint"
+        className="mt-1 h-4 overflow-hidden pl-4 text-xs text-ellipsis whitespace-pre text-neutral-500"
+      >
+        {options.length > 0 ? options.join('   ') : <HintText {...hint(input, commands, state)} />}
+      </p>
     </div>
+  );
+}
+
+/** HintText is the usage line, with what is missing in the colour of a warning. */
+function HintText({ usage, needs }: { usage: string; needs: string }) {
+  return (
+    <>
+      {usage}
+      {needs !== '' && <span className="text-amber-300">{` · ${needs}`}</span>}
+    </>
   );
 }
