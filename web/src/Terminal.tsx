@@ -34,6 +34,12 @@ const LOCAL = new Set(CLIENT_COMMANDS.map((c) => c.name));
 export interface TerminalHandle {
   /** send runs a line as if it had been typed, for a click elsewhere on the page. */
   send: (line: string) => void;
+  /**
+   * focus brings the keyboard back to the command line, for a click elsewhere
+   * that sends nothing. A selection on the page is left alone, so that it can
+   * still be copied.
+   */
+  focus: () => void;
 }
 
 export function Terminal({
@@ -119,7 +125,12 @@ export function Terminal({
     field.current?.focus();
     enqueue(line);
   }
-  useImperativeHandle(ref, () => ({ send }));
+  useImperativeHandle(ref, () => ({
+    send,
+    focus: () => {
+      if (window.getSelection()?.isCollapsed ?? true) field.current?.focus();
+    },
+  }));
 
   function enqueue(line: string) {
     setHistory((h) => (h[h.length - 1] === line ? h : [...h, line]));

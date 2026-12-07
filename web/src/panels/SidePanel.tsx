@@ -18,8 +18,21 @@ type TabId = (typeof TABS)[number]['id'];
  * a connection brings its tab up and closing it brings the servers back, which
  * is where the next click is. The panel can be put away, for a table wider
  * than the terminal beside it.
+ *
+ * A click in the panel gives the keyboard back to the command line, as a click
+ * on the terminal does, even one that sends nothing: after picking a tab, the
+ * next thing typed is a command. A button pressed from the keyboard keeps it,
+ * so that the panel can still be walked with Tab.
  */
-export function SidePanel({ run, onCommand }: { run: RunState; onCommand: Command }) {
+export function SidePanel({
+  run,
+  onCommand,
+  onFocusLine,
+}: {
+  run: RunState;
+  onCommand: Command;
+  onFocusLine: () => void;
+}) {
   const [tab, setTab] = useState<TabId>('servers');
   const [hidden, setHidden] = useState(false);
   const target = run.connection?.target.ip ?? null;
@@ -30,7 +43,10 @@ export function SidePanel({ run, onCommand }: { run: RunState; onCommand: Comman
       <button
         type="button"
         aria-label="Show the panel"
-        onClick={() => setHidden(false)}
+        onClick={(event) => {
+          setHidden(false);
+          if (event.detail > 0) onFocusLine();
+        }}
         className="w-6 shrink-0 border-l border-neutral-800 font-mono text-xs text-neutral-500 hover:bg-neutral-900 hover:text-emerald-300"
       >
         «
@@ -40,6 +56,9 @@ export function SidePanel({ run, onCommand }: { run: RunState; onCommand: Comman
   return (
     <aside
       aria-label="Panel"
+      onClick={(event) => {
+        if (event.detail > 0) onFocusLine();
+      }}
       className="flex w-[26rem] shrink-0 flex-col border-l border-neutral-800 font-mono text-sm"
     >
       <div role="tablist" aria-label="Panels" className="flex border-b border-neutral-800">

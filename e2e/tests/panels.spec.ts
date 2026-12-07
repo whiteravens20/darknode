@@ -91,4 +91,18 @@ test('the panel sends the commands a player would type', async ({ page }) => {
     await page.getByRole('button', { name: 'Show the panel' }).click();
     await expect(panel).toBeVisible();
   });
+
+  await test.step('a click in the panel that sends nothing gives the keyboard back too', async () => {
+    // Picking a tab sends no command, and the next thing typed still is one.
+    await panel.getByRole('tab', { name: 'Connection' }).click();
+    await page.keyboard.type('whoami');
+    await page.keyboard.press('Enter');
+    await expect(screen(page).getByText('> whoami')).toBeVisible();
+    // So does putting the panel away and bringing it back.
+    await panel.getByRole('button', { name: 'Hide the panel' }).click();
+    await page.getByRole('button', { name: 'Show the panel' }).click();
+    await page.keyboard.type('help');
+    await page.keyboard.press('Enter');
+    await expect(screen(page).getByText('> help')).toBeVisible();
+  });
 });
