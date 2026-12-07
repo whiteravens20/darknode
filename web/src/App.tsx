@@ -120,6 +120,11 @@ function StatusBar({
               {traceText(run.trace)}
             </span>
           )}
+          {run.investigations && run.investigations.length > 0 && (
+            <span title="Investigations" className="text-rose-300">
+              {run.investigations.map(investigationText).join(' · ')}
+            </span>
+          )}
           {run.connection && run.connection.tools.length > 0 && (
             <span title="Running programs" className="text-neutral-400">
               {run.connection.tools
@@ -137,6 +142,13 @@ function StatusBar({
       </span>
     </header>
   );
+}
+
+/** investigationText is what the status bar says the Informant knows of a walk. */
+function investigationText(investigation: NonNullable<RunState['investigations']>[number]): string {
+  const reach = investigation.reach;
+  if (reach === null) return `investigated by ${investigation.by}`;
+  return `investigated by ${investigation.by}: ${reach.passed} of ${reach.relays} relays`;
 }
 
 /** traceText is what the status bar says about the trace. */

@@ -227,6 +227,11 @@ export interface RunState {
   gateway_at: { x: number; y: number };
   /** gateway_files are the copies on the gateway, as `gateway` lists them. */
   gateway_files: GatewayFile[];
+  /**
+   * investigations are the walks following the run's break-ins, for a run
+   * with the Informant; null without it.
+   */
+  investigations: Investigation[] | null;
 }
 
 /**
@@ -258,6 +263,14 @@ export interface Evidence {
   held: boolean;
   /** price is what another copy costs, once none is held. */
   price: number;
+}
+
+/** Investigation is a walk following one of the run's break-ins, as the Informant tells it. */
+export interface Investigation {
+  /** by is the server whose log the walk set out from. */
+  by: string;
+  /** reach is how far back along the route it has come; the second version tells it. */
+  reach: { passed: number; relays: number } | null;
 }
 
 /** GatewayFile is a copy on the player's gateway, and where it was taken from. */
