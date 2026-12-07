@@ -26,6 +26,12 @@ test('the keyboard stays in the command line, and the screen can be copied', asy
     await page.keyboard.press('Enter');
     await expect(page.getByText(/ADDRESS\s+NAME/)).toBeVisible();
     await expect(field).toBeFocused();
+
+    // The columns line up, the longest name included: the branch terminal's
+    // name once pushed what came after it out of line.
+    const rows = (await terminal(page)).split('\n').filter((l) => l.includes('not probed'));
+    expect(rows.length).toBeGreaterThan(1);
+    expect(new Set(rows.map((l) => l.indexOf('not probed'))).size).toBe(1);
   });
 
   await test.step('a line sent while another is still answered waits its turn', async () => {

@@ -206,32 +206,32 @@ func (e *Env) missions(ctx context.Context, c cmd) (Result, error) {
 		return Result{}, err
 	}
 
-	board := Result{Lines: []Line{{
-		Text: fmt.Sprintf("  %-3s %-34s %-24s %9s %s", "#", "WORK", "TARGET", "PAYS", "NEEDS"),
-		Kind: KindHead,
-	}}}
-	var yours []Line
+	// The contracts on offer and the player's own share one set of columns,
+	// so the two parts of the board line up with each other.
+	var offered, yours [][]string
 	for i, m := range missions {
-		number := i + 1
+		row := []string{fmt.Sprint(i + 1), e.missionWork(m), e.serverName(m.Target), "$" + money(m.Reward)}
 		switch m.State {
 		case store.MissionAvailable:
-			board.Lines = append(board.Lines, Line{
-				Text: fmt.Sprintf("  %-3d %-34s %-24s %9s rep %d", number,
-					e.missionWork(m), e.serverName(m.Target), "$"+money(m.Reward), m.ReputationRequired),
-			})
+			offered = append(offered, append(row, fmt.Sprintf("rep %d", m.ReputationRequired)))
 		case store.MissionAccepted:
-			yours = append(yours, Line{
-				Text: fmt.Sprintf("  %-3d %-34s %-24s %9s %s", number,
-					e.missionWork(m), e.serverName(m.Target), "$"+money(m.Reward), e.missionLeft(m, c.run)),
-			})
+			yours = append(yours, append(row, e.missionLeft(m, c.run)))
 		}
 	}
-	if len(board.Lines) == 1 {
+	rows := append([][]string{{"#", "WORK", "TARGET", "PAYS", "NEEDS"}}, offered...)
+	text := columns(append(rows, yours...), 3)
+	board := Result{Lines: []Line{{Text: text[0], Kind: KindHead}}}
+	for _, t := range text[1 : 1+len(offered)] {
+		board.Lines = append(board.Lines, Line{Text: t})
+	}
+	if len(offered) == 0 {
 		board.Lines = append(board.Lines, Line{Text: "  Nothing on the board.", Kind: KindDim})
 	}
 	if len(yours) > 0 {
 		board.Lines = append(board.Lines, Line{Text: "YOURS", Kind: KindHead})
-		board.Lines = append(board.Lines, yours...)
+		for _, t := range text[1+len(offered):] {
+			board.Lines = append(board.Lines, Line{Text: t})
+		}
 	}
 	board.Lines = append(board.Lines,
 		Line{Text: fmt.Sprintf("  rep %d. `mission accept <#>`, `mission submit <#>`, `mission abandon <#>`.",

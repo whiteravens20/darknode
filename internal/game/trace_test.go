@@ -459,3 +459,25 @@ func TestTheKickOpensAnInvestigation(t *testing.T) {
 		t.Errorf("the walk goes %v, want %v", walks[0].Route, want)
 	}
 }
+
+// TestALongNameKeepsTheTraceListInColumns: the branch terminal's name is
+// longer than the width the list once set aside for a name, which pushed its
+// cost out of line with the others.
+func TestALongNameKeepsTheTraceListInColumns(t *testing.T) {
+	target := server("Meridian Savings, Branch Terminal", world.TypeBank, 2, false, false, false)
+	var starts []int
+	for _, l := range traceAgainst(target, 2, 1, false).lines(true) {
+		if strings.HasSuffix(l.Text, "trace-s") {
+			starts = append(starts, at(l.Text, "trace-s"))
+		}
+	}
+	if len(starts) != 4 {
+		t.Fatalf("%d lines of the route, want 4: the target, two relays and the gateway", len(starts))
+	}
+	for _, s := range starts[1:] {
+		if s != starts[0] {
+			t.Errorf("the costs end at different places: %v", starts)
+			break
+		}
+	}
+}

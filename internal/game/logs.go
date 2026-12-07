@@ -98,10 +98,7 @@ func (e *Env) logCmd(ctx context.Context, c cmd) (Result, error) {
 			{Text: fmt.Sprintf("Nothing of yours in the log on %s.", c.conn.Target.Name), Kind: KindOK},
 		}}, nil
 	}
-	out := Result{Lines: []Line{{
-		Text: fmt.Sprintf("  %-19s %-9s %-16s %s", "WHEN", "WHAT", "FROM", "STATE"),
-		Kind: KindHead,
-	}}}
+	var rows [][]string
 	for _, entry := range entries {
 		from := entry.SourceIP
 		if from == "" {
@@ -111,11 +108,9 @@ func (e *Env) logCmd(ctx context.Context, c cmd) (Result, error) {
 		if entry.Wiped() {
 			state = fmt.Sprintf("cleared with v%d", entry.WipedWith)
 		}
-		out.Lines = append(out.Lines, Line{
-			Text: fmt.Sprintf("  %-19s %-9s %-16s %s",
-				FormatWorldTime(entry.WorldTime), entry.Action, from, state),
-		})
+		rows = append(rows, []string{FormatWorldTime(entry.WorldTime), entry.Action, from, state})
 	}
+	out := Result{Lines: tableLines([]string{"WHEN", "WHAT", "FROM", "STATE"}, KindHead, rows)}
 	out.Lines = append(out.Lines, Line{
 		Text: "  These lines are the only evidence you were here. `log wipe` clears them.",
 		Kind: KindDim,

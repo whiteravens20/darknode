@@ -189,14 +189,18 @@ func (e *Env) live() (*Engine, error) {
 
 func (e *Env) help(_ context.Context, _ cmd) (Result, error) {
 	r := Result{Lines: []Line{{Text: "COMMANDS", Kind: KindHead}}}
+	var rows [][]string
 	for _, c := range commands {
-		r.Lines = append(r.Lines, Line{Text: fmt.Sprintf("  %-14s %s", c.usage, c.summary)})
+		rows = append(rows, []string{c.usage, c.summary})
 	}
-	r.Lines = append(r.Lines,
-		Line{Text: fmt.Sprintf("  %-14s %s", "clear", "clear the screen")},
-		Line{Text: fmt.Sprintf("  %-14s %s", "history", "the commands you typed")},
-		Line{Text: fmt.Sprintf("  %-14s %s", "logout", "sign out")},
+	rows = append(rows,
+		[]string{"clear", "clear the screen"},
+		[]string{"history", "the commands you typed"},
+		[]string{"logout", "sign out"},
 	)
+	for _, t := range columns(rows) {
+		r.Lines = append(r.Lines, Line{Text: t})
+	}
 	return r, nil
 }
 
@@ -291,10 +295,7 @@ func routeText(route []ServerView) string {
 }
 
 func (e *Env) servers(_ context.Context, c cmd) (Result, error) {
-	out := Result{Lines: []Line{{
-		Text: fmt.Sprintf("  %-16s %-31s %s", "ADDRESS", "NAME", "WHAT YOU KNOW OF IT"),
-		Kind: KindHead,
-	}}}
+	var rows [][]string
 	for _, k := range c.run.Known {
 		s, ok := e.World.ServerByID(k.Server)
 		if !ok {
@@ -307,10 +308,9 @@ func (e *Env) servers(_ context.Context, c cmd) (Result, error) {
 		if c.run.HasRoot(s.ID) {
 			known += " — you hold root here"
 		}
-		out.Lines = append(out.Lines, Line{
-			Text: fmt.Sprintf("  %-16s %-31s %s", s.IP, s.Name, known),
-		})
+		rows = append(rows, []string{s.IP.String(), s.Name, known})
 	}
+	out := Result{Lines: tableLines([]string{"ADDRESS", "NAME", "WHAT YOU KNOW OF IT"}, KindHead, rows)}
 	out.Lines = append(out.Lines, Line{Text: "  `probe <ip>` tells you what stands in the way.", Kind: KindDim})
 	return out, nil
 }
@@ -593,10 +593,7 @@ func (e *Env) ls(ctx context.Context, c cmd) (Result, error) {
 	if len(files) == 0 {
 		return Result{Lines: []Line{{Text: "Nothing on this machine.", Kind: KindDim}}}, nil
 	}
-	out := Result{Lines: []Line{{
-		Text: fmt.Sprintf("  %-28s %8s  %s", "PATH", "SIZE", "WHAT IT IS"),
-		Kind: KindHead,
-	}}}
+	var rows [][]string
 	for _, f := range files {
 		var marks []string
 		if f.Sensitive {
@@ -612,11 +609,9 @@ func (e *Env) ls(ctx context.Context, c cmd) (Result, error) {
 		if len(marks) > 0 {
 			what = strings.Join(marks, ", ")
 		}
-		out.Lines = append(out.Lines, Line{
-			Text: fmt.Sprintf("  %-28s %6d MB  %s", f.Path, f.SizeMB, what),
-		})
+		rows = append(rows, []string{f.Path, fmt.Sprintf("%d MB", f.SizeMB), what})
 	}
-	return out, nil
+	return Result{Lines: tableLines([]string{"PATH", "SIZE", "WHAT IT IS"}, KindHead, rows, 1)}, nil
 }
 
 func (e *Env) cat(ctx context.Context, c cmd) (Result, error) {
@@ -710,10 +705,7 @@ func (e *Env) links(_ context.Context, c cmd) (Result, error) {
 
 	// The register holds every organisation with an address; what it does not
 	// hand out is the address itself, unless this run already has it.
-	out := Result{Lines: []Line{
-		{Text: fmt.Sprintf("THE REGISTER — page %d of %d", page, pages), Kind: KindHead},
-		{Text: fmt.Sprintf("  %-32s %-16s %s", "ORGANISATION", "ADDRESS", "KIND"), Kind: KindDim},
-	}}
+	var rows [][]string
 	for _, org := range e.World.Orgs[(page-1)*registerPage : min(page*registerPage, len(e.World.Orgs))] {
 		address := "—"
 		for _, s := range org.Servers {
@@ -722,10 +714,10 @@ func (e *Env) links(_ context.Context, c cmd) (Result, error) {
 				break
 			}
 		}
-		out.Lines = append(out.Lines, Line{
-			Text: fmt.Sprintf("  %-32s %-16s %s", org.Name, address, org.Type),
-		})
+		rows = append(rows, []string{org.Name, address, string(org.Type)})
 	}
+	out := Result{Lines: []Line{{Text: fmt.Sprintf("THE REGISTER — page %d of %d", page, pages), Kind: KindHead}}}
+	out.Lines = append(out.Lines, tableLines([]string{"ORGANISATION", "ADDRESS", "KIND"}, KindDim, rows)...)
 	if page < pages {
 		out.Lines = append(out.Lines, Line{Text: fmt.Sprintf("  `links %d` for the next page.", page+1), Kind: KindDim})
 	}
@@ -738,10 +730,7 @@ func (e *Env) links(_ context.Context, c cmd) (Result, error) {
 const newRunWord = "new"
 
 func (e *Env) tools(_ context.Context, c cmd) (Result, error) {
-	out := Result{Lines: []Line{{
-		Text: fmt.Sprintf("  %-16s %-20s %s", "PROGRAM", "NAME", "WHAT IT DOES"),
-		Kind: KindHead,
-	}}}
+	var rows [][]string
 	for _, i := range c.run.Software {
 		sw, ok := e.World.SoftwareByID(i.Software)
 		if !ok {
@@ -751,10 +740,9 @@ func (e *Env) tools(_ context.Context, c cmd) (Result, error) {
 		if layer := toolLayer[sw.ID]; layer != "" {
 			does = fmt.Sprintf("opens the %s layer", layer)
 		}
-		out.Lines = append(out.Lines, Line{
-			Text: fmt.Sprintf("  %-16s %-20s %s", sw.ID, fmt.Sprintf("%s v%d", sw.Name, i.Version), does),
-		})
+		rows = append(rows, []string{sw.ID, fmt.Sprintf("%s v%d", sw.Name, i.Version), does})
 	}
+	out := Result{Lines: tableLines([]string{"PROGRAM", "NAME", "WHAT IT DOES"}, KindHead, rows)}
 	out.Lines = append(out.Lines,
 		Line{Text: fmt.Sprintf("  At most %d run at once, and they share the processor: two take twice as long each.",
 			maxParallel(c.run.Gateway)), Kind: KindDim},

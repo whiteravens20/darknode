@@ -215,15 +215,16 @@ func (t *trace) lines(exact bool) []Line {
 		{Text: fmt.Sprintf("  %.1f%% of the way, standing on %s", v.Progress*100, v.HopName)},
 		{Text: fmt.Sprintf("  %.1f s to your gateway at this rate", v.Left)},
 	}
+	rows := make([][]string, 0, len(t.hops))
 	for i, h := range t.hops {
 		mark := "  "
 		if i == v.Hop {
 			mark = "→ "
 		}
-		out = append(out, Line{
-			Text: fmt.Sprintf("  %s%-32s %5.1f trace-s", mark, h.name, h.cost),
-			Kind: KindDim,
-		})
+		rows = append(rows, []string{mark + h.name, fmt.Sprintf("%.1f trace-s", h.cost)})
+	}
+	for _, text := range columns(rows, 1) {
+		out = append(out, Line{Text: text, Kind: KindDim})
 	}
 	return out
 }
