@@ -14,40 +14,65 @@ export function GatewayPanel({ run, onCommand }: { run: RunState; onCommand: Com
   return (
     <div className="space-y-4">
       <Hardware gateway={run.gateway} />
-      <Processors run={run} onCommand={onCommand} />
+      <Upgrades run={run} onCommand={onCommand} />
       <Contents run={run} onCommand={onCommand} />
     </div>
   );
 }
 
 /**
- * Processors are the faster ones the shop sells. The processor sets the pace
- * of every program, so it is bought here, beside the hardware it replaces;
- * spending money asks first.
+ * Upgrades are the bigger parts the shop sells: faster processors, which set
+ * the pace of every program, and more memory, which lets more run at once.
+ * They are bought here, beside the hardware they replace; spending money asks
+ * first.
  */
-function Processors({ run, onCommand }: { run: RunState; onCommand: Command }) {
-  if (run.processors.length === 0) return null;
+function Upgrades({ run, onCommand }: { run: RunState; onCommand: Command }) {
   const clean = run.accounts.find((a) => a.primary)?.clean ?? 0;
+  const kinds = [
+    {
+      id: 'processors',
+      heading: 'Faster processors',
+      word: 'cpu',
+      offers: run.upgrades.cpu,
+      size: (mhz: number) => `${(mhz / 1000).toFixed(1)} GHz`,
+      thing: (mhz: number) => `a ${(mhz / 1000).toFixed(1)} GHz processor`,
+    },
+    {
+      id: 'memory',
+      heading: 'More memory',
+      word: 'ram',
+      offers: run.upgrades.ram,
+      size: (mb: number) => `${Math.floor(mb / 1024)} GB`,
+      thing: (mb: number) => `${Math.floor(mb / 1024)} GB of memory`,
+    },
+  ].filter((k) => k.offers.length > 0);
+  if (kinds.length === 0) return null;
   return (
-    <section aria-labelledby="processors-heading">
-      <div className="flex items-baseline justify-between">
-        <Heading id="processors-heading">Faster processors</Heading>
-        <span className="text-xs text-neutral-500">you have {dollars(clean)} clean</span>
-      </div>
-      <div className="flex flex-wrap items-center gap-2">
-        {run.processors.map((p) => (
-          <AskFirst
-            key={p.mhz}
-            label={`Buy ${(p.mhz / 1000).toFixed(1)} GHz for ${dollars(p.price)}`}
-            question={`Spend ${dollars(p.price)} on a ${(p.mhz / 1000).toFixed(1)} GHz processor?`}
-            confirm="Buy"
-            keep="Not now"
-            tone="ok"
-            onConfirm={() => onCommand(`shop buy cpu ${p.mhz}`)}
-          />
-        ))}
-      </div>
-    </section>
+    <>
+      {kinds.map((k, i) => (
+        <section key={k.id} aria-labelledby={`${k.id}-heading`}>
+          <div className="flex items-baseline justify-between">
+            <Heading id={`${k.id}-heading`}>{k.heading}</Heading>
+            {i === 0 && (
+              <span className="text-xs text-neutral-500">you have {dollars(clean)} clean</span>
+            )}
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {k.offers.map((p) => (
+              <AskFirst
+                key={p.size}
+                label={`Buy ${k.size(p.size)} for ${dollars(p.price)}`}
+                question={`Spend ${dollars(p.price)} on ${k.thing(p.size)}?`}
+                confirm="Buy"
+                keep="Not now"
+                tone="ok"
+                onConfirm={() => onCommand(`shop buy ${k.word} ${p.size}`)}
+              />
+            ))}
+          </div>
+        </section>
+      ))}
+    </>
   );
 }
 

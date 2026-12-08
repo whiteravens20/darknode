@@ -459,19 +459,43 @@ func (s *Store) BuySoftware(ctx context.Context, runID int64, id string, version
 	return out, err
 }
 
-// BuyCPU puts a processor in the run's gateway and pays for it, in one step.
-// The gateway is held while it happens, so two purchases made at once are
-// never both charged for one processor, and a processor is never swapped for
-// one that is not faster.
+// gatewayPart is a part of the gateway the shop replaces: the queries that
+// read it, holding the gateway, and set it. The column is written here and
+// nowhere else, never taken from input.
+type gatewayPart struct{ read, set string }
+
+var (
+	cpuPart = gatewayPart{
+		read: `SELECT cpu_mhz FROM gateway WHERE run_id = $1 FOR UPDATE`,
+		set:  `UPDATE gateway SET cpu_mhz = $2 WHERE run_id = $1`,
+	}
+	ramPart = gatewayPart{
+		read: `SELECT ram_mb FROM gateway WHERE run_id = $1 FOR UPDATE`,
+		set:  `UPDATE gateway SET ram_mb = $2 WHERE run_id = $1`,
+	}
+)
+
+// BuyCPU puts a processor of the given MHz in the run's gateway and pays for it.
 func (s *Store) BuyCPU(ctx context.Context, runID int64, mhz int, price int64) (Purchase, error) {
+	return s.buyPart(ctx, runID, cpuPart, mhz, price)
+}
+
+// BuyRAM puts memory of the given MB in the run's gateway and pays for it.
+func (s *Store) BuyRAM(ctx context.Context, runID int64, mb int, price int64) (Purchase, error) {
+	return s.buyPart(ctx, runID, ramPart, mb, price)
+}
+
+// buyPart replaces a part of the gateway and pays for it, in one step. The
+// gateway is held while it happens, so two purchases made at once are never
+// both charged for one part, and a part is never swapped for one no bigger.
+func (s *Store) buyPart(ctx context.Context, runID int64, part gatewayPart, size int, price int64) (Purchase, error) {
 	out := Bought
 	err := s.tx(ctx, func(tx pgx.Tx) error {
 		var current int
-		if err := tx.QueryRow(ctx, `SELECT cpu_mhz FROM gateway WHERE run_id = $1 FOR UPDATE`,
-			runID).Scan(&current); err != nil {
+		if err := tx.QueryRow(ctx, part.read, runID).Scan(&current); err != nil {
 			return err
 		}
-		if current >= mhz {
+		if current >= size {
 			out = AlreadyOwned
 			return nil
 		}
@@ -484,7 +508,7 @@ func (s *Store) BuyCPU(ctx context.Context, runID int64, mhz int, price int64) (
 			out = TooDear
 			return nil
 		}
-		_, err = tx.Exec(ctx, `UPDATE gateway SET cpu_mhz = $2 WHERE run_id = $1`, runID, mhz)
+		_, err = tx.Exec(ctx, part.set, runID, size)
 		return err
 	})
 	return out, err

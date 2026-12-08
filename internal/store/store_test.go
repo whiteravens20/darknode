@@ -758,6 +758,9 @@ func TestAPurchaseMadeManyTimesAtOnceIsPaidForOnce(t *testing.T) {
 	for _, mhz := range []int{3000, 4000, 6000, 10000} {
 		rounds = append(rounds, round{"a processor", func() (store.Purchase, error) { return s.BuyCPU(ctx, run, mhz, 1000) }})
 	}
+	for _, mb := range []int{8192, 16384} {
+		rounds = append(rounds, round{"memory", func() (store.Purchase, error) { return s.BuyRAM(ctx, run, mb, 1000) }})
+	}
 	for _, c := range rounds {
 		got := make([]store.Purchase, 16)
 		errs := make([]error, 16)
@@ -792,7 +795,7 @@ func TestAPurchaseMadeManyTimesAtOnceIsPaidForOnce(t *testing.T) {
 	if err != nil || r == nil {
 		t.Fatalf("no run (%v)", err)
 	}
-	if r.Accounts[0].Clean != 50000-9*1000 || r.Gateway.CPUMHz != 10000 {
-		t.Errorf("after nine purchases of $1,000: $%d and %d MHz", r.Accounts[0].Clean, r.Gateway.CPUMHz)
+	if r.Accounts[0].Clean != 50000-11*1000 || r.Gateway.CPUMHz != 10000 || r.Gateway.RAMMB != 16384 {
+		t.Errorf("after eleven purchases of $1,000: $%d, %d MHz and %d MB", r.Accounts[0].Clean, r.Gateway.CPUMHz, r.Gateway.RAMMB)
 	}
 }

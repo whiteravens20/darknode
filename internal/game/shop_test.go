@@ -168,7 +168,8 @@ func TestMoneyBelowNothingIsWrittenAsMoney(t *testing.T) {
 	}
 }
 
-// processorWorld is the test world with two processors for sale.
+// processorWorld is the test world with two processors and one size of
+// memory for sale.
 func processorWorld(t *testing.T) *world.World {
 	t.Helper()
 	files := testCatalogue()
@@ -176,6 +177,8 @@ func processorWorld(t *testing.T) *world.World {
 cpu:
   - { mhz: 3000, price: 4000 }
   - { mhz: 4000, price: 9000 }
+ram:
+  - { mb: 8192, price: 6000 }
 `)}
 	w, err := world.Load(files)
 	if err != nil {
@@ -234,8 +237,45 @@ func TestAProcessorIsBoughtOnlyFaster(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(v.Processors) != 0 || v.Gateway.CPUMHz != 4000 {
-		t.Errorf("the state sells %+v to a gateway of %d MHz", v.Processors, v.Gateway.CPUMHz)
+	if len(v.Upgrades.CPU) != 0 || v.Gateway.CPUMHz != 4000 {
+		t.Errorf("the state sells %+v to a gateway of %d MHz", v.Upgrades.CPU, v.Gateway.CPUMHz)
+	}
+}
+
+// TestMemoryIsBoughtAndLetsMoreRunAtOnce: memory is sold like a processor,
+// and what it buys is room: each program at work holds a share of it.
+func TestMemoryIsBoughtAndLetsMoreRunAtOnce(t *testing.T) {
+	env, _, accounts := engineEnvIn(t, processorWorld(t), "agent")
+	ctx := context.Background()
+	p := Player{AccountID: accounts[0], Username: "agent"}
+
+	if out := say(t, env, p, ctx, "shop"); !strings.Contains(out, "4 GB") || !strings.Contains(out, "8 GB $6,000") {
+		t.Errorf("the shop does not sell memory:\n%s", out)
+	}
+	if out := say(t, env, p, ctx, "shop buy ram"); !strings.Contains(out, "8 GB of memory costs $6,000 and you have $100.") {
+		t.Errorf("buying memory beyond the account:\n%s", out)
+	}
+	if err := env.Store.Credit(ctx, mustRun(t, env, p.AccountID).ID, 10000, 0); err != nil {
+		t.Fatal(err)
+	}
+	if out := say(t, env, p, ctx, "tools"); !strings.Contains(out, "At most 2 run at once") {
+		t.Errorf("before the purchase:\n%s", out)
+	}
+	if out := say(t, env, p, ctx, "shop buy ram 8192"); !strings.Contains(out, "8 GB of memory is in your gateway. $4,100 left.") {
+		t.Errorf("buying memory:\n%s", out)
+	}
+	if out := say(t, env, p, ctx, "tools"); !strings.Contains(out, "At most 4 run at once") {
+		t.Errorf("after the purchase:\n%s", out)
+	}
+	for line, want := range map[string]string{
+		"shop buy ram":       "the most memory the shop sells",
+		"shop buy ram 8192":  "no less than 8 GB of memory already",
+		"shop buy ram 12000": "sells no 12000 MB of memory",
+		"status":             "RAM 8 GB",
+	} {
+		if out := say(t, env, p, ctx, line); !strings.Contains(out, want) {
+			t.Errorf("%s: want %q in:\n%s", line, want, out)
+		}
 	}
 }
 
@@ -293,6 +333,7 @@ func TestAPurchaseIsPaidForOnceHoweverOftenItIsSent(t *testing.T) {
 	for _, c := range []struct{ line, done string }{
 		{"shop buy log_wiper 2", "LogWiper v2 installed"},
 		{"shop buy cpu 3000", "is in your gateway"},
+		{"shop buy ram 8192", "is in your gateway"},
 	} {
 		delivered := 0
 		for _, out := range together(t, env, p, c.line, 16) {
@@ -304,7 +345,7 @@ func TestAPurchaseIsPaidForOnceHoweverOftenItIsSent(t *testing.T) {
 			t.Errorf("%q delivered %d times", c.line, delivered)
 		}
 	}
-	if got, want := balance(mustRun(t, env, p.AccountID)), int64(StartBalance+50000-2000-4000); got != want {
-		t.Errorf("after the two purchases the account holds $%d, want $%d", got, want)
+	if got, want := balance(mustRun(t, env, p.AccountID)), int64(StartBalance+50000-2000-4000-6000); got != want {
+		t.Errorf("after the three purchases the account holds $%d, want $%d", got, want)
 	}
 }

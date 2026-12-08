@@ -116,8 +116,11 @@ cpu:
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(w.CPUs) != 2 || w.CPUs[0] != (CPU{MHz: 3000, Price: 4000}) || w.CPUs[1] != (CPU{MHz: 4000, Price: 9000}) {
+	if len(w.CPUs) != 2 || w.CPUs[0] != (Part{Size: 3000, Price: 4000}) || w.CPUs[1] != (Part{Size: 4000, Price: 9000}) {
 		t.Errorf("processors for sale %+v", w.CPUs)
+	}
+	if len(w.RAM) != 0 {
+		t.Errorf("a hardware.yaml with no memory sells %+v", w.RAM)
 	}
 }
 
@@ -125,9 +128,11 @@ cpu:
 // faster than the one before it, so that "the next one up" is never unclear.
 func TestABadProcessorIsRefused(t *testing.T) {
 	for name, c := range map[string]struct{ body, want string }{
-		"free":   {"cpu:\n  - { mhz: 3000, price: 0 }\n", "must both be more than nothing"},
-		"slower": {"cpu:\n  - { mhz: 4000, price: 9000 }\n  - { mhz: 3000, price: 4000 }\n", "must be faster than the 4000 MHz before it"},
-		"same":   {"cpu:\n  - { mhz: 3000, price: 4000 }\n  - { mhz: 3000, price: 5000 }\n", "must be faster than the 3000 MHz before it"},
+		"free":        {"cpu:\n  - { mhz: 3000, price: 0 }\n", "must both be more than nothing"},
+		"slower":      {"cpu:\n  - { mhz: 4000, price: 9000 }\n  - { mhz: 3000, price: 4000 }\n", "must be more than the 4000 MHz before it"},
+		"same":        {"cpu:\n  - { mhz: 3000, price: 4000 }\n  - { mhz: 3000, price: 5000 }\n", "must be more than the 3000 MHz before it"},
+		"less memory": {"ram:\n  - { mb: 16384, price: 16000 }\n  - { mb: 8192, price: 6000 }\n", "must be more than the 16384 MB before it"},
+		"free memory": {"ram:\n  - { mb: 8192, price: 0 }\n", "must both be more than nothing"},
 	} {
 		fs := base()
 		fs["hardware.yaml"] = &fstest.MapFile{Data: []byte(c.body)}

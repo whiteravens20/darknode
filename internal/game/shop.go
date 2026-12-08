@@ -41,20 +41,26 @@ func (e *Env) shop(ctx context.Context, c cmd) (Result, error) {
 		rows = append(rows, []string{item.ID, yours, strings.Join(sale, " · "), item.Description})
 	}
 	out := Result{Lines: tableLines([]string{"PROGRAM", "YOURS", "FOR SALE", "WHAT IT DOES"}, KindHead, rows)}
-	if len(e.World.CPUs) > 0 {
+	var hardware [][]string
+	for _, h := range hardwareSold {
+		if len(h.parts(e.World)) == 0 {
+			continue
+		}
 		var sale []string
-		for _, p := range e.processorViews(c.run) {
-			sale = append(sale, fmt.Sprintf("%s $%s", ghz(p.MHz), money(p.Price)))
+		for _, p := range h.offers(e.World, c.run) {
+			sale = append(sale, fmt.Sprintf("%s $%s", h.size(p.Size), money(p.Price)))
 		}
 		if len(sale) == 0 {
-			sale = []string{"nothing faster to buy"}
+			sale = []string{h.nothing}
 		}
+		hardware = append(hardware, []string{h.word, h.size(h.has(c.run.Gateway)), strings.Join(sale, " · ")})
+	}
+	if len(hardware) > 0 {
 		out.Lines = append(out.Lines, Line{Text: ""})
-		out.Lines = append(out.Lines, tableLines([]string{"HARDWARE", "YOURS", "FOR SALE"}, KindHead,
-			[][]string{{"cpu", ghz(c.run.Gateway.CPUMHz), strings.Join(sale, " · ")}})...)
+		out.Lines = append(out.Lines, tableLines([]string{"HARDWARE", "YOURS", "FOR SALE"}, KindHead, hardware)...)
 	}
 	out.Lines = append(out.Lines, Line{
-		Text: fmt.Sprintf("  You have %s clean. `shop buy <program> [version]`, `shop buy cpu [MHz]`.",
+		Text: fmt.Sprintf("  You have %s clean. `shop buy <program> [version]`, `shop buy cpu [MHz]`, `shop buy ram [MB]`.",
 			dollars(balance(c.run))),
 		Kind: KindDim,
 	})
@@ -66,13 +72,74 @@ func ghz(mhz int) string {
 	return fmt.Sprintf("%.1f GHz", float64(mhz)/1000)
 }
 
+// gb writes an amount of memory the way `status` does.
+func gb(mb int) string {
+	return fmt.Sprintf("%d GB", mb/1024)
+}
+
+// hardwareKind is a part of the gateway the shop sells, and how the shop
+// speaks of it.
+type hardwareKind struct {
+	// word is what is typed after `shop buy`, and unit what follows it.
+	word, unit string
+	parts      func(*world.World) []world.Part
+	has        func(store.Gateway) int
+	size       func(int) string
+	// thing names a model of it in a sentence, from its start.
+	thing func(int) string
+	// nothing, best, already and unknown are the shop's answers.
+	nothing, best, already, unknown string
+	buy                             func(*store.Store, context.Context, int64, int, int64) (store.Purchase, error)
+	// keptByConnection says a connection keeps the part it opened with.
+	keptByConnection bool
+}
+
+// hardwareSold are the parts the shop sells, in the order it lists them.
+var hardwareSold = []hardwareKind{
+	{
+		word: "cpu", unit: "MHz",
+		parts:   func(w *world.World) []world.Part { return w.CPUs },
+		has:     func(g store.Gateway) int { return g.CPUMHz },
+		size:    ghz,
+		thing:   func(mhz int) string { return "A " + ghz(mhz) + " processor" },
+		nothing: "nothing faster to buy", best: "Your processor is the fastest the shop sells.",
+		already: "Your processor is no slower than %s already.", unknown: "The shop sells no %d MHz processor.",
+		buy:              (*store.Store).BuyCPU,
+		keptByConnection: true,
+	},
+	{
+		word: "ram", unit: "MB",
+		parts:   func(w *world.World) []world.Part { return w.RAM },
+		has:     func(g store.Gateway) int { return g.RAMMB },
+		size:    gb,
+		thing:   func(mb int) string { return gb(mb) + " of memory" },
+		nothing: "nothing more to buy", best: "Your gateway has the most memory the shop sells.",
+		already: "Your gateway has no less than %s of memory already.", unknown: "The shop sells no %d MB of memory.",
+		buy: (*store.Store).BuyRAM,
+	},
+}
+
+// offers are the models of a part bigger than the gateway's own, smallest
+// first.
+func (h hardwareKind) offers(w *world.World, run *store.Run) []PartView {
+	out := []PartView{}
+	for _, p := range h.parts(w) {
+		if p.Size > h.has(run.Gateway) {
+			out = append(out, PartView{Size: p.Size, Price: int64(p.Price)})
+		}
+	}
+	return out
+}
+
 func (e *Env) shopBuy(ctx context.Context, c cmd) (Result, error) {
 	if len(c.args) < 2 || strings.ToLower(c.args[0]) != "buy" || len(c.args) > 3 {
 		return errorResult("Usage: shop, shop buy <program> [version], or shop buy cpu [MHz]"), nil
 	}
 	id := strings.ToLower(c.args[1])
-	if id == "cpu" && len(e.World.CPUs) > 0 {
-		return e.buyCPU(ctx, c)
+	for _, h := range hardwareSold {
+		if id == h.word && len(h.parts(e.World)) > 0 {
+			return e.buyHardware(ctx, c, h)
+		}
 	}
 	sw, ok := e.World.SoftwareByID(id)
 	if !ok {
@@ -119,51 +186,52 @@ func (e *Env) shopBuy(ctx context.Context, c cmd) (Result, error) {
 	}}, nil
 }
 
-// buyCPU puts a faster processor in the gateway: the one asked for, or without
-// one the next up from what the gateway has. The connection that is up keeps
-// the processor it opened with; the new one sets the pace from the next.
-func (e *Env) buyCPU(ctx context.Context, c cmd) (Result, error) {
-	var want *world.CPU
+// buyHardware puts a bigger part in the gateway: the model asked for, or
+// without one the next up from what the gateway has. A connection that is up
+// keeps the processor it opened with; the new one sets the pace from the next.
+func (e *Env) buyHardware(ctx context.Context, c cmd, h hardwareKind) (Result, error) {
+	parts := h.parts(e.World)
+	var want *world.Part
 	if len(c.args) == 3 {
-		mhz, err := strconv.Atoi(strings.TrimSuffix(strings.ToLower(c.args[2]), "mhz"))
+		size, err := strconv.Atoi(strings.TrimSuffix(strings.ToLower(c.args[2]), strings.ToLower(h.unit)))
 		if err != nil {
-			return errorResult("Usage: shop buy cpu [MHz]"), nil
+			return errorResult(fmt.Sprintf("Usage: shop buy %s [%s]", h.word, h.unit)), nil
 		}
-		for i := range e.World.CPUs {
-			if e.World.CPUs[i].MHz == mhz {
-				want = &e.World.CPUs[i]
+		for i := range parts {
+			if parts[i].Size == size {
+				want = &parts[i]
 			}
 		}
 		if want == nil {
-			return errorResult(fmt.Sprintf("The shop sells no %d MHz processor. `shop` lists the ones it does.", mhz)), nil
+			return errorResult(fmt.Sprintf(h.unknown+" `shop` lists the ones it does.", size)), nil
 		}
 	} else {
-		for i := range e.World.CPUs {
-			if e.World.CPUs[i].MHz > c.run.Gateway.CPUMHz {
-				want = &e.World.CPUs[i]
+		for i := range parts {
+			if parts[i].Size > h.has(c.run.Gateway) {
+				want = &parts[i]
 				break
 			}
 		}
 		if want == nil {
-			return errorResult("Your processor is the fastest the shop sells."), nil
+			return errorResult(h.best), nil
 		}
 	}
 
-	switch got, err := e.Store.BuyCPU(ctx, c.run.ID, want.MHz, int64(want.Price)); {
+	switch got, err := h.buy(e.Store, ctx, c.run.ID, want.Size, int64(want.Price)); {
 	case err != nil:
 		return Result{}, err
 	case got == store.AlreadyOwned:
-		return errorResult(fmt.Sprintf("Your processor is no slower than %s already.", ghz(want.MHz))), nil
+		return errorResult(fmt.Sprintf(h.already, h.size(want.Size))), nil
 	case got == store.TooDear:
-		return errorResult(fmt.Sprintf("A %s processor costs $%s and you have %s.",
-			ghz(want.MHz), money(int64(want.Price)), dollars(balance(c.run)))), nil
+		return errorResult(fmt.Sprintf("%s costs $%s and you have %s.",
+			h.thing(want.Size), money(int64(want.Price)), dollars(balance(c.run)))), nil
 	}
 	lines := []Line{{
-		Text: fmt.Sprintf("A %s processor is in your gateway. $%s left.", ghz(want.MHz),
+		Text: fmt.Sprintf("%s is in your gateway. $%s left.", h.thing(want.Size),
 			money(balance(c.run)-int64(want.Price))),
 		Kind: KindOK,
 	}}
-	if live, err := e.live(); err == nil && live.Connection(c.p.AccountID) != nil {
+	if live, err := e.live(); err == nil && h.keptByConnection && live.Connection(c.p.AccountID) != nil {
 		lines = append(lines, Line{
 			Text: "  The connection you are on keeps the old one; the next sets its pace with this.",
 			Kind: KindDim,
@@ -172,22 +240,23 @@ func (e *Env) buyCPU(ctx context.Context, c cmd) (Result, error) {
 	return Result{Changed: true, Lines: lines}, nil
 }
 
-// ProcessorView is a processor the shop sells, faster than the run's own.
-type ProcessorView struct {
-	MHz   int   `json:"mhz"`
+// PartView is a model of a part the shop sells, bigger than the gateway's own.
+type PartView struct {
+	Size  int   `json:"size"`
 	Price int64 `json:"price"`
 }
 
-// processorViews are the processors faster than the gateway's, slowest first.
-// `shop` writes its line from the same views.
-func (e *Env) processorViews(run *store.Run) []ProcessorView {
-	out := []ProcessorView{}
-	for _, p := range e.World.CPUs {
-		if p.MHz > run.Gateway.CPUMHz {
-			out = append(out, ProcessorView{MHz: p.MHz, Price: int64(p.Price)})
-		}
-	}
-	return out
+// UpgradesView are the parts the shop sells that are bigger than the
+// gateway's own, smallest first: processors by MHz, memory by MB.
+type UpgradesView struct {
+	CPU []PartView `json:"cpu"`
+	RAM []PartView `json:"ram"`
+}
+
+// upgradeViews are the parts the shop sells this run. `shop` writes its lines
+// from the same offers.
+func (e *Env) upgradeViews(run *store.Run) UpgradesView {
+	return UpgradesView{CPU: hardwareSold[0].offers(e.World, run), RAM: hardwareSold[1].offers(e.World, run)}
 }
 
 // ShopItemView is a program as the shop shows it: what the player has of it,

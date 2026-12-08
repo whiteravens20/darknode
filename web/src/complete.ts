@@ -69,7 +69,8 @@ function argumentChoices(words: string[], run: RunState | null): string[] {
   const addresses = (run?.known ?? []).map((s) => s.ip);
   const programs = (run?.software ?? []).map((s) => s.id);
   const forSale = (run?.shop ?? []).filter((s) => s.for_sale.length > 0).map((s) => s.id);
-  const processors = (run?.processors ?? []).map((p) => String(p.mhz));
+  const processors = (run?.upgrades.cpu ?? []).map((p) => String(p.size));
+  const memory = (run?.upgrades.ram ?? []).map((p) => String(p.size));
   const running = (run?.connection?.tools ?? []).map((t) => t.id);
   const evidence = (run?.contracts ?? []).flatMap((c) =>
     c.evidence?.held ? [c.evidence.name] : [],
@@ -98,8 +99,13 @@ function argumentChoices(words: string[], run: RunState | null): string[] {
       return position === 2 && words[1]?.toLowerCase() === 'rm' ? copies : [];
     case 'shop':
       if (position === 1) return ['buy'];
-      if (position === 2) return ['cpu', ...forSale];
-      return position === 3 && words[2]?.toLowerCase() === 'cpu' ? processors : [];
+      if (position === 2) return ['cpu', 'ram', ...forSale];
+      if (position !== 3) return [];
+      return words[2]?.toLowerCase() === 'cpu'
+        ? processors
+        : words[2]?.toLowerCase() === 'ram'
+          ? memory
+          : [];
     default:
       return [];
   }

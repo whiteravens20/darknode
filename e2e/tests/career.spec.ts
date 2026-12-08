@@ -129,6 +129,14 @@ test('the contracts, the bank and the programs are in the panel', async ({ page 
     await expect(
       screen(page).getByText('A 3.0 GHz processor costs $4,000 and you have $100.'),
     ).toBeVisible();
+    // Memory the same way.
+    const memory = panel.getByRole('region', { name: 'More memory' });
+    await memory.getByRole('button', { name: 'Buy 8 GB for $6,000…' }).click();
+    await memory.getByRole('button', { name: 'Buy', exact: true }).click();
+    await expect(screen(page).getByText('> shop buy ram 8192')).toBeVisible();
+    await expect(
+      screen(page).getByText('8 GB of memory costs $6,000 and you have $100.'),
+    ).toBeVisible();
   });
 
   await test.step('on a probed server beyond its reach, a first version says so', async () => {

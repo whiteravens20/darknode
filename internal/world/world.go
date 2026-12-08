@@ -228,9 +228,10 @@ func (s *Software) Version(v int) (SoftwareVersion, bool) {
 	return SoftwareVersion{}, false
 }
 
-// CPU is a processor the shop sells, and its price.
-type CPU struct {
-	MHz   int
+// Part is one model of a part of the gateway the shop sells: how big it is —
+// MHz for a processor, MB for memory — and what it costs.
+type Part struct {
+	Size  int
 	Price int
 }
 
@@ -260,8 +261,10 @@ type World struct {
 	Servers []*Server
 	// Software is sorted by name.
 	Software []*Software
-	// CPUs are the processors for sale, slowest first.
-	CPUs  []CPU
+	// CPUs and RAM are the processors and the memory for sale, smallest
+	// first.
+	CPUs  []Part
+	RAM   []Part
 	Start Start
 
 	serverByID   map[string]*Server

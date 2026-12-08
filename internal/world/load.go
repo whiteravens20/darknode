@@ -112,6 +112,10 @@ type hardwareFile struct {
 		MHz   int `yaml:"mhz"`
 		Price int `yaml:"price"`
 	} `yaml:"cpu"`
+	RAM []struct {
+		MB    int `yaml:"mb"`
+		Price int `yaml:"price"`
+	} `yaml:"ram"`
 }
 
 // Load reads the catalogue from fsys: world.yaml, software.yaml, hardware.yaml
@@ -467,15 +471,27 @@ func (v *validator) software(w *World, sf *softwareFile) {
 }
 
 func (v *validator) hardware(w *World, hf *hardwareFile) {
-	for i, c := range hf.CPU {
-		at := fmt.Sprintf("hardware.yaml: cpu[%d]", i)
-		if c.MHz <= 0 || c.Price <= 0 {
-			v.add("%s: mhz and price must both be more than nothing", at)
+	for _, c := range hf.CPU {
+		w.CPUs = append(w.CPUs, Part{Size: c.MHz, Price: c.Price})
+	}
+	for _, r := range hf.RAM {
+		w.RAM = append(w.RAM, Part{Size: r.MB, Price: r.Price})
+	}
+	v.parts("cpu", "MHz", w.CPUs)
+	v.parts("ram", "MB", w.RAM)
+}
+
+// parts checks one list of hardware: every model costs something, and each is
+// bigger than the one before it, so that "the next one up" is never unclear.
+func (v *validator) parts(list, unit string, parts []Part) {
+	for i, p := range parts {
+		at := fmt.Sprintf("hardware.yaml: %s[%d]", list, i)
+		if p.Size <= 0 || p.Price <= 0 {
+			v.add("%s: size and price must both be more than nothing", at)
 		}
-		if i > 0 && c.MHz <= hf.CPU[i-1].MHz {
-			v.add("%s: %d MHz must be faster than the %d MHz before it", at, c.MHz, hf.CPU[i-1].MHz)
+		if i > 0 && p.Size <= parts[i-1].Size {
+			v.add("%s: %d %s must be more than the %d %s before it", at, p.Size, unit, parts[i-1].Size, unit)
 		}
-		w.CPUs = append(w.CPUs, CPU{MHz: c.MHz, Price: c.Price})
 	}
 }
 
