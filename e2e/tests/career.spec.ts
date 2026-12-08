@@ -89,7 +89,7 @@ test('the contracts, the bank and the programs are in the panel', async ({ page 
   });
 
   await test.step('a program is bought only after asking, and only with the money for it', async () => {
-    await panel.getByRole('tab', { name: 'Programs' }).click();
+    await panel.getByRole('tab', { name: 'Software' }).click();
     const decrypter = panel.getByRole('listitem').filter({ hasText: 'Decrypter' });
     await decrypter.getByRole('button', { name: 'Buy v1 for $3,000…' }).click();
     await decrypter.getByRole('button', { name: 'Not now' }).click();
@@ -106,7 +106,7 @@ test('the contracts, the bank and the programs are in the panel', async ({ page 
     await page.getByLabel('Command').fill('connect 10.0.0.2');
     await page.getByLabel('Command').press('Enter');
     await expect(page.getByTitle('Connection')).toHaveText(/^on DarkNode Handbook/);
-    await expect(panel.getByRole('tab', { name: 'Programs' })).toHaveAttribute(
+    await expect(panel.getByRole('tab', { name: 'Software' })).toHaveAttribute(
       'aria-selected',
       'true',
     );

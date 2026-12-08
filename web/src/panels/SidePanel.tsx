@@ -20,7 +20,7 @@ export const TABS = [
   { id: 'log', label: 'Log', icon: 'list-details' },
   { id: 'contracts', label: 'Contracts', icon: 'briefcase' },
   { id: 'bank', label: 'Bank', icon: 'building-bank' },
-  { id: 'programs', label: 'Programs', icon: 'apps' },
+  { id: 'programs', label: 'Software', icon: 'apps' },
   { id: 'gateway', label: 'Gateway', icon: 'device-desktop' },
 ] as const satisfies readonly { id: string; label: string; icon: IconName }[];
 

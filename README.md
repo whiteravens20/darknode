@@ -35,7 +35,7 @@ somebody else runs.
 
 - **Panels to click, a map and a terminal.** Panels on the left hold the
   servers you know, the connection you are on, the files and the log of the
-  server at the other end, the contracts on offer, your accounts, the programs
+  server at the other end, the contracts on offer, your accounts, the software
   and what is on your gateway, with buttons for what you would otherwise type.
   On the right a map shows where the servers stand, above the terminal, where
   a click shows its command. The borders between them can be dragged, and stay
