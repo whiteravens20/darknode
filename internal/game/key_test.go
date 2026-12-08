@@ -4,6 +4,7 @@ package game
 
 import (
 	"context"
+	"math/rand/v2"
 	"slices"
 	"strings"
 	"testing"
@@ -391,6 +392,138 @@ func TestRootIsThePasswordAndTheKey(t *testing.T) {
 		if got := conn.inside(); got != c.root {
 			t.Errorf("%s on %s: root %v, want %v", c.name, c.target.Name, got, c.root)
 		}
+	}
+}
+
+// keyContract is a contract to deliver Ada Byrne's key, written by hand.
+func keyContract(run *store.Run, at time.Time) store.Mission {
+	return store.Mission{
+		RunID: run.ID, Kind: MissionDeliverKey, Target: "home-pc", File: "/keys/fort.key",
+		Value: "fort-main", Person: "Ada Byrne",
+		Client: "Somebody", Difficulty: "TRIVIAL", Reward: 800, ReputationGain: 1,
+		State: store.MissionAvailable, CreatedAt: at,
+	}
+}
+
+// TestAKeyIsDeliveredFromWhereItIsKept: a contract to deliver a key names the
+// administrator and the server the key opens, and gives the address of the
+// machine that keeps the staff list, not of the one the key is on. It is
+// done by a copy taken after it was taken on that still opens the server.
+func TestAKeyIsDeliveredFromWhereItIsKept(t *testing.T) {
+	env, e, now, p, _ := keySetup(t)
+	ctx := context.Background()
+	run := mustRun(t, env, p.AccountID)
+	if err := env.Store.AddMissions(ctx, []store.Mission{keyContract(run, env.Now())}); err != nil {
+		t.Fatal(err)
+	}
+	out := say(t, env, p, ctx, "mission accept 1")
+	if !strings.Contains(out, "Taken on: deliver the private key of Ada Byrne, the key to Fort Holdings, for Somebody.") ||
+		!strings.Contains(out, "Fort Holdings, Staff Office at 172.16.0.11 keeps the staff list.") ||
+		strings.Contains(out, "192.168.40.2") {
+		t.Errorf("taking it on:\n%s", out)
+	}
+	run = mustRun(t, env, p.AccountID)
+	if !run.Knows("fort-staff") || run.Knows("home-pc") {
+		t.Errorf("taken on, the run knows the Staff Office %v and Ada Byrne's computer %v", run.Knows("fort-staff"), run.Knows("home-pc"))
+	}
+	missions, _ := env.Store.MissionsOfRun(ctx, run.ID)
+	views, err := env.contractViews(ctx, run, missions, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	i := slices.IndexFunc(views, func(v ContractView) bool { return v.Number == 1 })
+	if i < 0 || views[i].Target != "Fort Holdings" || views[i].Address != "172.16.0.11" ||
+		views[i].Work != "deliver the private key of Ada Byrne" {
+		t.Errorf("the contract shows as %+v", views)
+	}
+
+	if out := say(t, env, p, ctx, "mission submit 1"); !strings.Contains(out, "No copy of Ada Byrne's private key is on your gateway yet.") {
+		t.Errorf("handing it in with no copy:\n%s", out)
+	}
+	*now = now.Add(time.Second)
+	stealKey(t, env, e, now, p, "/keys/fort.key")
+	if err := env.Store.AddExposure(ctx, []int64{p.AccountID}, RootLasts); err != nil {
+		t.Fatal(err)
+	}
+	if out := say(t, env, p, ctx, "mission submit 1"); !strings.Contains(out, "Your copy of Ada Byrne's key no longer works") {
+		t.Errorf("handing in a key replaced since:\n%s", out)
+	}
+	stealKey(t, env, e, now, p, "/keys/fort.key")
+	if out := say(t, env, p, ctx, "mission submit 1"); !strings.Contains(out, "Delivered") {
+		t.Errorf("handing in a fresh key:\n%s", out)
+	}
+
+	// A copy taken before the contract does not count.
+	*now = now.Add(time.Second)
+	if err := env.Store.AddMissions(ctx, []store.Mission{keyContract(run, env.Now())}); err != nil {
+		t.Fatal(err)
+	}
+	missions, _ = env.Store.MissionsOfRun(ctx, run.ID)
+	say(t, env, p, ctx, "mission accept "+itoa(len(missions)))
+	if out := say(t, env, p, ctx, "mission submit "+itoa(len(missions))); !strings.Contains(out, "was taken before the contract") {
+		t.Errorf("handing in a key taken before the contract:\n%s", out)
+	}
+}
+
+// TestAKeyIsDealtOnlyWhereItIsKept: in the band of the machine a key is kept
+// on, that machine is offered for its key and for nothing else — every
+// contract gives its target's address, and that address is what the hunt is
+// for — and no trail is laid to it; and nobody hires from a home network,
+// nor asks for a key to its own organisation.
+func TestAKeyIsDealtOnlyWhereItIsKept(t *testing.T) {
+	env, _, accounts := engineEnvIn(t, keyWorld(t), "agent")
+	run := mustRun(t, env, accounts[0])
+	board := func() boardState {
+		return boardState{taken: map[string]bool{}, holds: map[string]string{}, framed: map[string]bool{}, cleared: map[string]bool{}}
+	}
+	dealt := false
+	for seed := range uint64(80) {
+		for _, band := range difficulties[:3] {
+			m, ok := env.drawIn(run, rand.New(rand.NewPCG(seed, 1)), board(), band, "")
+			if !ok {
+				continue
+			}
+			if m.Client == "Ada Byrne" {
+				t.Errorf("seed %d: a home network hires: %+v", seed, m)
+			}
+			if m.Target == "home-pc" && m.Kind != MissionDeliverKey {
+				t.Errorf("seed %d: Ada Byrne's computer is offered for %s", seed, m.Kind)
+			}
+			if m.Kind == MissionPlantTrail && m.Value == "192.168.40.2" {
+				t.Errorf("seed %d: a trail laid to Ada Byrne's computer", seed)
+			}
+			if m.Kind == MissionDeliverKey {
+				dealt = true
+				if m.Target != "home-pc" || m.File != "/keys/fort.key" || m.Person != "Ada Byrne" || m.Value != "fort-main" ||
+					m.Difficulty != difficulties[0].name || m.Client == "Fort Holdings" {
+					t.Errorf("seed %d: the key is offered as %+v", seed, m)
+				}
+			}
+		}
+	}
+	if !dealt {
+		t.Error("the key was never offered")
+	}
+}
+
+// TestKeyWorkAsksForTheWayToIt: the safety net counts a key's delivery as
+// work the player can do only with the programs to open the machine with
+// the staff list and the one with the key, and to copy what is sensitive.
+func TestKeyWorkAsksForTheWayToIt(t *testing.T) {
+	env, _, accounts := engineEnvIn(t, keyWorld(t), "agent")
+	run := mustRun(t, env, accounts[0])
+	offer := keyContract(run, env.Now())
+	k := kit{reach: map[Layer]int{LayerProxy: 99, LayerFirewall: 99, LayerPassword: 99}, copier: true}
+	if !env.workable(run, k, offer) {
+		t.Error("a kit that opens both machines and copies is not enough for a key")
+	}
+	k.copier = false
+	if env.workable(run, k, offer) {
+		t.Error("a key is workable without FileCopier")
+	}
+	k.copier, k.reach = true, map[Layer]int{}
+	if env.workable(run, k, offer) {
+		t.Error("a key is workable without a program for the password")
 	}
 }
 

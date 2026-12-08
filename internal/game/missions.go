@@ -48,6 +48,11 @@ const (
 	// server's log stop pointing back to them. Their address is the
 	// contract's value.
 	MissionClearTrail = "CLEAR_TRAIL"
+	// MissionDeliverKey asks for an administrator's private key, taken from
+	// their own machine, which is the contract's target; the server the key
+	// opens is its value. The contract names the administrator, not the
+	// machine: where they keep it is for the player to find out.
+	MissionDeliverKey = "DELIVER_KEY"
 )
 
 // trailSecurity is the least security of the servers trail contracts are
@@ -186,6 +191,14 @@ func (e *Env) workable(run *store.Run, k kit, m store.Mission) bool {
 	}
 	if m.Kind == MissionPlantTrail || m.Kind == MissionClearTrail {
 		return k.editor >= s.Security
+	}
+	if m.Kind == MissionDeliverKey {
+		keyed, ok := e.keyFor(m)
+		if !ok || !k.opens(keyed.Key.Issuer) {
+			return false
+		}
+		f, _ := fileAt(s, m.File)
+		return k.does(MissionSteal, f)
 	}
 	if m.Kind != MissionSteal && m.Kind != MissionDestroy {
 		return true
@@ -437,6 +450,12 @@ func (e *Env) contractViews(ctx context.Context, run *store.Run, missions []stor
 			Number: i + 1, Work: e.missionWork(m), Target: e.serverName(m.Target),
 			Reward: m.Reward, Reputation: m.ReputationRequired, Person: m.Person,
 		}
+		// A key is named by the server it opens: the machine it is kept on
+		// is for the player to find.
+		keyed, delivers := e.keyFor(m)
+		if delivers {
+			v.Target = keyed.Name
+		}
 		if s, ok := e.World.ServerByID(m.Target); ok && m.Kind == MissionFrame && m.State == store.MissionAccepted {
 			if ev, ok := evidenceOn(s, m.Evidence); ok {
 				v.Evidence = &EvidenceView{Name: ev.Name, SizeMB: ev.SizeMB, Held: held[m.ID], Price: evidencePrice(m)}
@@ -449,6 +468,9 @@ func (e *Env) contractViews(ctx context.Context, run *store.Run, missions []stor
 			v.Yours = true
 			if s, ok := e.World.ServerByID(m.Target); ok {
 				v.Address = s.IP.String()
+			}
+			if delivers {
+				v.Address = keyed.Key.Issuer.IP.String()
 			}
 			v.Left = e.missionLeft(m, run)
 			// Its file or its trail gone, a contract not done by then is
@@ -545,10 +567,32 @@ func (e *Env) drawIn(run *store.Run, dice *rand.Rand, st boardState, band diffic
 	}
 	var plants, clears []trail
 	_, editorSold := e.World.SoftwareByID(logEditor)
+	// A key is delivered from the machine it is kept on, in that machine's
+	// band. Nothing else is asked of that machine: every contract gives its
+	// target's address, and that address is what the hunt is for.
+	type delivery struct {
+		holder, keyed *world.Server
+	}
+	var deliveries []delivery
+	keyedBy := map[string][]*world.Server{}
+	for _, s := range e.World.Servers {
+		if s.Key != nil {
+			keyedBy[s.Key.Holder.ID] = append(keyedBy[s.Key.Holder.ID], s)
+		}
+	}
 	for _, s := range e.World.Servers {
 		if s.Type().Public() || st.taken[s.ID] ||
 			s.Security < band.minSecurity || s.Security > band.maxSecurity ||
 			(st.kit != nil && !st.kit.opens(s)) {
+			continue
+		}
+		if keyed := keyedBy[s.ID]; len(keyed) > 0 {
+			for _, k := range keyed {
+				f, _ := fileAt(s, k.Key.Path)
+				if st.kit == nil || (st.kit.opens(k.Key.Issuer) && st.kit.does(MissionSteal, f)) {
+					deliveries = append(deliveries, delivery{holder: s, keyed: k})
+				}
+			}
 			continue
 		}
 		for _, person := range s.People {
@@ -587,9 +631,11 @@ func (e *Env) drawIn(run *store.Run, dice *rand.Rand, st boardState, band diffic
 		}
 		if editorSold && s.Security >= trailSecurity && (st.kit == nil || st.kit.editor >= s.Security) {
 			// Not to a public service, nor to the practice machine: nobody
-			// believes a trail that ends where anybody may go.
+			// believes a trail that ends where anybody may go. Nor to
+			// anybody's home computer, whose address is nobody's to give.
 			for _, y := range e.World.Servers {
-				if y.Org != s.Org && !y.Type().Public() && y.Type() != world.TypeDarkNodeTest {
+				if y.Org != s.Org && !y.Type().Public() && y.Type() != world.TypeDarkNodeTest &&
+					y.Type() != world.TypeLANHost && len(keyedBy[y.ID]) == 0 {
 					plants = append(plants, trail{server: s, kind: MissionPlantTrail, address: y.IP.String()})
 				}
 			}
@@ -603,13 +649,14 @@ func (e *Env) drawIn(run *store.Run, dice *rand.Rand, st boardState, band diffic
 			}
 		}
 	}
-	if len(pool) == 0 && len(changes) == 0 && len(frames) == 0 && len(plants) == 0 && len(clears) == 0 {
+	if len(pool) == 0 && len(changes) == 0 && len(frames) == 0 && len(plants) == 0 && len(clears) == 0 && len(deliveries) == 0 {
 		return store.Mission{}, false
 	}
 	var pick candidate
 	var wanted change
 	var framed frame
 	var laid trail
+	var delivered delivery
 	switch kind {
 	case "":
 		// The dice are only asked about a kind of work when there is some of
@@ -617,6 +664,12 @@ func (e *Env) drawIn(run *store.Run, dice *rand.Rand, st boardState, band diffic
 		// the work it drew before.
 		kind = MissionSteal
 		switch {
+		case len(deliveries) > 0 &&
+			((len(pool) == 0 && len(changes) == 0 && len(frames) == 0 && len(plants)+len(clears) == 0) || dice.IntN(4) == 0):
+			kind = MissionDeliverKey
+			delivered = deliveries[dice.IntN(len(deliveries))]
+			f, _ := fileAt(delivered.holder, delivered.keyed.Key.Path)
+			pick = candidate{server: delivered.holder, file: f}
 		case len(plants)+len(clears) > 0 &&
 			((len(pool) == 0 && len(changes) == 0 && len(frames) == 0) || dice.IntN(4) == 0):
 			trails := plants
@@ -663,15 +716,20 @@ func (e *Env) drawIn(run *store.Run, dice *rand.Rand, st boardState, band diffic
 		pick = pool[dice.IntN(len(pool))]
 	}
 	reward := band.minReward + int64(dice.IntN(int(band.maxReward-band.minReward+1)))
-	value := wanted.value
+	value, person := wanted.value, framed.person.Name
 	if laid.kind != "" {
 		value = laid.address
+	}
+	clientOf := []*world.Server{pick.server}
+	if delivered.keyed != nil {
+		value, person = delivered.keyed.ID, delivered.keyed.Key.Admin
+		clientOf = append(clientOf, delivered.keyed)
 	}
 	return store.Mission{
 		RunID: run.ID, Kind: kind, Target: pick.server.ID, File: pick.file.Path,
 		Field: wanted.field, Value: value,
-		Person: framed.person.Name, Evidence: framed.evidence.Name,
-		Client: e.client(dice, pick.server), Difficulty: band.name, Reward: reward,
+		Person: person, Evidence: framed.evidence.Name,
+		Client: e.client(dice, clientOf...), Difficulty: band.name, Reward: reward,
 		ReputationRequired: band.reputationRequired, ReputationGain: band.reputationGain,
 		Deadline: int64(band.deadlineHours) * GameHour,
 		State:    store.MissionAvailable, CreatedAt: e.Now(),
@@ -680,10 +738,15 @@ func (e *Env) drawIn(run *store.Run, dice *rand.Rand, st boardState, band diffic
 
 // client is who is paying: another organisation of the catalogue, or nobody
 // who gave a name.
-func (e *Env) client(dice *rand.Rand, target *world.Server) string {
+func (e *Env) client(dice *rand.Rand, targets ...*world.Server) string {
 	var others []string
 	for _, org := range e.World.Orgs {
-		if org.ID != target.Org.ID && !org.Type.Public() {
+		// Nobody hires an agent from a home network.
+		named := org.Type.Public() || org.Type == world.TypeLANHost
+		for _, t := range targets {
+			named = named || org.ID == t.Org.ID
+		}
+		if !named {
 			others = append(others, org.Name)
 		}
 	}
@@ -819,6 +882,8 @@ func (e *Env) missionWork(m store.Mission) string {
 		return "plant a trail to " + e.nameAt(m.Value)
 	case MissionClearTrail:
 		return "clear the trail of " + m.Value
+	case MissionDeliverKey:
+		return "deliver the private key of " + m.Person
 	}
 	return "steal " + m.File
 }
@@ -926,9 +991,16 @@ func (e *Env) missionAccept(ctx context.Context, c cmd, m store.Mission, all []s
 		return Result{}, err
 	}
 	// The contract comes with the address: a client who wants something from
-	// a machine says which machine. This is one of the two ways the list of
-	// addresses grows.
-	if err := e.Store.LearnServer(ctx, c.run.ID, m.Target); err != nil {
+	// a machine says which machine. This is one of the ways the list of
+	// addresses grows. A key is the exception: the client names the
+	// administrator and the organisation's machine that keeps the staff
+	// list, and where the administrator keeps the key is the work.
+	learnt := m.Target
+	keyed, delivers := e.keyFor(m)
+	if delivers {
+		learnt = keyed.Key.Issuer.ID
+	}
+	if err := e.Store.LearnServer(ctx, c.run.ID, learnt); err != nil {
 		return Result{}, err
 	}
 	if err := e.refillBoard(ctx, c.p.AccountID); err != nil {
@@ -943,6 +1015,14 @@ func (e *Env) missionAccept(ctx context.Context, c cmd, m store.Mission, all []s
 			e.missionWork(m), e.serverName(m.Target), address, m.Client, money(m.Reward)),
 		Kind: KindOK,
 	}}
+	if delivers {
+		lines = []Line{
+			{Text: fmt.Sprintf("Taken on: %s, the key to %s, for %s. $%s on delivery.",
+				e.missionWork(m), keyed.Name, m.Client, money(m.Reward)), Kind: KindOK},
+			{Text: fmt.Sprintf("  Where %s keeps it is for you to find out. %s at %s keeps the staff list.",
+				m.Person, keyed.Key.Issuer.Name, keyed.Key.Issuer.IP), Kind: KindDim},
+		}
+	}
 	if m.Kind == MissionFrame {
 		// The contract names the person, not the place: where their own
 		// files are is for the player to find out.
@@ -1112,6 +1192,25 @@ func (e *Env) missionDone(ctx context.Context, run *store.Run, m store.Mission, 
 		}
 		return true, "", nil
 
+	case MissionDeliverKey:
+		files, err := e.Store.GatewayFiles(ctx, run.ID)
+		if err != nil {
+			return false, "", err
+		}
+		for _, f := range files {
+			if f.Server != m.Target || f.Path != m.File {
+				continue
+			}
+			if m.AcceptedAt != nil && f.CopiedAt.Before(*m.AcceptedAt) {
+				return false, fmt.Sprintf("Your copy of %s's key was taken before the contract. Take it again.", m.Person), nil
+			}
+			if !keyFresh(f, run) {
+				return false, fmt.Sprintf("Your copy of %s's key no longer works: there is a new one. Take it again.", m.Person), nil
+			}
+			return true, "", nil
+		}
+		return false, fmt.Sprintf("No copy of %s's private key is on your gateway yet.", m.Person), nil
+
 	case MissionFrame:
 		s, ok := e.World.ServerByID(m.Target)
 		if !ok {
@@ -1168,8 +1267,34 @@ func (e *Env) lapsed(m store.Mission) bool {
 		return !slices.ContainsFunc(e.worldFiles(s), func(f world.File) bool { return f.Path == m.File })
 	case MissionClearTrail:
 		return !slices.ContainsFunc(s.Log, func(l world.LogLine) bool { return l.From.String() == m.Value })
+	case MissionDeliverKey:
+		_, ok := e.keyFor(m)
+		return !ok
 	}
 	return false
+}
+
+// keyFor is the server a contract to deliver a key names, while its key is
+// still kept where the contract says.
+func (e *Env) keyFor(m store.Mission) (*world.Server, bool) {
+	if m.Kind != MissionDeliverKey {
+		return nil, false
+	}
+	s, ok := e.World.ServerByID(m.Value)
+	if !ok || s.Key == nil || s.Key.Holder.ID != m.Target || s.Key.Path != m.File {
+		return nil, false
+	}
+	return s, true
+}
+
+// fileAt is the file of the catalogue at a path on a server.
+func fileAt(s *world.Server, path string) (world.File, bool) {
+	for _, f := range s.Files {
+		if f.Path == path {
+			return f, true
+		}
+	}
+	return world.File{}, false
 }
 
 // withdraw closes a contract that lapsed, on a file its owner no longer keeps
@@ -1187,8 +1312,11 @@ func (e *Env) withdraw(ctx context.Context, c cmd, m store.Mission) (Result, err
 		return Result{}, err
 	}
 	gone := fmt.Sprintf("%s is not on %s any more", m.File, e.serverName(m.Target))
-	if m.Kind == MissionClearTrail {
+	switch m.Kind {
+	case MissionClearTrail:
 		gone = fmt.Sprintf("nothing in the log of %s leads back to %s any more", e.serverName(m.Target), m.Value)
+	case MissionDeliverKey:
+		gone = fmt.Sprintf("%s's key is not kept where it was any more", m.Person)
 	}
 	return Result{Changed: true, Lines: []Line{{
 		Text: fmt.Sprintf("The client withdrew it: %s. Nothing is held against you.", gone),
