@@ -28,7 +28,7 @@ software:
     description: Opens the password layer.
     versions:
       - { version: 1, price: 1000, size_mb: 2, cpu_mhz: 0, ram_mb: 0 }
-      - { version: 2, price: 3000, size_mb: 3, cpu_mhz: 0, ram_mb: 0 }
+      - { version: 2, price: 3000, size_mb: 3, cpu_mhz: 0, ram_mb: 0, gives: tries more at once }
 `)},
 		"orgs/academy.yaml": &fstest.MapFile{Data: []byte(`
 id: academy
@@ -180,11 +180,19 @@ func TestLoadReportsManyProblems(t *testing.T) {
 			"must be from 1 to 10"},
 		"reach going down": {"software.yaml",
 			strings.Replace(strings.Replace(string(base()["software.yaml"].Data), "ram_mb: 0 }\n      - { version: 2", "ram_mb: 0, reach: 7 }\n      - { version: 2", 1),
-				"size_mb: 3, cpu_mhz: 0, ram_mb: 0 }", "size_mb: 3, cpu_mhz: 0, ram_mb: 0, reach: 4 }", 1),
+				"size_mb: 3, cpu_mhz: 0, ram_mb: 0,", "size_mb: 3, cpu_mhz: 0, ram_mb: 0, reach: 4,", 1),
 			"reaches no further than the version before it"},
 		"a limit after every server": {"software.yaml",
-			strings.Replace(string(base()["software.yaml"].Data), "size_mb: 3, cpu_mhz: 0, ram_mb: 0 }", "size_mb: 3, cpu_mhz: 0, ram_mb: 0, reach: 4 }", 1),
+			strings.Replace(string(base()["software.yaml"].Data), "size_mb: 3, cpu_mhz: 0, ram_mb: 0,", "size_mb: 3, cpu_mhz: 0, ram_mb: 0, reach: 4,", 1),
 			"reaches no further than the version before it"},
+		// A newer version that reaches no further says what else it is for.
+		"a version that gives nothing": {"software.yaml",
+			strings.Replace(string(base()["software.yaml"].Data), ", gives: tries more at once", "", 1),
+			"so it must say what it gives"},
+		"a version that gives at length": {"software.yaml",
+			strings.Replace(string(base()["software.yaml"].Data), "gives: tries more at once",
+				"gives: tries more at once and keeps trying long after anybody would have stopped", 1),
+			"one line of at most 60 characters"},
 		"unknown yaml key": {"orgs/academy.yaml",
 			string(base()["orgs/academy.yaml"].Data) + "colour: green\n",
 			"field colour not found"},
@@ -312,6 +320,21 @@ func TestLoadReportsManyProblems(t *testing.T) {
 				t.Fatalf("error does not mention %q:\n%v", tc.want, err)
 			}
 		})
+	}
+}
+
+// TestAVersionSaysWhatItGives: what a version gives loads with it.
+func TestAVersionSaysWhatItGives(t *testing.T) {
+	w, err := Load(base())
+	if err != nil {
+		t.Fatal(err)
+	}
+	sw, _ := w.SoftwareByID("pass_breaker")
+	if v, _ := sw.Version(2); v.Gives != "tries more at once" {
+		t.Errorf("version 2 gives %q", v.Gives)
+	}
+	if v, _ := sw.Version(1); v.Gives != "" {
+		t.Errorf("version 1, which says nothing, gives %q", v.Gives)
 	}
 }
 

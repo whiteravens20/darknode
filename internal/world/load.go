@@ -111,12 +111,13 @@ type softwareFile struct {
 		Name        string `yaml:"name"`
 		Description string `yaml:"description"`
 		Versions    []struct {
-			Version int `yaml:"version"`
-			Price   int `yaml:"price"`
-			SizeMB  int `yaml:"size_mb"`
-			CPUMHz  int `yaml:"cpu_mhz"`
-			RAMMB   int `yaml:"ram_mb"`
-			Reach   int `yaml:"reach"`
+			Version int    `yaml:"version"`
+			Price   int    `yaml:"price"`
+			SizeMB  int    `yaml:"size_mb"`
+			CPUMHz  int    `yaml:"cpu_mhz"`
+			RAMMB   int    `yaml:"ram_mb"`
+			Reach   int    `yaml:"reach"`
+			Gives   string `yaml:"gives"`
 		} `yaml:"versions"`
 	} `yaml:"software"`
 }
@@ -518,10 +519,18 @@ func (v *validator) software(w *World, sf *softwareFile) {
 				if (before == 0 && sv.Reach != 0) || (before > 0 && sv.Reach != 0 && sv.Reach <= before) {
 					v.add("%s: reaches no further than the version before it", vat)
 				}
+				// The shop says what a newer version is for: how far it
+				// reaches, or else what it gives.
+				if before == 0 && sv.Reach == 0 && strings.TrimSpace(sv.Gives) == "" {
+					v.add("%s: reaches as far as the version before it, so it must say what it gives", vat)
+				}
+			}
+			if len(sv.Gives) > 60 || strings.ContainsAny(sv.Gives, "\n\r") {
+				v.add("%s: gives must be one line of at most 60 characters", vat)
 			}
 			sw.Versions = append(sw.Versions, SoftwareVersion{
 				Version: sv.Version, Price: sv.Price, SizeMB: sv.SizeMB, CPUMHz: sv.CPUMHz, RAMMB: sv.RAMMB,
-				Reach: sv.Reach,
+				Reach: sv.Reach, Gives: sv.Gives,
 			})
 		}
 		w.Software = append(w.Software, sw)

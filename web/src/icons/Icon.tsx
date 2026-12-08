@@ -219,6 +219,7 @@ const paths = {
   ],
   'arrows-exchange': ['M7 10h14l-4 -4', 'M17 14h-14l4 4'],
   pencil: ['M4 20h4l10.5 -10.5a2.828 2.828 0 1 0 -4 -4l-10.5 10.5v4', 'M13.5 6.5l4 4'],
+  'chevron-right': ['M9 6l6 6l-6 6'],
 } satisfies Record<string, string[]>;
 
 /** IconName is the name of one of the icons the game draws. */

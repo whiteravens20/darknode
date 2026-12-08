@@ -54,7 +54,7 @@ software:
     description: A test program.
     versions:
       - { version: 1, price: 1000, size_mb: 2, cpu_mhz: 0, ram_mb: 0 }
-      - { version: 2, price: 3000, size_mb: 3, cpu_mhz: 0, ram_mb: 0 }
+      - { version: 2, price: 3000, size_mb: 3, cpu_mhz: 0, ram_mb: 0, gives: a second version }
   - id: address_probe
     name: AddressProbe
     description: Looks a server up before you connect.
@@ -83,9 +83,9 @@ software:
     name: LogWiper
     description: Clears the lines you left in a log.
     versions:
-      - { version: 1, price: 500, size_mb: 1, cpu_mhz: 0, ram_mb: 0 }
-      - { version: 2, price: 2000, size_mb: 2, cpu_mhz: 0, ram_mb: 0 }
-      - { version: 3, price: 5000, size_mb: 3, cpu_mhz: 0, ram_mb: 0 }
+      - { version: 1, price: 500, size_mb: 1, cpu_mhz: 0, ram_mb: 0, gives: leaves a mark }
+      - { version: 2, price: 2000, size_mb: 2, cpu_mhz: 0, ram_mb: 0, gives: leaves nothing }
+      - { version: 3, price: 5000, size_mb: 3, cpu_mhz: 0, ram_mb: 0, gives: leaves an ordinary entry }
   - id: decrypter
     name: Decrypter
     description: Heavy on the processor and the memory.
@@ -95,7 +95,7 @@ software:
     description: Tells whose investigation it is, and with the second version how far it has come.
     versions:
       - { version: 1, price: 2500, size_mb: 1, cpu_mhz: 0, ram_mb: 0 }
-      - { version: 2, price: 6000, size_mb: 2, cpu_mhz: 0, ram_mb: 0 }
+      - { version: 2, price: 6000, size_mb: 2, cpu_mhz: 0, ram_mb: 0, gives: says how far it has come }
 `)},
 		"orgs/academy.yaml": {Data: []byte(`
 id: academy

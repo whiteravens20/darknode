@@ -90,10 +90,31 @@ test('the contracts, the bank and the programs are in the panel', async ({ page 
 
   await test.step('a program is bought only after asking, and only with the money for it', async () => {
     await panel.getByRole('tab', { name: 'Software' }).click();
-    // A program that breaks a layer says how far each of its versions reaches.
-    const breaker = panel.getByRole('listitem').filter({ hasText: 'PassBreaker' });
-    await expect(breaker).toContainText('v1 · up to security 4');
-    await expect(breaker).toContainText('v2 up to security 7 · v3 any security');
+    // A program is one line, its name and the version owned, until it is
+    // opened on what it does and on its versions. Every version says what it
+    // is for, the one owned and each for sale: how far a program that breaks
+    // a layer reaches, what a version needs of the gateway, and what one that
+    // reaches no further gives.
+    const breaker = panel.getByRole('button', { name: /^PassBreaker/ });
+    await expect(breaker).toContainText('v1');
+    await expect(breaker).toHaveAttribute('aria-expanded', 'false');
+    const breakerVersions = panel.getByRole('list', { name: 'Versions of PassBreaker' });
+    await expect(breakerVersions).toHaveCount(0);
+    await breaker.click();
+    await expect(breaker).toHaveAttribute('aria-expanded', 'true');
+    const breakers = breakerVersions.getByRole('listitem');
+    await expect(breakers.nth(0)).toContainText('v1 up to security 4 yours');
+    await expect(breakers.nth(1)).toContainText('v2 up to security 7');
+    await expect(breakers.nth(2)).toContainText('v3 any security · needs 8 GB of memory');
+    await breaker.click();
+    await expect(breakerVersions).toHaveCount(0);
+    await panel.getByRole('button', { name: /^LogWiper/ }).click();
+    const wipers = panel.getByRole('list', { name: 'Versions of LogWiper' }).getByRole('listitem');
+    await expect(wipers.nth(0)).toContainText('v1 leaves a mark where each line was yours');
+    await expect(wipers.nth(1)).toContainText('v2 leaves nothing where a line was');
+    const decrypterLine = panel.getByRole('button', { name: /^Decrypter/ });
+    await expect(decrypterLine).toContainText('not yours');
+    await decrypterLine.click();
     const decrypter = panel.getByRole('listitem').filter({ hasText: 'Decrypter' });
     await decrypter.getByRole('button', { name: 'Buy v1 for $3,000…' }).click();
     await decrypter.getByRole('button', { name: 'Not now' }).click();

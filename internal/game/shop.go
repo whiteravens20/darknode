@@ -21,13 +21,15 @@ func (e *Env) shop(ctx context.Context, c cmd) (Result, error) {
 		return e.shopBuy(ctx, c)
 	}
 
+	// Each version for sale has a line of its own, with what sets it apart:
+	// the reason to buy it.
 	var rows [][]string
 	for _, item := range e.shopViews(c.run) {
 		var sale []string
 		for _, v := range item.ForSale {
 			text := fmt.Sprintf("v%d $%s", v.Version, money(v.Price))
-			if item.Capped {
-				text += " " + reachText(v.Reach)
+			if v.About != "" {
+				text += ": " + v.About
 			}
 			sale = append(sale, text)
 		}
@@ -38,7 +40,10 @@ func (e *Env) shop(ctx context.Context, c cmd) (Result, error) {
 		if len(sale) == 0 {
 			sale = []string{"nothing left to buy"}
 		}
-		rows = append(rows, []string{item.ID, yours, strings.Join(sale, " · "), item.Description})
+		rows = append(rows, []string{item.ID, yours, sale[0], item.Description})
+		for _, more := range sale[1:] {
+			rows = append(rows, []string{"", "", more, ""})
+		}
 	}
 	out := Result{Lines: tableLines([]string{"PROGRAM", "YOURS", "FOR SALE", "WHAT IT DOES"}, KindHead, rows)}
 	var hardware [][]string
@@ -267,21 +272,44 @@ type ShopItemView struct {
 	Description string `json:"description"`
 	// Owned is the newest version the player has, 0 for none.
 	Owned int `json:"owned"`
-	// OwnedReach is how far the version owned reaches, 0 for every server.
-	OwnedReach int `json:"owned_reach"`
-	// Capped says the versions differ in the servers they reach.
-	Capped bool `json:"capped"`
+	// OwnedAbout is what sets the version owned apart, as versionAbout says
+	// it.
+	OwnedAbout string `json:"owned_about"`
 	// ForSale are the versions newer than that.
 	ForSale []PriceView `json:"for_sale"`
 }
 
-// PriceView is one version of a program and what it costs.
+// PriceView is one version of a program, what it costs and what sets it
+// apart.
 type PriceView struct {
-	Version int   `json:"version"`
-	Price   int64 `json:"price"`
-	// Reach is the best-defended server the version works on, by its
-	// security level; 0 is every server.
-	Reach int `json:"reach"`
+	Version int    `json:"version"`
+	Price   int64  `json:"price"`
+	About   string `json:"about"`
+}
+
+// versionAbout is what sets a version of a program apart, as the shop says
+// it: what it gives, how far it reaches where the versions differ in that,
+// and what it needs of the gateway. It is empty for a program with nothing
+// to tell its versions apart.
+func versionAbout(sw *world.Software, v world.SoftwareVersion) string {
+	var about []string
+	if v.Gives != "" {
+		about = append(about, v.Gives)
+	}
+	if sw.Capped() {
+		about = append(about, reachPhrase(v.Reach))
+	}
+	var needs []string
+	if v.CPUMHz > 0 {
+		needs = append(needs, "a "+ghz(v.CPUMHz)+" processor")
+	}
+	if v.RAMMB > 0 {
+		needs = append(needs, gb(v.RAMMB)+" of memory")
+	}
+	if len(needs) > 0 {
+		about = append(about, "needs "+strings.Join(needs, " and "))
+	}
+	return strings.Join(about, " · ")
 }
 
 // shopViews are the catalogue's programs as the shop sells them to this run.
@@ -295,14 +323,14 @@ func (e *Env) shopViews(run *store.Run) []ShopItemView {
 	for _, sw := range e.World.Software {
 		item := ShopItemView{
 			ID: sw.ID, Name: sw.Name, Description: sw.Description, Owned: owned[sw.ID],
-			Capped: sw.Capped(), ForSale: []PriceView{},
+			ForSale: []PriceView{},
 		}
 		for _, v := range sw.Versions {
 			if v.Version == item.Owned {
-				item.OwnedReach = v.Reach
+				item.OwnedAbout = versionAbout(sw, v)
 			}
 			if v.Version > item.Owned {
-				item.ForSale = append(item.ForSale, PriceView{Version: v.Version, Price: int64(v.Price), Reach: v.Reach})
+				item.ForSale = append(item.ForSale, PriceView{Version: v.Version, Price: int64(v.Price), About: versionAbout(sw, v)})
 			}
 		}
 		out = append(out, item)

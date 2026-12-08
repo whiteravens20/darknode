@@ -228,6 +228,10 @@ type SoftwareVersion struct {
 	// Reach is the best-defended server the version works on, by its
 	// security level; 0 is every server.
 	Reach int
+	// Gives is what the version does that sets it apart, in the shop's
+	// words: for one that reaches no further than the version before it,
+	// the reason to buy it.
+	Gives string
 }
 
 // Reaches reports whether the version works on a server of the given

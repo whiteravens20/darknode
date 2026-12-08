@@ -835,12 +835,18 @@ func (e *Env) tools(_ context.Context, c cmd) (Result, error) {
 	return out, nil
 }
 
-// reachText says how far a version of a program that breaks a layer reaches.
+// reachText says how far a version of a program that breaks a layer reaches,
+// the way `tools` writes it beside the program's name.
 func reachText(reach int) string {
+	return "(" + reachPhrase(reach) + ")"
+}
+
+// reachPhrase is how far a version reaches, in words.
+func reachPhrase(reach int) string {
 	if reach == 0 {
-		return "(any security)"
+		return "any security"
 	}
-	return fmt.Sprintf("(up to security %d)", reach)
+	return fmt.Sprintf("up to security %d", reach)
 }
 
 func (e *Env) runCmd(ctx context.Context, c cmd) (Result, error) {

@@ -348,12 +348,14 @@ export interface ShopItem {
   description: string;
   /** owned is the newest version the player has, 0 for none. */
   owned: number;
-  /** owned_reach is how far the version owned reaches, 0 for every server. */
-  owned_reach: number;
-  /** capped says the versions differ in the servers they reach. */
-  capped: boolean;
-  /** for_sale are the newer versions, each with its price and reach (0 is every server). */
-  for_sale: { version: number; price: number; reach: number }[];
+  /**
+   * owned_about is what sets the version owned apart, as the shop says it:
+   * what it does, how far it reaches, what it needs. It is empty for a
+   * program with nothing to tell its versions apart.
+   */
+  owned_about: string;
+  /** for_sale are the newer versions, each with its price and what sets it apart. */
+  for_sale: { version: number; price: number; about: string }[];
 }
 
 /** CommandInfo is how a command is written and what it needs, for the terminal's hints. */

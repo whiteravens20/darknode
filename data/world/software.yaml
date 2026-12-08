@@ -38,9 +38,24 @@ software:
     name: LogWiper
     description: Clears the lines you left in a server's log. Needs root there.
     versions:
-      - { version: 1, price: 500, size_mb: 1, cpu_mhz: 0, ram_mb: 0 }
-      - { version: 2, price: 2000, size_mb: 2, cpu_mhz: 0, ram_mb: 0 }
-      - { version: 3, price: 5000, size_mb: 3, cpu_mhz: 0, ram_mb: 0 }
+      - version: 1
+        price: 500
+        size_mb: 1
+        cpu_mhz: 0
+        ram_mb: 0
+        gives: leaves a mark where each line was
+      - version: 2
+        price: 2000
+        size_mb: 2
+        cpu_mhz: 0
+        ram_mb: 0
+        gives: leaves nothing where a line was
+      - version: 3
+        price: 5000
+        size_mb: 3
+        cpu_mhz: 0
+        ram_mb: 0
+        gives: leaves an ordinary entry in its place
 
   - id: file_copier
     name: FileCopier
@@ -64,10 +79,20 @@ software:
 
   - id: address_probe
     name: AddressProbe
-    description: Looks up a server's type and defences before you connect; the second version goes through every address you have not probed.
+    description: Looks up a server's type and defences before you connect.
     versions:
-      - { version: 1, price: 1500, size_mb: 1, cpu_mhz: 0, ram_mb: 0 }
-      - { version: 2, price: 1500, size_mb: 1, cpu_mhz: 0, ram_mb: 0 }
+      - version: 1
+        price: 1500
+        size_mb: 1
+        cpu_mhz: 0
+        ram_mb: 0
+        gives: looks up one address at a time
+      - version: 2
+        price: 1500
+        size_mb: 1
+        cpu_mhz: 0
+        ram_mb: 0
+        gives: goes through every address you have not probed
 
   - id: trace_meter
     name: TraceMeter
@@ -79,7 +104,17 @@ software:
   # break-ins goes on the status bar while it runs.
   - id: informant
     name: Informant
-    description: Tells you who is looking into one of your break-ins; the second version also how far back along your route they have come.
+    description: Tells you who is looking into one of your break-ins.
     versions:
-      - { version: 1, price: 2500, size_mb: 1, cpu_mhz: 0, ram_mb: 0 }
-      - { version: 2, price: 6000, size_mb: 2, cpu_mhz: 0, ram_mb: 0 }
+      - version: 1
+        price: 2500
+        size_mb: 1
+        cpu_mhz: 0
+        ram_mb: 0
+        gives: names whoever is looking
+      - version: 2
+        price: 6000
+        size_mb: 2
+        cpu_mhz: 0
+        ram_mb: 0
+        gives: also how far back along your route they have come

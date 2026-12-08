@@ -34,7 +34,7 @@ func thinKitWorld(t *testing.T, alsoWithout ...string) *world.World {
 		replace("world.yaml", "    - { id: "+id+", version: 1 }\n", "")
 	}
 	replace("software.yaml",
-		"      - { version: 1, price: 1000, size_mb: 2, cpu_mhz: 0, ram_mb: 0 }\n      - { version: 2, price: 3000, size_mb: 3, cpu_mhz: 0, ram_mb: 0 }\n",
+		"      - { version: 1, price: 1000, size_mb: 2, cpu_mhz: 0, ram_mb: 0 }\n      - { version: 2, price: 3000, size_mb: 3, cpu_mhz: 0, ram_mb: 0, gives: a second version }\n",
 		"      - { version: 1, price: 1000, size_mb: 2, cpu_mhz: 0, ram_mb: 0, reach: 1 }\n      - { version: 2, price: 3000, size_mb: 3, cpu_mhz: 0, ram_mb: 8192 }\n")
 	files["orgs/kiosk.yaml"] = &fstest.MapFile{Data: []byte(`
 id: kiosk

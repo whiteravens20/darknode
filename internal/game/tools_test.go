@@ -164,7 +164,7 @@ func cappedWorld(t *testing.T) *world.World {
 	files := testCatalogue()
 	text := string(files["software.yaml"].Data)
 	for _, c := range [][2]string{
-		{"      - { version: 1, price: 1000, size_mb: 2, cpu_mhz: 0, ram_mb: 0 }\n      - { version: 2, price: 3000, size_mb: 3, cpu_mhz: 0, ram_mb: 0 }\n",
+		{"      - { version: 1, price: 1000, size_mb: 2, cpu_mhz: 0, ram_mb: 0 }\n      - { version: 2, price: 3000, size_mb: 3, cpu_mhz: 0, ram_mb: 0, gives: a second version }\n",
 			"      - { version: 1, price: 1000, size_mb: 2, cpu_mhz: 0, ram_mb: 0, reach: 4 }\n      - { version: 2, price: 3000, size_mb: 3, cpu_mhz: 0, ram_mb: 0, reach: 7 }\n      - { version: 3, price: 8000, size_mb: 4, cpu_mhz: 0, ram_mb: 0 }\n"},
 	} {
 		if !strings.Contains(text, c[0]) {
@@ -207,14 +207,23 @@ func TestAVersionReachesOnlySoFar(t *testing.T) {
 		t.Errorf("tools does not say how far the first version reaches:\n%s", out)
 	}
 	out := say(t, env, p, ctx, "shop")
-	for _, want := range []string{"v2 $3,000 (up to security 7)", "v3 $8,000 (any security)"} {
+	for _, want := range []string{"v2 $3,000: up to security 7", "v3 $8,000: any security"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("the shop lacks %q:\n%s", want, out)
 		}
 	}
-	for _, line := range strings.Split(out, "\n") {
-		if strings.Contains(line, "log_wiper") && strings.Contains(line, "security") {
-			t.Errorf("a program whose versions all reach everywhere is sold with a reach: %q", line)
+	for _, item := range env.shopViews(mustRun(t, env, p.AccountID)) {
+		switch item.ID {
+		case "pass_breaker":
+			if item.OwnedAbout != "up to security 4" {
+				t.Errorf("the shop says the version owned reaches %q", item.OwnedAbout)
+			}
+		case "log_wiper":
+			for _, v := range append(item.ForSale, PriceView{About: item.OwnedAbout}) {
+				if strings.Contains(v.About, "security") {
+					t.Errorf("a program whose versions all reach everywhere is sold with a reach: %q", v.About)
+				}
+			}
 		}
 	}
 
@@ -258,7 +267,7 @@ func TestAVersionReachesOnlySoFar(t *testing.T) {
 func TestAVersionTheGatewayCannotRunLeavesTheOneBeforeIt(t *testing.T) {
 	files := testCatalogue()
 	text := string(files["software.yaml"].Data)
-	old := "      - { version: 1, price: 1000, size_mb: 2, cpu_mhz: 0, ram_mb: 0 }\n      - { version: 2, price: 3000, size_mb: 3, cpu_mhz: 0, ram_mb: 0 }\n"
+	old := "      - { version: 1, price: 1000, size_mb: 2, cpu_mhz: 0, ram_mb: 0 }\n      - { version: 2, price: 3000, size_mb: 3, cpu_mhz: 0, ram_mb: 0, gives: a second version }\n"
 	if !strings.Contains(text, old) {
 		t.Fatal("the test catalogue's PassBreaker is not as this test expects")
 	}

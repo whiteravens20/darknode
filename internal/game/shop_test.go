@@ -22,7 +22,7 @@ func TestTheShopSellsWhatTheCatalogueNames(t *testing.T) {
 	for _, want := range []string{
 		"pass_breaker", "v2 $3,000", // the run has v1, so v2 is what is left
 		"decrypter", "v1 $3,000", // nothing of it owned yet
-		"log_wiper", "v2 $2,000 · v3 $5,000",
+		"log_wiper", "v2 $2,000: leaves nothing", "v3 $5,000: leaves an ordinary entry",
 		"nothing left to buy", // one of everything else is owned already
 		"You have $100 clean",
 	} {
@@ -34,6 +34,57 @@ func TestTheShopSellsWhatTheCatalogueNames(t *testing.T) {
 	if out := say(t, env, p, ctx, "bank"); !strings.Contains(out, "$100") ||
 		!strings.Contains(out, "(yours)") {
 		t.Errorf("the bank says:\n%s", out)
+	}
+}
+
+// TestTheShopSaysWhatEachVersionIsFor: the version the player has and each
+// one for sale come with what sets them apart — what a version gives, and
+// what it needs of the gateway — in the panel's views and in `shop` alike,
+// one line a version; a version with nothing to tell it apart says nothing.
+func TestTheShopSaysWhatEachVersionIsFor(t *testing.T) {
+	env, p, ctx := start(t)
+	views := map[string]ShopItemView{}
+	for _, item := range env.shopViews(mustRun(t, env, p.AccountID)) {
+		views[item.ID] = item
+	}
+	for _, c := range []struct {
+		id, owned string
+		sale      []string
+	}{
+		{"log_wiper", "leaves a mark", []string{"leaves nothing", "leaves an ordinary entry"}},
+		{"decrypter", "", []string{"needs a 3.0 GHz processor and 8 GB of memory"}},
+		{"informant", "", []string{"", "says how far it has come"}},
+		{"file_copier", "", []string{}},
+	} {
+		item := views[c.id]
+		var sale []string
+		for _, v := range item.ForSale {
+			sale = append(sale, v.About)
+		}
+		if item.OwnedAbout != c.owned || strings.Join(sale, "|") != strings.Join(c.sale, "|") {
+			t.Errorf("%s: the version owned says %q and those for sale %q, want %q and %q",
+				c.id, item.OwnedAbout, sale, c.owned, c.sale)
+		}
+	}
+
+	out := say(t, env, p, ctx, "shop")
+	lines := strings.Split(out, "\n")
+	for i, want := range []string{"v2 $2,000: leaves nothing", "v3 $5,000: leaves an ordinary entry"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the shop lacks %q:\n%s", want, out)
+		}
+		// Each version on a line of its own, under the program's.
+		for j, line := range lines {
+			if strings.Contains(line, want) && (j < i || !strings.Contains(lines[j-i], "log_wiper")) {
+				t.Errorf("%q is not on the line %d below log_wiper's:\n%s", want, i, out)
+			}
+		}
+	}
+	if !strings.Contains(out, "v1 $3,000: needs a 3.0 GHz processor and 8 GB of memory") {
+		t.Errorf("the shop does not say what the Decrypter needs:\n%s", out)
+	}
+	if strings.Contains(out, "v1 $2,500:") {
+		t.Errorf("a version with nothing to say is sold with a colon:\n%s", out)
 	}
 }
 
