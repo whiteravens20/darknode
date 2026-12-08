@@ -128,7 +128,18 @@ function Contents({ run, onCommand }: { run: RunState; onCommand: Command }) {
               <span className="break-all text-neutral-100">{f.path}</span>
               <span className="shrink-0 text-xs text-neutral-500">{f.size_mb} MB</span>
             </div>
-            <p className="text-xs text-neutral-400">from {f.from}</p>
+            <p className="text-xs text-neutral-400">
+              from {f.from}
+              {f.opens !== '' &&
+                (f.key_left !== '' ? (
+                  <span className="text-emerald-400">
+                    {' '}
+                    · the key to {f.opens}, {f.key_left} of play left
+                  </span>
+                ) : (
+                  <span className="text-amber-300"> · the key to {f.opens}, replaced since</span>
+                ))}
+            </p>
             <div className="mt-1 flex flex-wrap items-center gap-2">
               <AskFirst
                 label="Delete"

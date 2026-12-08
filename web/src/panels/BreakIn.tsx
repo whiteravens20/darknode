@@ -6,13 +6,14 @@ import type { Connection, Layer, RunState, Software, Tool } from '../api';
 import type { Command } from './ui';
 
 /** The layers in the way, in the order the server has them opened. */
-const ENTRY = ['proxy', 'firewall', 'password'];
+const ENTRY = ['proxy', 'firewall', 'password', 'key'];
 
 /** What each layer is drawn with, shut and open. */
 const LAYER_ICON: Record<string, [IconName, IconName]> = {
   proxy: ['arrows-exchange', 'arrows-exchange'],
   firewall: ['wall', 'wall'],
   password: ['lock', 'lock-open'],
+  key: ['key', 'key'],
   monitor: ['eye', 'eye-off'],
 };
 
@@ -56,12 +57,20 @@ export function BreakInDiagram({
   const connecting = connection.state === 'CONNECTING';
   // The route is open once the connection is up.
   const routeLink = (traced: boolean) => (traced ? 'traced' : connecting ? 'shut' : 'open');
+  // A key layer takes a copy of the key on the gateway that still opens
+  // the server.
+  const keyReady = (layer: Layer) =>
+    layer.key !== undefined &&
+    run.gateway_files.some(
+      (f) => f.path === layer.key?.path && f.opens === connection.target.name && f.key_left !== '',
+    );
   const block = (layer: Layer) => (
     <LayerBlock
       layer={layer}
       program={programFor(run.software, layer.name)}
       tool={connection.tools.find((t) => toolLayer(t) === layer.name)}
       beyond={beyondReach(run, connection, layer.name)}
+      keyReady={keyReady(layer)}
       onCommand={onCommand}
     />
   );
@@ -148,6 +157,7 @@ function toolLayer(tool: Tool): string {
         firewall_bypass: 'firewall',
         pass_breaker: 'password',
         monitor_mask: 'monitor',
+        private_key: 'key',
       } as Record<string, string>
     )[tool.id] ?? ''
   );
@@ -227,19 +237,22 @@ function Link({ state }: { state: 'shut' | 'open' | 'traced' }) {
 
 /**
  * LayerBlock is one defence: shut, with the button that sets its program to
- * work; being worked on, with how far the program has got; or open.
+ * work — or, for a key layer, that loads the key the gateway holds; being
+ * worked on, with how far it has got; or open.
  */
 function LayerBlock({
   layer,
   program,
   tool,
   beyond,
+  keyReady,
   onCommand,
 }: {
   layer: Layer;
   program: Software | undefined;
   tool: Tool | undefined;
   beyond: boolean;
+  keyReady: boolean;
   onCommand: Command;
 }) {
   const monitor = layer.name === 'monitor';
@@ -257,8 +270,15 @@ function LayerBlock({
     tone = 'work';
     status = (
       <span className="text-neutral-300">
-        {tool.name} at work · {Math.round(tool.progress * 100)}%
+        {layer.key ? 'Loading the key' : `${tool.name} at work`} · {Math.round(tool.progress * 100)}
+        %
       </span>
+    );
+  } else if (layer.key) {
+    status = keyReady ? (
+      <span className="text-emerald-300">Load {layer.key.admin}&apos;s key</span>
+    ) : (
+      <span className="text-neutral-500">needs {layer.key.admin}&apos;s key</span>
     );
   } else if (program === undefined) {
     status = <span className="text-neutral-500">no program for it</span>;
@@ -284,7 +304,18 @@ function LayerBlock({
       </span>
     </>
   );
-  const runnable = !layer.open && !tool && program !== undefined && !beyond;
+  // What a click on the block does: set its program to work, or load the
+  // key.
+  let action: { label: string; command: string } | undefined;
+  if (!layer.open && !tool) {
+    if (layer.key) {
+      if (keyReady) {
+        action = { label: `Load ${layer.key.admin}'s key`, command: `key ${layer.key.path}` };
+      }
+    } else if (program !== undefined && !beyond) {
+      action = { label: `Run ${program.name} v${program.version}`, command: `run ${program.id}` };
+    }
+  }
   return (
     <div
       className={`relative overflow-hidden rounded-lg border ${
@@ -295,11 +326,11 @@ function LayerBlock({
           : 'border-white/10 bg-neutral-950/60'
       }`}
     >
-      {runnable ? (
+      {action ? (
         <button
           type="button"
-          aria-label={`Run ${program.name} v${program.version}`}
-          onClick={() => onCommand(`run ${program.id}`)}
+          aria-label={action.label}
+          onClick={() => onCommand(action.command)}
           className="flex w-full items-center gap-2.5 px-2.5 py-2 transition-colors hover:bg-emerald-400/[0.06] focus-visible:outline focus-visible:outline-1 focus-visible:outline-emerald-400"
         >
           {body}

@@ -52,7 +52,8 @@ export function ConnectionPanel({ run, onCommand }: { run: RunState; onCommand: 
               <li key={tool.id}>
                 <div className="flex items-baseline justify-between gap-2">
                   <span>
-                    {tool.name} v{tool.version}
+                    {/* A key loading is no program, and has no version. */}
+                    {tool.version > 0 ? `${tool.name} v${tool.version}` : tool.name}
                   </span>
                   <span className="text-xs text-neutral-400">
                     {Math.round(tool.progress * 100)}% · {tool.left_seconds.toFixed(1)} s left

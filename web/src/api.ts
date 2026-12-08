@@ -155,6 +155,8 @@ export interface FileEntry {
   readable: boolean;
   /** on_gateway says a copy is on the player's gateway already. */
   on_gateway: boolean;
+  /** replaced says that copy is a private key its administrator has replaced since. */
+  replaced: boolean;
   /**
    * edited_at is when this run last wrote into a field of the record, null
    * for a record it never changed and for any other file.
@@ -198,6 +200,8 @@ export interface Transfer {
 export interface Layer {
   name: string;
   open: boolean;
+  /** key, for a key layer, is whose private key it takes and the file it is. */
+  key?: { admin: string; path: string };
 }
 
 /** Tool is a program at work on the connection. */
@@ -331,6 +335,10 @@ export interface GatewayFile {
   from: string;
   /** from_ip tells two copies of the same path apart. */
   from_ip: string;
+  /** opens, for a copy of a private key, names the server it is the key to. */
+  opens: string;
+  /** key_left is how long the key still opens it for, in the game's time; empty once replaced. */
+  key_left: string;
 }
 
 /** BankAccount is one of the run's accounts. */

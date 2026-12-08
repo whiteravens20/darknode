@@ -90,6 +90,7 @@ const ANIMATIONS: Record<string, (progress: number, frame: number) => ReactNode>
   monitor_mask: mask,
   log_wiper: erase,
   log_editor: rewrite,
+  private_key: pins,
 };
 
 const PASSWORD = 'abcdefghijkmnopqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789#$%&*?@';
@@ -356,4 +357,30 @@ function address(seed: number): string {
   return lowest
     .map((low, i) => low + Math.floor(noise(seed, i, 0) * (highest[i]! - low + 1)))
     .join('.');
+}
+
+/**
+ * pins is a private key loading: the pins of a lock lifted to the shear line
+ * one at a time, the one it is on jumping, the rest where they fell.
+ */
+function pins(progress: number, frame: number): ReactNode {
+  const n = 12;
+  const set = Math.floor(progress * n);
+  return (
+    <div className="relative flex h-6 items-end gap-[3px]">
+      <span aria-hidden className="absolute inset-x-0 top-1/2 h-px bg-emerald-400/40" />
+      {cells(n).map((i) => {
+        const height = i < set ? 50 : 15 + Math.floor(noise(41, i, i === set ? frame : 0) * 70);
+        return (
+          <span
+            key={i}
+            className={`w-2 rounded-t-sm ${
+              i < set ? 'bg-emerald-300/80' : i === set ? 'bg-amber-200/80' : 'bg-neutral-600'
+            }`}
+            style={{ height: `${height}%` }}
+          />
+        );
+      })}
+    </div>
+  );
 }
