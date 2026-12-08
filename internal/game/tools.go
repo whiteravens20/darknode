@@ -77,6 +77,75 @@ type running struct {
 	wipe *wiping
 	// decrypt is the path the Decrypter works on, empty for anything else.
 	decrypt string
+	// edit is set for the LogEditor: the line it changes, and to what.
+	edit *editing
+}
+
+// editing is the LogEditor's job on a connection: one line of the server's
+// log, by its number as the log was shown, and the address it is to say it
+// came from.
+type editing struct {
+	ref    logRef
+	number int
+	source string
+}
+
+// StartEdit sets the LogEditor to work on a line of the log of the server the
+// player is connected to. It takes a share of the processor and a place in
+// memory like any program and reaches only as far as its version does; like
+// the LogWiper it is cleaning up, not an act against the server, so it starts
+// no trace.
+func (e *Engine) StartEdit(account int64, run *store.Run, sw *world.Software, version int, job editing) (*running, error) {
+	v, ok := sw.Version(version)
+	if !ok {
+		return nil, ErrToolNotInstalled
+	}
+	g := run.Gateway
+	if v.CPUMHz > g.CPUMHz {
+		return nil, ErrNotEnoughCPU
+	}
+	if v.RAMMB > g.RAMMB {
+		return nil, ErrNotEnoughRAM
+	}
+	e.mu.Lock()
+	r := e.live[account]
+	if r == nil || r.conn == nil {
+		e.mu.Unlock()
+		return nil, ErrNoConnection
+	}
+	conn := r.conn
+	if !v.Reaches(conn.Target.Security) {
+		e.mu.Unlock()
+		return nil, ErrToolTooWeak
+	}
+	for _, t := range conn.tools {
+		if t.Software == sw.ID {
+			e.mu.Unlock()
+			return nil, ErrToolRunning
+		}
+	}
+	if len(conn.tools) >= maxParallel(g) {
+		e.mu.Unlock()
+		return nil, ErrTooManyTools
+	}
+	tool := &running{
+		Software: sw.ID, Version: version, Name: sw.Name,
+		work: editLineWork(), edit: &job,
+	}
+	conn.tools = append(conn.tools, tool)
+	conn.reported = e.env.Now()
+	view := conn.viewWithCPU(conn.cpuMHz)
+	started := *tool
+	e.mu.Unlock()
+
+	e.out.Publish(account, DeltaConnection, ConnectionDelta{Connection: view})
+	return &started, nil
+}
+
+// editLineWork is the processor time the LogEditor takes over a line, in
+// MHz·seconds.
+func editLineWork() float64 {
+	return EditLine.Seconds() * CPURef
 }
 
 // decryptWork is the processor time a file takes to decrypt, in MHz·seconds.

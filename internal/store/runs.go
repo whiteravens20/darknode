@@ -219,10 +219,18 @@ type LogEntry struct {
 	// Severity is how heavy the act was, which is what a fine is weighed
 	// against.
 	Severity int
+	// EditedWith is the version of the LogEditor that last changed where the
+	// line says it came from, 0 for a line never edited, and EditedAt when.
+	EditedWith int
+	EditedAt   *time.Time
 }
 
 // Wiped reports whether the line has been cleared.
 func (e LogEntry) Wiped() bool { return e.WipedWith > 0 }
+
+// Edited reports whether the LogEditor changed where the line says it came
+// from.
+func (e LogEntry) Edited() bool { return e.EditedWith > 0 }
 
 // AddLogs writes the lines a run left, in one statement.
 func (s *Store) AddLogs(ctx context.Context, runID int64, entries []LogEntry) error {
@@ -239,23 +247,85 @@ func (s *Store) AddLogs(ctx context.Context, runID int64, entries []LogEntry) er
 	return err
 }
 
+// logColumns are the columns a LogEntry is read from, in scanLog's order.
+const logColumns = `id, server, hop_index, world_time, action, source_ip, wiped_with, severity,
+	edited_with, edited_at`
+
 // LogsOn returns the lines this run left on one server, oldest first.
 func (s *Store) LogsOn(ctx context.Context, runID int64, server string) ([]LogEntry, error) {
-	return collect2(ctx, s, `SELECT id, server, hop_index, world_time, action, source_ip, wiped_with, severity
+	return collect2(ctx, s, `SELECT `+logColumns+`
 		FROM run_log WHERE run_id = $1 AND server = $2 ORDER BY id`, runID, server, scanLog)
 }
 
 // LogsOfRun returns every line this run left, oldest first. An investigation
 // reads them to walk the route back.
 func (s *Store) LogsOfRun(ctx context.Context, runID int64) ([]LogEntry, error) {
-	return collect(ctx, s, `SELECT id, server, hop_index, world_time, action, source_ip, wiped_with, severity
+	return collect(ctx, s, `SELECT `+logColumns+`
 		FROM run_log WHERE run_id = $1 ORDER BY id`, runID, scanLog)
 }
 
 func scanLog(row pgx.CollectableRow) (LogEntry, error) {
 	var e LogEntry
-	err := row.Scan(&e.ID, &e.Server, &e.HopIndex, &e.WorldTime, &e.Action, &e.SourceIP, &e.WipedWith, &e.Severity)
+	err := row.Scan(&e.ID, &e.Server, &e.HopIndex, &e.WorldTime, &e.Action, &e.SourceIP, &e.WipedWith, &e.Severity,
+		&e.EditedWith, &e.EditedAt)
 	return e, err
+}
+
+// EditLog changes where one of the run's lines says it came from, and
+// reports whether there was such a line still standing to change.
+func (s *Store) EditLog(ctx context.Context, runID, id int64, source string, version int, at time.Time) (bool, error) {
+	tag, err := s.pool.Exec(ctx, `UPDATE run_log SET source_ip = $3, edited_with = $4, edited_at = $5
+		WHERE run_id = $1 AND id = $2 AND wiped_with = 0`, runID, id, source, version, at)
+	if err != nil {
+		return false, err
+	}
+	return tag.RowsAffected() == 1, nil
+}
+
+// WorldLogEdit is what the run's LogEditor made of a line somebody else left
+// in a server's log: the address it says now, with which version and when.
+// The line is known by Written, when it was written.
+type WorldLogEdit struct {
+	Written    time.Time
+	Source     string
+	EditedWith int
+	EditedAt   time.Time
+}
+
+// EditWorldLog writes down that the run changed where a line of the
+// catalogue's says it came from. A later edit of the same line replaces the
+// earlier one.
+func (s *Store) EditWorldLog(ctx context.Context, runID int64, server string, written time.Time, source string, version int, at time.Time) error {
+	_, err := s.pool.Exec(ctx, `INSERT INTO run_world_log (run_id, server, written, source, edited_with, edited_at)
+		VALUES ($1, $2, $3, $4, $5, $6)
+		ON CONFLICT (run_id, server, written) DO UPDATE
+		SET source = EXCLUDED.source, edited_with = EXCLUDED.edited_with, edited_at = EXCLUDED.edited_at`,
+		runID, server, written, source, version, at)
+	return err
+}
+
+// WorldLogEdits returns what the run made of the catalogue's lines, by
+// server and by when the line was written, in Unix seconds.
+func (s *Store) WorldLogEdits(ctx context.Context, runID int64) (map[string]map[int64]WorldLogEdit, error) {
+	rows, err := s.pool.Query(ctx, `SELECT server, written, source, edited_with, edited_at FROM run_world_log
+		WHERE run_id = $1`, runID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]map[int64]WorldLogEdit{}
+	for rows.Next() {
+		var server string
+		var e WorldLogEdit
+		if err := rows.Scan(&server, &e.Written, &e.Source, &e.EditedWith, &e.EditedAt); err != nil {
+			return nil, err
+		}
+		if out[server] == nil {
+			out[server] = map[int64]WorldLogEdit{}
+		}
+		out[server][e.Written.Unix()] = e
+	}
+	return out, rows.Err()
 }
 
 // WipeLogs clears the lines this run left on one server and reports how many

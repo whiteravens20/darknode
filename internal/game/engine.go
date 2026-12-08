@@ -218,6 +218,10 @@ func (e *Engine) tick(ctx context.Context, dt time.Duration, now time.Time) {
 			e.decryptDone(ctx, f)
 			continue
 		}
+		if f.tool.edit != nil {
+			e.editDone(ctx, f)
+			continue
+		}
 		if f.tool.Layer != LayerPassword {
 			continue
 		}
@@ -395,6 +399,50 @@ func (e *Engine) decryptDone(ctx context.Context, f finishedTool) {
 		Kind: KindOK,
 	})
 	// The file reads plain in the panel, and the log has a new line.
+	e.publishRun(ctx, f.account)
+}
+
+// editDone writes down what the LogEditor changed and tells the player. A
+// line of the run's cleared while it worked had nothing left to change.
+func (e *Engine) editDone(ctx context.Context, f finishedTool) {
+	job := f.tool.edit
+	name := f.server
+	if s, ok := e.env.World.ServerByID(f.server); ok {
+		name = s.Name
+	}
+	if job.ref.run != 0 {
+		changed, err := e.env.Store.EditLog(ctx, f.runID, job.ref.run, job.source, f.tool.Version, f.at)
+		if err != nil {
+			if ctx.Err() == nil {
+				e.log.Error("write down an edit of a log", "run", f.runID, "server", f.server, "err", err)
+			}
+			return
+		}
+		if !changed {
+			e.out.Publish(f.account, DeltaAlert, AlertDelta{
+				Text: fmt.Sprintf("LogEditor v%d came to nothing: line %d was cleared while it worked.", f.tool.Version, job.number),
+				Kind: KindError,
+			})
+			return
+		}
+	} else if err := e.env.Store.EditWorldLog(ctx, f.runID, f.server, job.ref.world, job.source, f.tool.Version, f.at); err != nil {
+		if ctx.Err() == nil {
+			e.log.Error("write down an edit of a log", "run", f.runID, "server", f.server, "err", err)
+		}
+		return
+	}
+	e.out.Publish(f.account, DeltaAlert, AlertDelta{
+		Text: fmt.Sprintf("LogEditor v%d finished: line %d of the log of %s now says it came from %s.",
+			f.tool.Version, job.number, name, job.source),
+		Kind: KindOK,
+	})
+	if f.tool.Version == 1 {
+		e.out.Publish(f.account, DeltaAlert, AlertDelta{
+			Text: "  It shows it was edited. A careful organisation will see through it.",
+			Kind: KindDim,
+		})
+	}
+	// The log the panel shows has changed.
 	e.publishRun(ctx, f.account)
 }
 

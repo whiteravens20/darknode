@@ -42,18 +42,36 @@ type FileView struct {
 	Decrypted bool `json:"decrypted"`
 }
 
-// LogLineView is one line this run left in a server's log, as the log shows
-// it now. A line the first LogWiper cleared is still there, marked deleted;
-// one the second cleared is gone, and not listed at all; one the third cleared
-// reads as an ordinary entry of the machine's own.
+// LogLineView is one line of a server's log as the run sees it now: one it
+// left itself, or one somebody else left before it. A line of the run's the
+// first LogWiper cleared is still there, marked deleted; one the second
+// cleared is gone, and not listed at all; one the third cleared reads as an
+// ordinary entry of the machine's own.
 type LogLineView struct {
+	// Number is the line's place in the log as it is shown, the number
+	// `log edit` takes.
+	Number int `json:"number"`
 	// When is the world time the line was written.
 	When   time.Time `json:"when"`
 	Action string    `json:"action"`
-	// From is where the connection came from, as the log has it.
+	// From is where the connection came from, as the log has it now.
 	From string `json:"from"`
 	// State is LineStands, LineDeleted or LineOrdinary.
 	State string `json:"state"`
+	// Yours says the run left the line; any other is somebody else's.
+	Yours bool `json:"yours"`
+	// Edited says the line shows it was edited: the first LogEditor's
+	// careless work.
+	Edited bool `json:"edited"`
+	// ref says which line it is, for the LogEditor.
+	ref logRef
+}
+
+// logRef points at a line of a log: one of the run's own, by its id, or one
+// of the catalogue's, by when it was written.
+type logRef struct {
+	run   int64
+	world time.Time
 }
 
 // What a line of the player's in a log has become.
@@ -159,23 +177,45 @@ func (e *Env) logOn(ctx context.Context, run *store.Run, s *world.Server) ([]Log
 	if err != nil {
 		return nil, err
 	}
+	edits, err := e.Store.WorldLogEdits(ctx, run.ID)
+	if err != nil {
+		return nil, err
+	}
 	out := []LogLineView{}
+	// What somebody else left comes first: it was there before the run.
+	for _, line := range s.Log {
+		v := LogLineView{
+			When: line.When, Action: line.Action, From: line.From.String(), State: LineStands,
+			ref: logRef{world: line.When},
+		}
+		if ed, ok := edits[s.ID][line.When.Unix()]; ok {
+			v.From, v.Edited = ed.Source, ed.EditedWith == 1
+		}
+		out = append(out, v)
+	}
+	slices.SortStableFunc(out, func(a, b LogLineView) int { return a.When.Compare(b.When) })
 	for _, entry := range entries {
-		v := LogLineView{When: entry.WorldTime, Action: entry.Action, From: entry.SourceIP, State: LineStands}
+		v := LogLineView{
+			When: entry.WorldTime, Action: entry.Action, From: entry.SourceIP, State: LineStands,
+			Yours: true, Edited: entry.EditedWith == 1, ref: logRef{run: entry.ID},
+		}
 		if v.From == "" {
 			v.From = "your gateway"
 		}
 		switch entry.WipedWith {
 		case 0:
 		case 1:
-			v.Action, v.From, v.State = "", "", LineDeleted
+			v.Action, v.From, v.State, v.Edited = "", "", LineDeleted, false
 		case 2:
 			continue
 		default:
 			v.Action, v.From = ordinaryEntry(entry.ID)
-			v.State = LineOrdinary
+			v.State, v.Edited = LineOrdinary, false
 		}
 		out = append(out, v)
+	}
+	for i := range out {
+		out[i].Number = i + 1
 	}
 	return out, nil
 }

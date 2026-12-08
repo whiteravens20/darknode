@@ -69,6 +69,11 @@ const DailyKept = 7
 // which servers it reaches.
 const DecryptMB = 4 * time.Second
 
+// EditLine is how long the LogEditor takes over one line of a log, on the
+// processor the balance is measured at and with nothing else running. Its
+// version decides which servers it reaches and whether the change shows.
+const EditLine = time.Second
+
 // WipeLine is how long the LogWiper takes over one line of a log, on the
 // processor the balance is measured at and with nothing else running. Like
 // every program it goes faster on a faster processor, and its version changes
