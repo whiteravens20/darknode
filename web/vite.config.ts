@@ -11,7 +11,12 @@ export default defineConfig(({ mode }) => {
   const api = loadEnv(mode, '.', 'DARKNODE_').DARKNODE_API ?? 'http://127.0.0.1:8099';
   return {
     plugins: [react(), tailwindcss()],
-    build: { outDir: 'dist', sourcemap: false },
+    build: {
+      outDir: 'dist',
+      sourcemap: false,
+      // The licence notices of what the client is built from go out with it.
+      rolldownOptions: { output: { comments: { legal: true } } },
+    },
     server: {
       port: 5173,
       proxy: {
