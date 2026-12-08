@@ -9,7 +9,9 @@ test.use(ownNetwork(16));
 // The Connection tab draws the way in as blocks, from the gateway through the
 // relays of the route to the target with its layers in it. A layer's block is
 // the button that sets its program to work; it shows the program at work, and
-// is lit once the layer is open, when the target says root.
+// is lit once the layer is open, when the target says root. Below it, each
+// program at work has an animation of its own — PassBreaker's letters jump
+// into place — unless the player asked for less motion: then it is a bar.
 test('the way in is drawn as blocks, and a layer is opened from its block', async ({ page }) => {
   await signUp(page);
   const panel = page.getByRole('complementary', { name: 'Panel' });
@@ -35,9 +37,37 @@ test('the way in is drawn as blocks, and a layer is opened from its block', asyn
     expect(await password.getByRole('button').count()).toBe(0);
   });
 
+  await test.step("PassBreaker's letters jump, and the ones ahead are empty", async () => {
+    const letters = panel.getByRole('progressbar', { name: 'PassBreaker progress' });
+    // The letters seen, grouped by how many there were: within a group only
+    // the one being worked on can have changed.
+    const seen = new Map<number, Set<string>>();
+    for (let i = 0; i < 8; i++) {
+      const text = (await letters.innerText()).replace(/\s/g, '');
+      // Early on, a letter or two found and the one being worked on: the
+      // twelve cells are far from full.
+      expect(text.length).toBeGreaterThan(0);
+      expect(text.length).toBeLessThan(6);
+      seen.set(text.length, (seen.get(text.length) ?? new Set()).add(text));
+      await page.waitForTimeout(100);
+    }
+    expect(
+      [...seen.values()].some((texts) => texts.size > 1),
+      'the letter being worked on jumps',
+    ).toBe(true);
+  });
+
   await test.step('an open layer is lit, and the target says root', async () => {
     await expect(password).toContainText('open', { timeout: 30_000 });
     await expect(target).toContainText('root');
     await expect(target).not.toContainText('no root');
+  });
+
+  await test.step('with less motion asked for, a program at work is a plain bar', async () => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await command(page, 'log wipe');
+    const wiper = panel.getByRole('progressbar', { name: 'LogWiper progress' });
+    await expect(wiper).toBeVisible();
+    expect(await wiper.innerText()).toBe('');
   });
 });

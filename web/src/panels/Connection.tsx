@@ -2,6 +2,7 @@
 
 import type { RunState, Trace } from '../api';
 import { BreakInDiagram } from './BreakIn';
+import { WorkAnimation } from './Work';
 import { Bar, type Command, Heading, PanelButton } from './ui';
 
 /**
@@ -57,7 +58,7 @@ export function ConnectionPanel({ run, onCommand }: { run: RunState; onCommand: 
                     {Math.round(tool.progress * 100)}% · {tool.left_seconds.toFixed(1)} s left
                   </span>
                 </div>
-                <Bar label={`${tool.name} progress`} value={tool.progress} />
+                <WorkAnimation tool={tool} />
                 <div className="mt-1">
                   <PanelButton onClick={() => onCommand(`stop ${tool.id}`)}>Stop</PanelButton>
                 </div>

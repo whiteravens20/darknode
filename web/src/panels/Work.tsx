@@ -1,0 +1,283 @@
+// Copyright (C) 2026 White Ravens. AGPL-3.0-only with an additional term; see LICENSE and NOTICE.
+
+import { type ReactNode, useEffect, useState } from 'react';
+import type { Tool } from '../api';
+import { Bar } from './ui';
+
+/** FRAME is how often an animation moves, in milliseconds. */
+const FRAME = 90;
+
+/**
+ * WorkAnimation is how a program at work is shown: each program its own
+ * animation, as far along as the server says the program has got — the
+ * letters of a password falling into place, a matrix turning to plain text,
+ * bricks taken out of a wall. A player who asked for less motion is shown a
+ * plain bar instead. Either way it is the program's progress bar to anything
+ * that reads the page.
+ */
+export function WorkAnimation({ tool }: { tool: Tool }) {
+  const still = useReducedMotion();
+  const draw = ANIMATIONS[tool.id];
+  if (still || draw === undefined) {
+    return <Bar label={`${tool.name} progress`} value={tool.progress} />;
+  }
+  const progress = Math.min(1, Math.max(0, tool.progress));
+  return (
+    <div
+      role="progressbar"
+      aria-label={`${tool.name} progress`}
+      aria-valuenow={Math.round(progress * 100)}
+      aria-valuemin={0}
+      aria-valuemax={100}
+      className="overflow-hidden font-mono text-[12px] leading-none"
+    >
+      <Frames>{(frame) => draw(progress, frame)}</Frames>
+    </div>
+  );
+}
+
+/** Frames draws an animation one frame after another. */
+function Frames({ children }: { children: (frame: number) => ReactNode }) {
+  const [frame, setFrame] = useState(1);
+  useEffect(() => {
+    const id = window.setInterval(() => setFrame((f) => f + 1), FRAME);
+    return () => window.clearInterval(id);
+  }, []);
+  return <div aria-hidden>{children(frame)}</div>;
+}
+
+/** useReducedMotion follows the player's wish for less motion, as it changes. */
+function useReducedMotion(): boolean {
+  const query = '(prefers-reduced-motion: reduce)';
+  const [reduced, setReduced] = useState(() => window.matchMedia(query).matches);
+  useEffect(() => {
+    const media = window.matchMedia(query);
+    const change = () => setReduced(media.matches);
+    media.addEventListener('change', change);
+    return () => media.removeEventListener('change', change);
+  }, []);
+  return reduced;
+}
+
+/**
+ * noise is a number from 0 to 1 for a cell of an animation at a frame: the
+ * same every time it is asked, so a frame is drawn the same twice.
+ */
+function noise(seed: number, cell: number, frame: number): number {
+  let h =
+    (Math.imul(seed, 374761393) + Math.imul(cell, 668265263) + Math.imul(frame, 1274126177)) >>> 0;
+  h = Math.imul(h ^ (h >>> 15), 2246822519) >>> 0;
+  h = Math.imul(h ^ (h >>> 13), 3266489917) >>> 0;
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+}
+
+/** pick is one of a string's characters, by a number from 0 to 1. */
+function pick(chars: string, n: number): string {
+  return chars[Math.min(chars.length - 1, Math.floor(n * chars.length))] ?? ' ';
+}
+
+/** cells is the numbers from 0 to n − 1, for drawing n of something. */
+function cells(n: number): number[] {
+  return Array.from({ length: n }, (_, i) => i);
+}
+
+/** ANIMATIONS draws each program at work: its progress from 0 to 1, and the frame. */
+const ANIMATIONS: Record<string, (progress: number, frame: number) => ReactNode> = {
+  pass_breaker: letters,
+  decrypter: matrix,
+  firewall_bypass: wall,
+  proxy_bypass: proxy,
+  monitor_mask: mask,
+  log_wiper: erase,
+};
+
+const PASSWORD = 'abcdefghijkmnopqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789#$%&*?@';
+
+/**
+ * letters is PassBreaker: the letter it works on jumping until it falls into
+ * place, the ones found before it kept, and the ones still ahead empty.
+ */
+function letters(progress: number, frame: number): ReactNode {
+  const n = 12;
+  const found = Math.floor(progress * n);
+  return (
+    <div className="flex gap-[3px]">
+      {cells(n).map((i) => (
+        <span
+          key={i}
+          className={`grid h-5 w-4 place-items-center rounded-sm ${
+            i < found
+              ? 'bg-emerald-400/15 text-emerald-300'
+              : i === found
+                ? 'bg-amber-300/10 text-amber-200'
+                : 'bg-white/[0.04] text-neutral-500'
+          }`}
+        >
+          {i > found ? '' : pick(PASSWORD, noise(7, i, i < found ? 0 : frame))}
+        </span>
+      ))}
+    </div>
+  );
+}
+
+/** matrix is the Decrypter: columns of cipher falling, and the plain text left behind them. */
+function matrix(progress: number, frame: number): ReactNode {
+  const rows = 4;
+  const cols = 22;
+  const plain = Math.floor(progress * rows * cols);
+  return (
+    <div className="space-y-[2px]">
+      {cells(rows).map((row) => (
+        <div key={row} className="flex">
+          {cells(cols).map((col) => {
+            const at = row * cols + col;
+            if (at < plain) {
+              return (
+                <span key={col} className="w-[0.55rem] text-emerald-300">
+                  {pick('etaoinshrdlu  ', noise(11, at, 0))}
+                </span>
+              );
+            }
+            // A column falls: each row shows what the row above it showed a
+            // frame before.
+            const glyph = noise(13, col, frame - row);
+            return (
+              <span
+                key={col}
+                className={`w-[0.55rem] ${glyph > 0.85 ? 'text-emerald-200' : 'text-emerald-500/45'}`}
+              >
+                {pick('0123456789abcdef', glyph)}
+              </span>
+            );
+          })}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** wall is FirewallBypass: a wall of bricks, taken out one at a time. */
+function wall(progress: number, frame: number): ReactNode {
+  const rows = 3;
+  const perRow = 7;
+  const bricks = rows * perRow;
+  // The bricks come out in an order of their own, the same every time.
+  const order = cells(bricks).sort((a, b) => noise(3, a, 0) - noise(3, b, 0));
+  const out = new Set(order.slice(0, Math.floor(progress * bricks)));
+  const next = order[out.size];
+  return (
+    <div className="space-y-[3px]">
+      {cells(rows).map((row) => (
+        <div key={row} className={`flex gap-[3px] ${row % 2 === 1 ? 'pl-3' : ''}`}>
+          {cells(perRow).map((col) => {
+            const brick = row * perRow + col;
+            return (
+              <span
+                key={col}
+                className={`h-3 w-6 rounded-[2px] ${
+                  out.has(brick)
+                    ? 'border border-dashed border-white/10'
+                    : brick === next && frame % 4 < 2
+                      ? 'bg-amber-200/80'
+                      : 'bg-orange-500/60'
+                }`}
+              />
+            );
+          })}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** proxy is ProxyBypass: a stream of packets, more of it getting through the proxy as it gives. */
+function proxy(progress: number, frame: number): ReactNode {
+  const n = 9;
+  const through = Math.floor(progress * n);
+  const stream = (side: 'in' | 'out') =>
+    cells(n).map((i) => {
+      const packet = (i - frame) % 3 === 0;
+      const flowing = side === 'in' || i < through;
+      return (
+        <span
+          key={`${side}-${i}`}
+          className={`grid h-4 w-3 place-items-center ${
+            !flowing ? 'text-neutral-700' : packet ? 'text-emerald-300' : 'text-emerald-500/35'
+          }`}
+        >
+          {flowing && packet ? '▸' : '·'}
+        </span>
+      );
+    });
+  return (
+    <div className="flex items-center text-[14px]">
+      {stream('in')}
+      <span className="mx-1.5 grid h-6 w-8 place-items-center rounded-md border border-sky-400/40 bg-sky-400/10 text-sky-300">
+        {frame % 8 < 4 ? '⇄' : '⇆'}
+      </span>
+      {stream('out')}
+    </div>
+  );
+}
+
+/** mask is MonitorMask: static spreading over the monitor's eye until it sees nothing. */
+function mask(progress: number, frame: number): ReactNode {
+  const n = 16;
+  const covered = Math.floor(progress * n);
+  return (
+    <div className="flex items-center gap-2">
+      <div className="space-y-[2px] text-[14px]">
+        {cells(2).map((row) => (
+          <div key={row} className="flex">
+            {cells(n).map((i) => (
+              <span
+                key={i}
+                className={`grid h-4 w-[0.6rem] place-items-center ${
+                  i < covered ? 'text-sky-300/75' : 'text-neutral-700'
+                }`}
+              >
+                {i < covered ? pick('░▒▓', noise(5, row * n + i, frame)) : '·'}
+              </span>
+            ))}
+          </div>
+        ))}
+      </div>
+      <span
+        className="grid size-7 place-items-center rounded-full border border-amber-300/50 text-lg text-amber-200"
+        style={{ opacity: 1 - progress * 0.85 }}
+      >
+        ◉
+      </span>
+    </div>
+  );
+}
+
+/** erase is the LogWiper: lines of a log erased behind a cursor. */
+function erase(progress: number, frame: number): ReactNode {
+  const lines = 3;
+  const width = 24;
+  const gone = Math.floor(progress * lines * width);
+  return (
+    <div className="space-y-[3px]">
+      {cells(lines).map((line) => (
+        <div key={line} className="flex">
+          {cells(width).map((col) => {
+            const at = line * width + col;
+            if (at === gone) {
+              return (
+                <span key={col} className="w-[0.55rem] text-emerald-300">
+                  {frame % 6 < 3 ? '▌' : ' '}
+                </span>
+              );
+            }
+            return (
+              <span key={col} className="w-[0.55rem] text-neutral-500">
+                {at < gone ? ' ' : pick('ABCDEFGHIKLMNOPRSTUVW0123456789.:/  ', noise(17, at, 0))}
+              </span>
+            );
+          })}
+        </div>
+      ))}
+    </div>
+  );
+}
