@@ -305,6 +305,9 @@ type SoftwareView struct {
 	// Opens is the layer the program opens, empty for one that does
 	// something else.
 	Opens string `json:"opens"`
+	// Reach is the best-defended server this version works on, by its
+	// security level; 0 is every server.
+	Reach int `json:"reach"`
 }
 
 // Snapshot builds the player's current state.
@@ -382,12 +385,15 @@ func (e *Env) RunState(ctx context.Context, p Player) (*RunView, error) {
 		}
 	}
 	for _, i := range r.Software {
-		name := i.Software
+		name, reach := i.Software, 0
 		if sw, ok := e.World.SoftwareByID(i.Software); ok {
 			name = sw.Name
+			if v, ok := sw.Version(i.Version); ok {
+				reach = v.Reach
+			}
 		}
 		v.Software = append(v.Software, SoftwareView{
-			ID: i.Software, Name: name, Version: i.Version, Opens: string(toolLayer[i.Software]),
+			ID: i.Software, Name: name, Version: i.Version, Opens: string(toolLayer[i.Software]), Reach: reach,
 		})
 	}
 	// The route and the connection are live: they are the loop's, not the

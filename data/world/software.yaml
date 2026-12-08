@@ -1,29 +1,31 @@
-# The programs the shop sells. A higher version does the same job faster;
-# the balance of the numbers is in the rule book, not here.
+# The programs the shop sells. How fast a program works is the processor's
+# business alone. A newer version of a program that breaks a layer reaches
+# better-defended servers: reach is the highest security level it works on,
+# and a version without one works on every server.
 
 software:
   - id: pass_breaker
     name: PassBreaker
     description: Works out the password layer of a server you are connected to.
     versions:
-      - { version: 1, price: 1000, size_mb: 2, cpu_mhz: 0, ram_mb: 0 }
-      - { version: 2, price: 3000, size_mb: 3, cpu_mhz: 0, ram_mb: 0 }
+      - { version: 1, price: 1000, size_mb: 2, cpu_mhz: 0, ram_mb: 0, reach: 4 }
+      - { version: 2, price: 3000, size_mb: 3, cpu_mhz: 0, ram_mb: 0, reach: 7 }
       - { version: 3, price: 8000, size_mb: 4, cpu_mhz: 0, ram_mb: 8192 }
 
   - id: firewall_bypass
     name: FirewallBypass
     description: Opens the firewall layer for the length of one connection.
     versions:
-      - { version: 1, price: 1500, size_mb: 2, cpu_mhz: 0, ram_mb: 0 }
-      - { version: 2, price: 4000, size_mb: 3, cpu_mhz: 0, ram_mb: 0 }
+      - { version: 1, price: 1500, size_mb: 2, cpu_mhz: 0, ram_mb: 0, reach: 4 }
+      - { version: 2, price: 4000, size_mb: 3, cpu_mhz: 0, ram_mb: 0, reach: 7 }
       - { version: 3, price: 10000, size_mb: 4, cpu_mhz: 0, ram_mb: 0 }
 
   - id: proxy_bypass
     name: ProxyBypass
     description: Opens the proxy layer for the length of one connection.
     versions:
-      - { version: 1, price: 2000, size_mb: 2, cpu_mhz: 0, ram_mb: 0 }
-      - { version: 2, price: 5000, size_mb: 3, cpu_mhz: 0, ram_mb: 0 }
+      - { version: 1, price: 2000, size_mb: 2, cpu_mhz: 0, ram_mb: 0, reach: 4 }
+      - { version: 2, price: 5000, size_mb: 3, cpu_mhz: 0, ram_mb: 0, reach: 7 }
       - { version: 3, price: 12000, size_mb: 4, cpu_mhz: 0, ram_mb: 0 }
 
   - id: monitor_mask
@@ -56,8 +58,8 @@ software:
     name: Decrypter
     description: Makes an encrypted file readable. Heavy on the processor.
     versions:
-      - { version: 1, price: 3000, size_mb: 3, cpu_mhz: 3000, ram_mb: 8192 }
-      - { version: 2, price: 7000, size_mb: 4, cpu_mhz: 3000, ram_mb: 8192 }
+      - { version: 1, price: 3000, size_mb: 3, cpu_mhz: 3000, ram_mb: 8192, reach: 4 }
+      - { version: 2, price: 7000, size_mb: 4, cpu_mhz: 3000, ram_mb: 8192, reach: 7 }
       - { version: 3, price: 16000, size_mb: 5, cpu_mhz: 3000, ram_mb: 8192 }
 
   - id: address_probe

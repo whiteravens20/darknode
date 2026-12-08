@@ -44,3 +44,46 @@ func TestTheShippedFirstBoardShowsEveryKind(t *testing.T) {
 		}
 	}
 }
+
+// TestEveryShippedLayerHasAProgramThatReachesIt: in the world that ships,
+// every layer of every server is opened by some version the shop sells, so no
+// server is out of reach for good; and every server of the first two bands —
+// security four and below — falls to the first version of each program.
+func TestEveryShippedLayerHasAProgramThatReachesIt(t *testing.T) {
+	w, err := world.Load(os.DirFS("../../data/world"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	opener := map[Layer]string{}
+	for id, layer := range toolLayer {
+		opener[layer] = id
+	}
+	for _, s := range w.Servers {
+		if s.Type().Public() {
+			continue
+		}
+		layers := []Layer{LayerPassword}
+		if s.Proxy {
+			layers = append(layers, LayerProxy)
+		}
+		if s.Firewall {
+			layers = append(layers, LayerFirewall)
+		}
+		if s.Monitor {
+			layers = append(layers, LayerMonitor)
+		}
+		for _, layer := range layers {
+			sw, ok := w.SoftwareByID(opener[layer])
+			if !ok {
+				t.Fatalf("the shop sells nothing that opens the %s layer", layer)
+			}
+			last := sw.Versions[len(sw.Versions)-1]
+			if !last.Reaches(s.Security) {
+				t.Errorf("%s (security %d): no version of %s reaches its %s layer", s.ID, s.Security, sw.Name, layer)
+			}
+			if first := sw.Versions[0]; s.Security <= 4 && !first.Reaches(s.Security) {
+				t.Errorf("%s (security %d): %s v1 does not reach its %s layer", s.ID, s.Security, sw.Name, layer)
+			}
+		}
+	}
+}

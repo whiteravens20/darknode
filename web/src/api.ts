@@ -110,6 +110,8 @@ export interface Software {
   version: number;
   /** opens is the layer the program opens, empty for one that does something else. */
   opens: string;
+  /** reach is the best-defended server this version works on, by security; 0 is every server. */
+  reach: number;
 }
 
 /** TargetState is the server the player is connected to, as `ls` and `log` show it. */
@@ -299,7 +301,12 @@ export interface ShopItem {
   description: string;
   /** owned is the newest version the player has, 0 for none. */
   owned: number;
-  for_sale: { version: number; price: number }[];
+  /** owned_reach is how far the version owned reaches, 0 for every server. */
+  owned_reach: number;
+  /** capped says the versions differ in the servers they reach. */
+  capped: boolean;
+  /** for_sale are the newer versions, each with its price and reach (0 is every server). */
+  for_sale: { version: number; price: number; reach: number }[];
 }
 
 /** CommandInfo is how a command is written and what it needs, for the terminal's hints. */

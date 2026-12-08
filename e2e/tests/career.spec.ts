@@ -90,6 +90,10 @@ test('the contracts, the bank and the programs are in the panel', async ({ page 
 
   await test.step('a program is bought only after asking, and only with the money for it', async () => {
     await panel.getByRole('tab', { name: 'Software' }).click();
+    // A program that breaks a layer says how far each of its versions reaches.
+    const breaker = panel.getByRole('listitem').filter({ hasText: 'PassBreaker' });
+    await expect(breaker).toContainText('v1 · up to security 4');
+    await expect(breaker).toContainText('v2 up to security 7 · v3 any security');
     const decrypter = panel.getByRole('listitem').filter({ hasText: 'Decrypter' });
     await decrypter.getByRole('button', { name: 'Buy v1 for $3,000…' }).click();
     await decrypter.getByRole('button', { name: 'Not now' }).click();
@@ -125,5 +129,22 @@ test('the contracts, the bank and the programs are in the panel', async ({ page 
     await expect(
       screen(page).getByText('A 3.0 GHz processor costs $4,000 and you have $100.'),
     ).toBeVisible();
+  });
+
+  await test.step('on a probed server beyond its reach, a first version says so', async () => {
+    // Meridian Savings is security 6: beyond the first PassBreaker.
+    await page.getByLabel('Command').fill('probe 172.16.10.1');
+    await page.getByLabel('Command').press('Enter');
+    await expect(screen(page).getByText(/^\s*Security\s+6$/m)).toBeVisible();
+    await page.getByLabel('Command').fill('disconnect');
+    await page.getByLabel('Command').press('Enter');
+    await expect(page.getByTitle('Connection')).toHaveText('not connected');
+    await page.getByLabel('Command').fill('connect 172.16.10.1');
+    await page.getByLabel('Command').press('Enter');
+    await expect(page.getByTitle('Connection')).toHaveText(/^on Meridian Savings \(/);
+    await panel.getByRole('tab', { name: 'Connection' }).click();
+    const password = panel.getByRole('listitem').filter({ hasText: 'password' });
+    await expect(password).toContainText('PassBreaker v1 does not reach this server');
+    await expect(password.getByRole('button')).toHaveCount(0);
   });
 });

@@ -49,6 +49,7 @@ var (
 	ErrNotEnoughCPU     = errors.New("the gateway's processor is too slow for that program")
 	ErrNotEnoughRAM     = errors.New("the gateway has too little memory for that program")
 	ErrToolNotRunning   = errors.New("that program is not running")
+	ErrToolTooWeak      = errors.New("that version of the program does not reach a server this well defended")
 )
 
 // running is one program at work on a connection.
@@ -119,6 +120,10 @@ func (e *Engine) StartTool(account int64, run *store.Run, sw *world.Software, ve
 		return nil, ErrNoConnection
 	}
 	conn := r.conn
+	if !v.Reaches(conn.Target.Security) {
+		e.mu.Unlock()
+		return nil, ErrToolTooWeak
+	}
 	if len(conn.tools) >= maxParallel(g) {
 		e.mu.Unlock()
 		return nil, ErrTooManyTools

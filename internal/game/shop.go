@@ -25,7 +25,11 @@ func (e *Env) shop(ctx context.Context, c cmd) (Result, error) {
 	for _, item := range e.shopViews(c.run) {
 		var sale []string
 		for _, v := range item.ForSale {
-			sale = append(sale, fmt.Sprintf("v%d $%s", v.Version, money(v.Price)))
+			text := fmt.Sprintf("v%d $%s", v.Version, money(v.Price))
+			if item.Capped {
+				text += " " + reachText(v.Reach)
+			}
+			sale = append(sale, text)
 		}
 		yours := "—"
 		if item.Owned > 0 {
@@ -194,6 +198,10 @@ type ShopItemView struct {
 	Description string `json:"description"`
 	// Owned is the newest version the player has, 0 for none.
 	Owned int `json:"owned"`
+	// OwnedReach is how far the version owned reaches, 0 for every server.
+	OwnedReach int `json:"owned_reach"`
+	// Capped says the versions differ in the servers they reach.
+	Capped bool `json:"capped"`
 	// ForSale are the versions newer than that.
 	ForSale []PriceView `json:"for_sale"`
 }
@@ -202,6 +210,9 @@ type ShopItemView struct {
 type PriceView struct {
 	Version int   `json:"version"`
 	Price   int64 `json:"price"`
+	// Reach is the best-defended server the version works on, by its
+	// security level; 0 is every server.
+	Reach int `json:"reach"`
 }
 
 // shopViews are the catalogue's programs as the shop sells them to this run.
@@ -214,11 +225,15 @@ func (e *Env) shopViews(run *store.Run) []ShopItemView {
 	out := make([]ShopItemView, 0, len(e.World.Software))
 	for _, sw := range e.World.Software {
 		item := ShopItemView{
-			ID: sw.ID, Name: sw.Name, Description: sw.Description, Owned: owned[sw.ID], ForSale: []PriceView{},
+			ID: sw.ID, Name: sw.Name, Description: sw.Description, Owned: owned[sw.ID],
+			Capped: sw.Capped(), ForSale: []PriceView{},
 		}
 		for _, v := range sw.Versions {
+			if v.Version == item.Owned {
+				item.OwnedReach = v.Reach
+			}
 			if v.Version > item.Owned {
-				item.ForSale = append(item.ForSale, PriceView{Version: v.Version, Price: int64(v.Price)})
+				item.ForSale = append(item.ForSale, PriceView{Version: v.Version, Price: int64(v.Price), Reach: v.Reach})
 			}
 		}
 		out = append(out, item)

@@ -188,6 +188,15 @@ type SoftwareVersion struct {
 	SizeMB  int
 	CPUMHz  int
 	RAMMB   int
+	// Reach is the best-defended server the version works on, by its
+	// security level; 0 is every server.
+	Reach int
+}
+
+// Reaches reports whether the version works on a server of the given
+// security level.
+func (v SoftwareVersion) Reaches(security int) bool {
+	return v.Reach == 0 || security <= v.Reach
 }
 
 // Software is a program the player can own and run.
@@ -196,6 +205,17 @@ type Software struct {
 	Name        string
 	Description string
 	Versions    []SoftwareVersion
+}
+
+// Capped reports whether the program's versions differ in the servers they
+// reach.
+func (s *Software) Capped() bool {
+	for _, v := range s.Versions {
+		if v.Reach > 0 {
+			return true
+		}
+	}
+	return false
 }
 
 // Version returns the given version of the program, if it exists.

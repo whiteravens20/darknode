@@ -41,16 +41,32 @@ export function SoftwarePanel({ run, onCommand }: { run: RunState; onCommand: Co
   );
 }
 
+/** reachText says how far a version of a program that breaks a layer reaches. */
+function reachText(reach: number): string {
+  return reach === 0 ? 'any security' : `up to security ${reach}`;
+}
+
+/**
+ * ProgramRow is one program: the version owned and, for one that breaks a
+ * layer, how far each version reaches — the reason to buy the next.
+ */
 function ProgramRow({ item, onCommand }: { item: ShopItem; onCommand: Command }) {
   return (
     <li className="py-2">
       <div className="flex items-baseline justify-between gap-2">
         <span className="text-neutral-100">{item.name}</span>
         <span className="shrink-0 text-xs text-neutral-500">
-          {item.owned > 0 ? `v${item.owned}` : 'not yours'}
+          {item.owned > 0
+            ? `v${item.owned}${item.capped ? ` · ${reachText(item.owned_reach)}` : ''}`
+            : 'not yours'}
         </span>
       </div>
       <p className="text-xs text-neutral-400">{item.description}</p>
+      {item.capped && item.for_sale.length > 0 && (
+        <p className="text-xs text-neutral-500">
+          {item.for_sale.map((v) => `v${v.version} ${reachText(v.reach)}`).join(' · ')}
+        </p>
+      )}
       {item.for_sale.length > 0 && (
         <div className="mt-1 flex flex-wrap items-center gap-2">
           {item.for_sale.map((v) => (

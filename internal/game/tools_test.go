@@ -7,9 +7,11 @@ import (
 	"math"
 	"strings"
 	"testing"
+	"testing/fstest"
 	"time"
 
 	"github.com/whiteravens20/darknode/internal/store"
+	"github.com/whiteravens20/darknode/internal/world"
 )
 
 // TestToolTimeMatchesTheBalanceTable pins the numbers the whole game is tuned
@@ -138,6 +140,109 @@ func TestANewerVersionIsNoFaster(t *testing.T) {
 	}
 	if left := e.ConnectionView(account).Tools[0].Left; left != ToolTime(target.Security, run.Gateway.CPUMHz, 1).Seconds() {
 		t.Errorf("version 2 has %.1f s to go, want the %.1f s version 1 takes", left, ToolTime(target.Security, run.Gateway.CPUMHz, 1).Seconds())
+	}
+}
+
+// cappedWorld is the test world with the reach of the shipped catalogue:
+// PassBreaker v1 works on servers up to security 4, v2 up to 7, v3 on any;
+// with a server at the first version's limit and one beyond it.
+func cappedWorld(t *testing.T) *world.World {
+	t.Helper()
+	files := testCatalogue()
+	text := string(files["software.yaml"].Data)
+	for _, c := range [][2]string{
+		{"      - { version: 1, price: 1000, size_mb: 2, cpu_mhz: 0, ram_mb: 0 }\n      - { version: 2, price: 3000, size_mb: 3, cpu_mhz: 0, ram_mb: 0 }\n",
+			"      - { version: 1, price: 1000, size_mb: 2, cpu_mhz: 0, ram_mb: 0, reach: 4 }\n      - { version: 2, price: 3000, size_mb: 3, cpu_mhz: 0, ram_mb: 0, reach: 7 }\n      - { version: 3, price: 8000, size_mb: 4, cpu_mhz: 0, ram_mb: 0 }\n"},
+	} {
+		if !strings.Contains(text, c[0]) {
+			t.Fatal("the test catalogue's PassBreaker is not as this test expects")
+		}
+		text = strings.Replace(text, c[0], c[1], 1)
+	}
+	files["software.yaml"] = &fstest.MapFile{Data: []byte(text)}
+	files["orgs/vaults.yaml"] = &fstest.MapFile{Data: []byte(`
+id: vaults
+name: Vaults
+type: CORPORATE
+location: { x: 70, y: 70 }
+servers:
+  - { id: edge, name: Edge Vault, ip: 172.16.9.4, security: 4 }
+  - { id: deep, name: Deep Vault, ip: 172.16.9.6, security: 6, location: { x: 80, y: 80 } }
+`)}
+	w, err := world.Load(files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return w
+}
+
+// TestAVersionReachesOnlySoFar: a version of a program that breaks a layer
+// works on servers up to its reach and is refused beyond it — before it
+// starts, so nothing is set to work and no trace is armed — and a newer
+// version reaches further.
+func TestAVersionReachesOnlySoFar(t *testing.T) {
+	env, now, accounts := engineEnvIn(t, cappedWorld(t), "agent")
+	e := NewEngine(env, &recorder{}, quietLogger())
+	ctx := context.Background()
+	p := Player{AccountID: accounts[0], Username: "agent"}
+	e.Join(p.AccountID)
+	for _, id := range []string{"edge", "deep"} {
+		if err := env.Store.LearnServer(ctx, mustRun(t, env, p.AccountID).ID, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	connect := func(ip string) {
+		t.Helper()
+		say(t, env, p, ctx, "connect "+ip)
+		*now = now.Add(Handshake)
+		e.step(Tick, env.Now())
+	}
+
+	if out := say(t, env, p, ctx, "tools"); !strings.Contains(out, "PassBreaker v1 (up to security 4)") {
+		t.Errorf("tools does not say how far the first version reaches:\n%s", out)
+	}
+	out := say(t, env, p, ctx, "shop")
+	for _, want := range []string{"v2 $3,000 (up to security 7)", "v3 $8,000 (any security)"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the shop lacks %q:\n%s", want, out)
+		}
+	}
+	for _, line := range strings.Split(out, "\n") {
+		if strings.Contains(line, "log_wiper") && strings.Contains(line, "security") {
+			t.Errorf("a program whose versions all reach everywhere is sold with a reach: %q", line)
+		}
+	}
+
+	// At its limit the first version works.
+	connect("172.16.9.4")
+	if out := say(t, env, p, ctx, "run pass_breaker"); !strings.Contains(out, "PassBreaker v1 running") {
+		t.Errorf("v1 against security 4:\n%s", out)
+	}
+	say(t, env, p, ctx, "stop pass_breaker")
+	say(t, env, p, ctx, "disconnect")
+
+	// Beyond it, it is refused before it starts.
+	connect("172.16.9.6")
+	out = say(t, env, p, ctx, "run pass_breaker")
+	if !strings.Contains(out, "PassBreaker v1 works on servers up to security 4, and this one is beyond it.") {
+		t.Errorf("v1 against security 6:\n%s", out)
+	}
+	if strings.Contains(out, "security 6") {
+		t.Errorf("the refusal tells the security a probe would:\n%s", out)
+	}
+	if view := e.ConnectionView(p.AccountID); view == nil || len(view.Tools) != 0 {
+		t.Errorf("a refused program is at work: %+v", view)
+	}
+	if tr, _ := e.Trace(p.AccountID); tr != nil {
+		t.Error("a refused program armed the trace")
+	}
+
+	// The second version reaches it.
+	if err := env.Store.InstallSoftware(ctx, mustRun(t, env, p.AccountID).ID, "pass_breaker", 2); err != nil {
+		t.Fatal(err)
+	}
+	if out := say(t, env, p, ctx, "run pass_breaker"); !strings.Contains(out, "PassBreaker v2 running") {
+		t.Errorf("v2 against security 6:\n%s", out)
 	}
 }
 

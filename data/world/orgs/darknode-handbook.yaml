@@ -79,6 +79,10 @@ servers:
           what gives you root, and root is what lets you read, copy, change,
           plant and destroy.
 
+          A program that breaks a layer reaches only so far: its first version
+          works on servers up to security four, the second up to seven, the
+          third on any. Probe first, and you know which you need.
+
           A monitor is not a layer in the way. It makes the trace against you
           much faster, and MonitorMask hides you from it — run it first, and
           let it finish, before you touch anything else.

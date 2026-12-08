@@ -64,6 +64,16 @@ export function ConnectionPanel({ run, onCommand }: { run: RunState; onCommand: 
           <ul>
             {connection.layers.map((layer) => {
               const program = programFor(run.software, layer.name);
+              // Whether the version reaches the server is shown only where a
+              // probe has told the player its security; elsewhere the server
+              // says so if the program is set against it.
+              const security = run.known.find((k) => k.ip === connection.target.ip)?.probe
+                ?.security;
+              const beyond =
+                program !== undefined &&
+                program.reach > 0 &&
+                security !== undefined &&
+                security > program.reach;
               return (
                 <li key={layer.name} className="flex items-center justify-between gap-2 py-1">
                   <span>{layer.name}</span>
@@ -75,6 +85,10 @@ export function ConnectionPanel({ run, onCommand }: { run: RunState; onCommand: 
                     <span className="text-xs text-neutral-500">no program for it</span>
                   ) : working.has(program.id) ? (
                     <span className="text-xs text-neutral-400">{program.name} at work</span>
+                  ) : beyond ? (
+                    <span className="text-xs text-amber-300">
+                      {program.name} v{program.version} does not reach this server
+                    </span>
                   ) : (
                     <PanelButton onClick={() => onCommand(`run ${program.id}`)}>
                       Run {program.name} v{program.version}

@@ -101,6 +101,7 @@ type softwareFile struct {
 			SizeMB  int `yaml:"size_mb"`
 			CPUMHz  int `yaml:"cpu_mhz"`
 			RAMMB   int `yaml:"ram_mb"`
+			Reach   int `yaml:"reach"`
 		} `yaml:"versions"`
 	} `yaml:"software"`
 }
@@ -444,8 +445,20 @@ func (v *validator) software(w *World, sf *softwareFile) {
 			if sv.Price < 0 || sv.SizeMB < 1 || sv.CPUMHz < 0 || sv.RAMMB < 0 {
 				v.add("%s: price, cpu_mhz and ram_mb must not be negative and size_mb must be at least 1", vat)
 			}
+			// A reach of nothing is every server; a later version never
+			// reaches less far than the one before it.
+			if sv.Reach < 0 || sv.Reach > 10 {
+				v.add("%s: reach %d must be from 1 to 10, or left out for every server", vat, sv.Reach)
+			}
+			if j > 0 {
+				before := s.Versions[j-1].Reach
+				if (before == 0 && sv.Reach != 0) || (before > 0 && sv.Reach != 0 && sv.Reach <= before) {
+					v.add("%s: reaches no further than the version before it", vat)
+				}
+			}
 			sw.Versions = append(sw.Versions, SoftwareVersion{
 				Version: sv.Version, Price: sv.Price, SizeMB: sv.SizeMB, CPUMHz: sv.CPUMHz, RAMMB: sv.RAMMB,
+				Reach: sv.Reach,
 			})
 		}
 		w.Software = append(w.Software, sw)

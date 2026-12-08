@@ -738,7 +738,11 @@ func (e *Env) tools(_ context.Context, c cmd) (Result, error) {
 		if !ok {
 			continue // a program dropped from the catalogue since it was bought
 		}
-		rows = append(rows, []string{sw.ID, fmt.Sprintf("%s v%d", sw.Name, i.Version), sw.Description})
+		name := fmt.Sprintf("%s v%d", sw.Name, i.Version)
+		if v, ok := sw.Version(i.Version); ok && sw.Capped() {
+			name += " " + reachText(v.Reach)
+		}
+		rows = append(rows, []string{sw.ID, name, sw.Description})
 	}
 	out := Result{Lines: tableLines([]string{"PROGRAM", "NAME", "WHAT IT DOES"}, KindHead, rows)}
 	out.Lines = append(out.Lines,
@@ -747,6 +751,14 @@ func (e *Env) tools(_ context.Context, c cmd) (Result, error) {
 		Line{Text: "  `run <program>` sets one to work on the server you are connected to.", Kind: KindDim},
 	)
 	return out, nil
+}
+
+// reachText says how far a version of a program that breaks a layer reaches.
+func reachText(reach int) string {
+	if reach == 0 {
+		return "(any security)"
+	}
+	return fmt.Sprintf("(up to security %d)", reach)
 }
 
 func (e *Env) runCmd(ctx context.Context, c cmd) (Result, error) {
@@ -833,6 +845,12 @@ func (e *Env) runTool(ctx context.Context, c cmd) (Result, error) {
 		return errorResult(fmt.Sprintf("%s needs a faster processor than this gateway has.", sw.Name)), nil
 	case errors.Is(err, ErrNotEnoughRAM):
 		return errorResult(fmt.Sprintf("%s needs more memory than this gateway has.", sw.Name)), nil
+	case errors.Is(err, ErrToolTooWeak):
+		// Beyond the reach, without saying by how much: the security level
+		// is what a probe tells, not a refusal.
+		v, _ := sw.Version(version)
+		return errorResult(fmt.Sprintf("%s v%d works on servers up to security %d, and this one is beyond it. `shop` sells versions that reach further.",
+			sw.Name, version, v.Reach)), nil
 	case errors.Is(err, ErrToolNotInstalled):
 		return e.missingTool(sw.ID), nil
 	case err != nil:
