@@ -59,3 +59,43 @@ servers:
       - { when: 2048-12-28T00:03:11Z, action: ROOT, from: 192.0.2.140 }
       - { when: 2048-12-28T00:09:45Z, action: DECRYPT, from: 192.0.2.140 }
       - { when: 2048-12-28T00:21:02Z, action: COPY, from: 192.0.2.140 }
+    # Root on the Records needs the administrator's private key after the
+    # password. The key is kept on Ivo Brandt's own computer, and the layer
+    # names the Staff Office, whose directory gives that computer away.
+    key:
+      admin: Ivo Brandt
+      holder: brandt-pc
+      path: /home/ibrandt/keys/records.key
+      issuer: federal-staff
+
+  # The weaker machine of the Federal Administration: where the hunt for the
+  # Records key starts.
+  - id: federal-staff
+    name: Federal Administration, Staff Office
+    ip: 172.16.30.5
+    security: 6
+    firewall: true
+    location: { x: 12, y: 72 }
+    daily:
+      - path: /staff/rota-{date}.txt
+        size_mb: 1
+        sensitive: true
+        content: |
+          Who is on duty on {date}, and who covers the records room.
+    files:
+      - path: /staff/directory.txt
+        size_mb: 1
+        content: |
+          Federal Administration, staff directory.
+          For internal use.
+
+            Records room   A. Kovac, R. Lind
+            Registry       M. Ferro
+            Systems        Ivo Brandt, administrator,
+                           works from home on Fridays:
+                           192.168.12.7
+        reveals: [brandt-pc]
+      - path: /staff/personnel.db
+        size_mb: 6
+        sensitive: true
+        content: Every officer of the Federal Administration, with their grade and clearances.

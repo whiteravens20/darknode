@@ -1,0 +1,34 @@
+# The home computer of the Federal Administration's systems administrator:
+# where the private key to the Records is kept, which the staff directory on
+# the Staff Office gives away. A person's machine, not an organisation's: no
+# work is offered on it but the key, and no trail is laid to it.
+
+id: brandt-home
+name: Ivo Brandt
+type: LAN_HOST
+faction: ''
+location: { x: 44, y: 78 }
+servers:
+  - id: brandt-pc
+    name: Ivo Brandt's computer
+    ip: 192.168.12.7
+    security: 5
+    daily:
+      - path: /home/ibrandt/mail-{date}.txt
+        size_mb: 1
+        sensitive: true
+        content: |
+          Mail of {date}: the bank, the dentist, and a reminder from the
+          office that the records key is renewed every morning.
+    files:
+      - path: /home/ibrandt/keys/records.key
+        size_mb: 1
+        sensitive: true
+        content: |
+          The private key to Federal Administration, Records, as it was
+          issued this morning.
+      - path: /home/ibrandt/notes.txt
+        size_mb: 1
+        content: |
+          Never keep the records key on this machine. Until the new laptop
+          comes.
