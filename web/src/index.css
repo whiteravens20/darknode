@@ -15,7 +15,17 @@ body,
 
 body {
   margin: 0;
-  background: #0a0a0a;
+  background: #070809;
   color: #e5e5e5;
-  font-family: var(--font-mono);
+  font-family: var(--font-sans);
+}
+
+/* Thin scrollbars in the colours of the page, and a selection in its accent. */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: #2a2a2a transparent;
+}
+
+::selection {
+  background: rgb(16 185 129 / 0.3);
 }

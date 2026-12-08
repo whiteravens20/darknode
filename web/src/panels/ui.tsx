@@ -27,14 +27,14 @@ export function PanelButton({
 }) {
   const colours =
     tone === 'danger'
-      ? 'border-rose-800 text-rose-300 hover:bg-rose-950 focus-visible:outline-rose-400'
-      : 'border-emerald-800 text-emerald-300 hover:bg-emerald-950 focus-visible:outline-emerald-400';
+      ? 'border-rose-500/30 bg-rose-500/10 text-rose-200 hover:border-rose-400/50 hover:bg-rose-500/20 focus-visible:outline-rose-400'
+      : 'border-emerald-500/30 bg-emerald-500/10 text-emerald-200 hover:border-emerald-400/50 hover:bg-emerald-500/20 focus-visible:outline-emerald-400';
   return (
     <button
       type={type}
       onClick={onClick}
       disabled={disabled}
-      className={`border px-2 py-0.5 text-xs focus-visible:outline disabled:cursor-not-allowed disabled:opacity-40 ${colours}`}
+      className={`rounded-md border px-2.5 py-1 font-sans text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 disabled:cursor-not-allowed disabled:opacity-40 ${colours}`}
     >
       {children}
     </button>
@@ -72,7 +72,9 @@ export function AskFirst({
   }
   return (
     <>
-      <span className={`text-xs ${tone === 'danger' ? 'text-rose-300' : 'text-neutral-300'}`}>
+      <span
+        className={`font-sans text-xs ${tone === 'danger' ? 'text-rose-300' : 'text-neutral-300'}`}
+      >
         {question}
       </span>
       <PanelButton
@@ -96,13 +98,16 @@ export function dollars(amount: number): string {
 
 /** Note is what a panel says when it has nothing else to show. */
 export function Note({ children }: { children: ReactNode }) {
-  return <p className="text-neutral-400">{children}</p>;
+  return <p className="font-sans text-sm text-neutral-400">{children}</p>;
 }
 
 /** Heading names a part of a panel. */
 export function Heading({ id, children }: { id: string; children: ReactNode }) {
   return (
-    <h3 id={id} className="mb-1 text-xs font-semibold tracking-wide text-emerald-300 uppercase">
+    <h3
+      id={id}
+      className="mb-2 font-sans text-[11px] font-semibold tracking-[0.08em] text-neutral-400 uppercase"
+    >
       {children}
     </h3>
   );
@@ -129,10 +134,12 @@ export function Bar({
       aria-valuenow={percent}
       aria-valuemin={0}
       aria-valuemax={100}
-      className="h-1.5 w-full bg-neutral-800"
+      className="h-1.5 w-full overflow-hidden rounded-full bg-white/5"
     >
       <div
-        className={`h-full ${tone === 'danger' ? 'bg-rose-500' : 'bg-emerald-500'}`}
+        className={`h-full rounded-full bg-linear-to-r ${
+          tone === 'danger' ? 'from-rose-600 to-rose-400' : 'from-emerald-600 to-emerald-300'
+        }`}
         style={{ width: `${percent}%` }}
       />
     </div>
