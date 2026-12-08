@@ -352,4 +352,15 @@ func TestAFileDestroyedWhileItIsDecryptedTakesTheWorkWithIt(t *testing.T) {
 	if !alerted(rec, p.AccountID, "Decrypter v1 finished: /plans.doc on Edge Vault reads plain now.") {
 		t.Error("the file back from the backup could not be decrypted")
 	}
+
+	// Destroyed once decrypted, what comes back is the owner's own copy:
+	// encrypted again.
+	say(t, env, p, ctx, "rm /plans.doc")
+	play(t, env, p.AccountID, BackupAfter)
+	if out := say(t, env, p, ctx, "cat /plans.doc"); !strings.Contains(out, "The file is encrypted.") {
+		t.Errorf("the owner's copy of a file the run decrypted reads:\n%s", out)
+	}
+	if out := say(t, env, p, ctx, "ls"); strings.Contains(out, "decrypted by you") {
+		t.Errorf("the owner's copy is shown decrypted:\n%s", out)
+	}
 }

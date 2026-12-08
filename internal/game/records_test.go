@@ -175,10 +175,16 @@ func TestAContractToChangeDataIsDoneByChangingIt(t *testing.T) {
 	if out := say(t, env, p, ctx, "mission submit 3"); !strings.Contains(out, "a record that is gone reads nothing") {
 		t.Errorf("submitting a change to a record destroyed since:\n%s", out)
 	}
-	// Its owner puts it back as it was, the change in it.
+	// Its owner puts its own copy back, without the change; written again,
+	// the change counts.
 	play(t, env, account, BackupAfter)
+	if out := say(t, env, p, ctx, "mission submit 3"); !strings.Contains(out, `does not read "suspended" yet`) {
+		t.Errorf("submitting a change to a record back from its owner's backup:\n%s", out)
+	}
+	*now = now.Add(Tick)
+	say(t, env, p, ctx, "edit "+record+" status=suspended")
 	if out := say(t, env, p, ctx, "mission submit 3"); !strings.Contains(out, "Delivered") {
-		t.Errorf("submitting the change once the record is back:\n%s", out)
+		t.Errorf("submitting the change written again into the record back:\n%s", out)
 	}
 }
 

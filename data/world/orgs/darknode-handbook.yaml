@@ -209,8 +209,9 @@ servers:
           modem's only job — and the trace runs while it does. `rm <path>`
           destroys one, and that is yours alone: nobody else's world changes.
           Nor does it last: a day of play later — twenty-four minutes at the
-          keyboard — the owner puts the file back from a backup, so hand a
-          destruction in before then.
+          keyboard — the owner puts its own copy back from a backup,
+          encrypted if it was and without anything you wrote into it, so hand
+          a destruction in before then.
 
           Most owners also write a file of each day's business, dated, and
           keep it for a week of the game's clock — under three hours, whether

@@ -55,7 +55,8 @@ const ProbeTime = 2 * time.Second
 
 // BackupAfter is how long a file the run destroyed stays gone, in seconds of
 // play: a day of the game's clock while the player is at it. Then its owner
-// has put it back from a backup, as it was.
+// has put its own copy back from a backup: encrypted if it was, and without
+// anything the run wrote into it.
 const BackupAfter = 24 * GameHour
 
 // DailyKept is how many days of the game's clock an owner keeps each file it

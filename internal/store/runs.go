@@ -709,14 +709,22 @@ func (s *Store) DeleteGatewayFile(ctx context.Context, runID int64, server, path
 }
 
 // DeleteFile writes down that the run destroyed a file on a server, and how
-// much it had played by then. Destroying it again starts that over.
+// much it had played by then. Destroying it again starts that over. What the
+// run had done to the file goes with it — the decryption, the fields written
+// into it — because what its owner puts back is the owner's own copy.
 func (s *Store) DeleteFile(ctx context.Context, runID int64, server, path string, at time.Time) error {
-	_, err := s.pool.Exec(ctx, `INSERT INTO run_file (run_id, server, path, deleted, deleted_at, deleted_exposure)
-		SELECT id, $2, $3, true, $4, exposure_seconds FROM run WHERE id = $1
-		ON CONFLICT (run_id, server, path) DO UPDATE
-		SET deleted = true, deleted_at = $4, deleted_exposure = EXCLUDED.deleted_exposure`,
-		runID, server, path, at)
-	return err
+	return s.tx(ctx, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `INSERT INTO run_file (run_id, server, path, deleted, deleted_at, deleted_exposure)
+			SELECT id, $2, $3, true, $4, exposure_seconds FROM run WHERE id = $1
+			ON CONFLICT (run_id, server, path) DO UPDATE
+			SET deleted = true, deleted_at = $4, deleted_exposure = EXCLUDED.deleted_exposure, decrypted_at = NULL`,
+			runID, server, path, at); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `DELETE FROM run_file_field WHERE run_id = $1 AND server = $2 AND path = $3`,
+			runID, server, path)
+		return err
+	})
 }
 
 // Deletion is a file the run destroyed: when, and whether its owner has put

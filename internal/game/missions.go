@@ -912,7 +912,7 @@ func (e *Env) missionDone(ctx context.Context, run *store.Run, m store.Mission, 
 
 	case MissionChange:
 		// A destroyed record reads nothing, whatever was written into it,
-		// until its owner puts it back as it was.
+		// and its owner's copy, once it is back, holds none of that.
 		gone, err := e.Store.DeletedFiles(ctx, run.ID, m.Target, BackupAfter)
 		if err != nil {
 			return false, "", err
