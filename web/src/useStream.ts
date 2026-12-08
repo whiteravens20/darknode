@@ -6,6 +6,7 @@ import type {
   ConnectionDelta,
   RunDelta,
   Snapshot,
+  ProbeDelta,
   TraceDelta,
   WorldDelta,
 } from './api';
@@ -86,6 +87,12 @@ export function useStream(signedIn: boolean, onEnded: () => void) {
       const delta = read<TraceDelta>(event);
       if (!inOrder(delta.seq)) return again();
       setSnapshot((s) => (s?.run ? { ...s, run: { ...s.run, trace: delta.trace } } : s));
+    });
+
+    source.addEventListener('probe', (event) => {
+      const delta = read<ProbeDelta>(event);
+      if (!inOrder(delta.seq)) return again();
+      setSnapshot((s) => (s?.run ? { ...s, run: { ...s.run, probe: delta.probe } } : s));
     });
 
     // Something happened without the player asking: an administrator closing

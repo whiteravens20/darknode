@@ -36,11 +36,21 @@ func say(t *testing.T, env *Env, p Player, ctx context.Context, line string) str
 // break-in a decision: an address on its own tells a player nothing, and the
 // probe is what turns it into a type, a security level and a list of layers.
 func TestProbeIsWhatMakesAServerVisible(t *testing.T) {
-	env, p, ctx := start(t)
+	env, now, accounts := engineEnv(t, "agent")
+	rec := &recorder{}
+	e := NewEngine(env, rec, quietLogger())
+	ctx := context.Background()
+	p := Player{AccountID: accounts[0], Username: "agent"}
+	e.Join(p.AccountID)
 
-	if out := say(t, env, p, ctx, "probe 172.16.0.1"); !strings.Contains(out, "Type       BANK") ||
-		!strings.Contains(out, "Security   5") || !strings.Contains(out, "firewall + password") {
+	if out := say(t, env, p, ctx, "probe 172.16.0.1"); !strings.Contains(out, "AddressProbe is looking at Home Bank (172.16.0.1) — about 2.0 s.") {
 		t.Errorf("probe says:\n%s", out)
+	}
+	tickFor(env, e, now, ProbeTime+Tick)
+	for _, want := range []string{"PROBE 172.16.0.1", "Type       BANK", "Security   5", "firewall + password"} {
+		if !alerted(rec, p.AccountID, want) {
+			t.Errorf("the probe's answer lacks %q", want)
+		}
 	}
 	// What the probe found is remembered, so the list of addresses carries it.
 	if out := say(t, env, p, ctx, "servers"); !strings.Contains(out, "BANK, security 5") {

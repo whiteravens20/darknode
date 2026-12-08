@@ -438,8 +438,15 @@ func TestSnapshot(t *testing.T) {
 	if got := strings.Count(string(raw), `"probe":null`); got != len(s.Run.Known) {
 		t.Errorf("%d of %d servers nobody probed went out without a probe: %s", got, len(s.Run.Known), raw)
 	}
-	say(t, env, p, ctx, "probe 172.16.0.9")  // a corporate server with every layer
-	say(t, env, p, ctx, "probe 10.10.10.50") // the registry, a public service
+	run, err := env.Store.ActiveRun(ctx, p.AccountID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"fort-main", "registry"} { // a corporate server with every layer, and a public service
+		if _, err := env.Store.MarkProbed(ctx, run.ID, id); err != nil {
+			t.Fatal(err)
+		}
+	}
 	s, err = env.Snapshot(ctx, p)
 	if err != nil {
 		t.Fatal(err)

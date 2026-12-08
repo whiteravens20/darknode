@@ -104,7 +104,7 @@ func init() {
 		{name: "status", usage: "status", summary: "your money, hardware and software", needRun: true, run: (*Env).status},
 		{name: "servers", usage: "servers", summary: "the addresses you know", needRun: true, run: (*Env).servers},
 		{name: "lookup", usage: "lookup <text>", summary: "find an address by name, or a name by address", needRun: true, run: (*Env).lookup},
-		{name: "probe", usage: "probe <ip>", summary: "see a server's type and defences before connecting", needRun: true, run: (*Env).probe},
+		{name: "probe", usage: "probe <ip>|all|stop", summary: "see a server's type and defences before connecting", needRun: true, run: (*Env).probe},
 		{name: "bounce", usage: "bounce …", summary: "build the route your connection takes", needRun: true, run: (*Env).bounce},
 		{name: "connect", usage: "connect <ip>", summary: "connect to a server through your route", needRun: true, run: (*Env).connect},
 		{name: "disconnect", usage: "disconnect", summary: "close the connection", needConn: true, run: (*Env).disconnect},
@@ -390,33 +390,72 @@ func (e *Env) lookup(_ context.Context, c cmd) (Result, error) {
 	return errorResult(fmt.Sprintf("Nothing you know matches %q.", c.args[0])), nil
 }
 
-func (e *Env) probe(ctx context.Context, c cmd) (Result, error) {
+func (e *Env) probe(_ context.Context, c cmd) (Result, error) {
 	if len(c.args) != 1 {
-		return errorResult("Usage: probe <ip>"), nil
+		return errorResult("Usage: probe <ip>, probe all, or probe stop"), nil
 	}
 	if !hasTool(c.run, probeTool) {
 		return e.missingTool(probeTool), nil
+	}
+	live, err := e.live()
+	if err != nil {
+		return Result{}, err
+	}
+	switch strings.ToLower(c.args[0]) {
+	case "stop":
+		left, err := live.StopProbe(c.p.AccountID)
+		if errors.Is(err, ErrProbeIdle) {
+			return errorResult("AddressProbe is not looking at anything."), nil
+		}
+		lines := []Line{{Text: "AddressProbe stopped.", Kind: KindOK}}
+		if left > 1 {
+			lines = append(lines, Line{Text: fmt.Sprintf("  %d address(es) left unprobed.", left), Kind: KindDim})
+		}
+		return Result{Lines: lines}, nil
+	case "all":
+		if toolVersion(c.run, probeTool) < 2 {
+			return errorResult("Going through every address takes AddressProbe v2. `shop` sells it."), nil
+		}
+		var servers []*world.Server
+		for _, s := range e.World.Servers {
+			for _, k := range c.run.Known {
+				if k.Server == s.ID && !k.Probed {
+					servers = append(servers, s)
+				}
+			}
+		}
+		if len(servers) == 0 {
+			return Result{Lines: []Line{{Text: "Every address you know has been probed.", Kind: KindOK}}}, nil
+		}
+		if err := live.StartProbe(c.p.AccountID, c.run.ID, servers); errors.Is(err, ErrProbeBusy) {
+			return e.probeBusy(live, c.p.AccountID), nil
+		}
+		return Result{Lines: []Line{{
+			Text: fmt.Sprintf("AddressProbe v2 is going through %d address(es) you have not probed, one after another — about %s.",
+				len(servers), roundSeconds(time.Duration(len(servers))*ProbeTime)),
+			Kind: KindOK,
+		}}}, nil
 	}
 	s, out := e.knownServer(c.run, c.args[0])
 	if s == nil {
 		return out, nil
 	}
-	probed, err := e.Store.MarkProbed(ctx, c.run.ID, s.ID)
-	if err != nil {
-		return Result{}, err
+	if err := live.StartProbe(c.p.AccountID, c.run.ID, []*world.Server{s}); errors.Is(err, ErrProbeBusy) {
+		return e.probeBusy(live, c.p.AccountID), nil
 	}
-	if !probed {
-		return errorResult("You do not know that address."), nil
+	return Result{Lines: []Line{{
+		Text: fmt.Sprintf("AddressProbe is looking at %s (%s) — about %s.", s.Name, s.IP, roundSeconds(ProbeTime)),
+		Kind: KindOK,
+	}}}, nil
+}
+
+// probeBusy is the answer to a probe while AddressProbe looks at something
+// else: it looks at one server at a time.
+func (e *Env) probeBusy(live *Engine, account int64) Result {
+	if v := live.ProbingView(account); v != nil {
+		return errorResult(fmt.Sprintf("AddressProbe is looking at %s (%s). Wait for it, or `probe stop`.", v.Name, v.IP))
 	}
-	row := func(label, value string) Line { return Line{Text: fmt.Sprintf("  %-10s %s", label, value)} }
-	return Result{Changed: true, Lines: []Line{
-		{Text: fmt.Sprintf("PROBE %s", s.IP), Kind: KindHead},
-		row("Name", s.Name),
-		row("Owner", s.Org.Name),
-		row("Type", string(s.Type())),
-		row("Security", fmt.Sprint(s.Security)),
-		row("Layers", probeView(s).layersText()),
-	}}, nil
+	return errorResult("AddressProbe is busy. Wait for it, or `probe stop`.")
 }
 
 // knownServer resolves an address the player typed to a server the run knows.

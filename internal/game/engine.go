@@ -86,6 +86,8 @@ type liveRun struct {
 	// trace is the trace coming down the route, or nil. It outlives the
 	// connection: an administrator cutting the player off does not stop it.
 	trace *trace
+	// probe is AddressProbe at work, or nil. It needs no connection.
+	probe *probing
 	// meter says whether the run has the program that shows the trace
 	// exactly, and runID is the run the live state belongs to.
 	meter bool
@@ -187,7 +189,10 @@ func (e *Engine) Run(ctx context.Context) {
 // run the trace caught. The advancing itself is step, which touches no
 // database at all.
 func (e *Engine) tick(ctx context.Context, dt time.Duration, now time.Time) {
-	finished, busted, dropped, copied, stale, wiped := e.step(dt, now)
+	finished, busted, dropped, copied, stale, wiped, probed := e.step(dt, now)
+	for _, p := range probed {
+		e.probeDone(ctx, p)
+	}
 	// The lines a LogWiper cleared go first, in their order, so that one
 	// that finished in the same step finds its log as it left it.
 	cleaned := map[int64]bool{}
@@ -278,6 +283,12 @@ func (e *Engine) tick(ctx context.Context, dt time.Duration, now time.Time) {
 	}
 }
 
+// probeNews is how far AddressProbe has got, due to the browser.
+type probeNews struct {
+	account int64
+	view    *ProbingView
+}
+
 // wipedLine is a line of a log a LogWiper cleared in a step.
 type wipedLine struct {
 	account, runID int64
@@ -357,7 +368,7 @@ type droppedConnection struct {
 // programs that finished and the runs the trace caught. It touches the
 // database never and the clock once, so a tick costs the same whether one
 // player is online or a hundred.
-func (e *Engine) step(dt time.Duration, now time.Time) ([]finishedTool, []bustedRun, []droppedConnection, []copiedFile, []int64, []wipedLine) {
+func (e *Engine) step(dt time.Duration, now time.Time) ([]finishedTool, []bustedRun, []droppedConnection, []copiedFile, []int64, []wipedLine, []probedServer) {
 	minute := e.env.Clock.Now(now).Truncate(time.Minute)
 
 	// Deltas go out after the lock is given up: the hub takes a lock of its
@@ -371,6 +382,8 @@ func (e *Engine) step(dt time.Duration, now time.Time) ([]finishedTool, []busted
 	var dropped []droppedConnection
 	var copied []copiedFile
 	var wiped []wipedLine
+	var probed []probedServer
+	var probes []probeNews
 	var alerts []alert
 
 	e.mu.Lock()
@@ -396,6 +409,7 @@ func (e *Engine) step(dt time.Duration, now time.Time) ([]finishedTool, []busted
 				dropped = append(dropped, droppedConnection{account: account, conn: r.conn})
 			}
 			r.conn = nil
+			r.probe = nil
 			if r.trace != nil && !r.trace.kicked {
 				r.trace = nil
 			}
@@ -405,6 +419,18 @@ func (e *Engine) step(dt time.Duration, now time.Time) ([]finishedTool, []busted
 				}
 				continue
 			}
+		}
+		// AddressProbe works on its own clock, connected or not.
+		if found, tell := r.advanceProbe(dt, now); found != nil || tell {
+			if found != nil {
+				found.account = account
+				probed = append(probed, *found)
+			}
+			var view *ProbingView
+			if r.probe != nil {
+				view = r.probe.view()
+			}
+			probes = append(probes, probeNews{account: account, view: view})
 		}
 		// Through the grace the simulation runs on: closing a tab is not a
 		// way out of a trace that is already coming.
@@ -469,7 +495,7 @@ func (e *Engine) step(dt time.Duration, now time.Time) ([]finishedTool, []busted
 			// The trace is at the gateway. This run is over.
 			busted = append(busted, bustedRun{account: account, runID: r.runID, at: now})
 			alerts = append(alerts, alert{account, "The trace reached your gateway. This run is over.", KindError})
-			r.conn, r.trace = nil, nil
+			r.conn, r.trace, r.probe = nil, nil, nil
 			continue
 
 		case r.trace.admin && progress >= AdminKicks && !r.trace.kicked:
@@ -528,7 +554,10 @@ func (e *Engine) step(dt time.Duration, now time.Time) ([]finishedTool, []busted
 	if moved && watching > 0 {
 		e.out.Broadcast(DeltaWorld, WorldDelta{WorldTime: minute.UTC()})
 	}
-	return done, busted, dropped, copied, stale, wiped
+	for _, n := range probes {
+		e.out.Publish(n.account, DeltaProbe, ProbeDelta{Probe: n.view})
+	}
+	return done, busted, dropped, copied, stale, wiped, probed
 }
 
 // alert is a line the game says of its own accord, queued until the lock is

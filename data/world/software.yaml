@@ -64,9 +64,10 @@ software:
 
   - id: address_probe
     name: AddressProbe
-    description: Looks up a server's type and defences before you connect.
+    description: Looks up a server's type and defences before you connect; the second version goes through every address you have not probed.
     versions:
       - { version: 1, price: 1500, size_mb: 1, cpu_mhz: 0, ram_mb: 0 }
+      - { version: 2, price: 1500, size_mb: 1, cpu_mhz: 0, ram_mb: 0 }
 
   - id: trace_meter
     name: TraceMeter

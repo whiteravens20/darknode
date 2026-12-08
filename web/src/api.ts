@@ -61,6 +61,22 @@ export interface TraceDelta {
   trace: Trace | null;
 }
 
+/** Probing is AddressProbe at work: the server it looks at and how far it has got. */
+export interface Probing {
+  ip: string;
+  name: string;
+  /** progress is from 0 to 1, as the server reported it. */
+  progress: number;
+  /** queued is how many servers of a `probe all` wait after this one. */
+  queued: number;
+}
+
+/** ProbeDelta is AddressProbe at work, or null once it is not. */
+export interface ProbeDelta {
+  seq: number;
+  probe: Probing | null;
+}
+
 /** AlertDelta is something the game says of its own accord. */
 export interface AlertDelta {
   seq: number;
@@ -245,6 +261,8 @@ export interface RunState {
    * with the Informant; null without it.
    */
   investigations: Investigation[] | null;
+  /** probe is AddressProbe at work, or null. */
+  probe: Probing | null;
 }
 
 /**

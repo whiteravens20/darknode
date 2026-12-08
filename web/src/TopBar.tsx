@@ -72,11 +72,9 @@ export function TopBar({
                 {run.investigations.map(investigationText).join(' · ')}
               </Chip>
             )}
-            {run.connection && run.connection.tools.length > 0 && (
+            {working(run).length > 0 && (
               <Chip icon="cpu" title="Running programs" tone="good">
-                {run.connection.tools
-                  .map((tool) => `${tool.name} ${Math.round(tool.progress * 100)}%`)
-                  .join(' · ')}
+                {working(run).join(' · ')}
               </Chip>
             )}
           </>
@@ -162,6 +160,16 @@ function SoundSwitch() {
       <Icon name={on ? 'volume' : 'volume-off'} />
     </button>
   );
+}
+
+/** working is every program at work: those on the connection, and AddressProbe. */
+function working(run: RunState): string[] {
+  return [
+    ...(run.connection?.tools ?? []).map(
+      (tool) => `${tool.name} ${Math.round(tool.progress * 100)}%`,
+    ),
+    ...(run.probe ? [`AddressProbe ${Math.round(run.probe.progress * 100)}%`] : []),
+  ];
 }
 
 /** investigationText is what the status bar says the Informant knows of a walk. */

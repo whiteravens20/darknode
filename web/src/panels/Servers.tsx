@@ -1,7 +1,7 @@
 // Copyright (C) 2026 White Ravens. AGPL-3.0-only with an additional term; see LICENSE and NOTICE.
 
 import type { KnownServer, RunState } from '../api';
-import { type Command, Heading, PanelButton } from './ui';
+import { Bar, type Command, Heading, PanelButton } from './ui';
 
 /**
  * ServersPanel lists the servers the run has the address of, with what a
@@ -26,7 +26,21 @@ export function ServersPanel({ run, onCommand }: { run: RunState; onCommand: Com
         )}
       </section>
       <section aria-labelledby="servers-heading">
-        <Heading id="servers-heading">Servers</Heading>
+        <div className="flex items-baseline justify-between">
+          <Heading id="servers-heading">Servers</Heading>
+          {/* The second AddressProbe goes through every address not probed. */}
+          {run.software.some((s) => s.id === 'address_probe' && s.version >= 2) &&
+            run.known.some((k) => k.probe === null) && (
+              <PanelButton disabled={run.probe !== null} onClick={() => onCommand('probe all')}>
+                Probe all
+              </PanelButton>
+            )}
+        </div>
+        {run.probe !== null && run.probe.queued > 0 && (
+          <p className="text-xs text-neutral-400">
+            AddressProbe has {run.probe.queued} more to look at after {run.probe.name}.
+          </p>
+        )}
         <ul className="divide-y divide-neutral-900">
           {run.known.map((server) => (
             <li key={server.ip} className="py-2">
@@ -54,6 +68,9 @@ export function ServerCard({
 }) {
   const connection = run.connection;
   const onRoute = run.route.some((s) => s.ip === server.ip);
+  // AddressProbe looks at one server at a time.
+  const probing = run.probe;
+  const looking = probing !== null && probing.ip === server.ip;
   return (
     <>
       <div className="flex flex-wrap items-baseline justify-between gap-x-2">
@@ -67,8 +84,23 @@ export function ServerCard({
         {onRoute && <span className="text-amber-300"> · on your route</span>}
       </p>
       <div className="mt-1 flex flex-wrap items-center gap-2">
-        {server.probe === null && (
-          <PanelButton onClick={() => onCommand(`probe ${server.ip}`)}>Probe</PanelButton>
+        {looking ? (
+          <>
+            <span className="text-xs text-neutral-400">AddressProbe at work</span>
+            <span className="w-20">
+              <Bar label={`Probing ${server.name}`} value={probing.progress} />
+            </span>
+            <PanelButton onClick={() => onCommand('probe stop')}>Stop</PanelButton>
+          </>
+        ) : (
+          server.probe === null && (
+            <PanelButton
+              disabled={probing !== null}
+              onClick={() => onCommand(`probe ${server.ip}`)}
+            >
+              Probe
+            </PanelButton>
+          )
         )}
         {/* A public service passes no break-in through, so it is never offered
             as a relay. */}

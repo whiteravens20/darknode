@@ -19,7 +19,14 @@ test('the panel sends the commands a player would type', async ({ page }) => {
     await expect(branch).toContainText('not probed');
     await branch.getByRole('button', { name: 'Probe' }).click();
     await expect(screen(page).getByText('> probe 172.16.10.9')).toBeVisible();
+    // AddressProbe takes its time, one server at a time.
+    await expect(branch).toContainText('AddressProbe at work');
+    await expect(branch.getByRole('button', { name: 'Stop' })).toBeVisible();
+    const handbook = panel.getByRole('listitem').filter({ hasText: '10.0.0.2' });
+    await expect(handbook.getByRole('button', { name: 'Probe' })).toBeDisabled();
+    await expect(page.getByTitle('Running programs')).toContainText('AddressProbe');
     await expect(branch).toContainText('BANK · security 2 · password');
+    await expect(page.getByTitle('Running programs')).toBeHidden();
     await expect(branch.getByRole('button', { name: 'Probe' })).toBeHidden();
     // The keyboard is back in the command line, and the click is in the history.
     await expect(field).toBeFocused();

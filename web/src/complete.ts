@@ -79,6 +79,7 @@ function argumentChoices(words: string[], run: RunState | null): string[] {
   switch (command) {
     case 'connect':
     case 'probe':
+      return position === 1 ? [...addresses, 'all', 'stop'] : [];
     case 'lookup':
       return position === 1 ? addresses : [];
     case 'bounce':

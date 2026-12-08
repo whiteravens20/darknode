@@ -49,6 +49,10 @@ const (
 	RAMPerSlot = 2048
 )
 
+// ProbeTime is how long AddressProbe looks at one server, whatever the
+// gateway: a probe asks the server, and the server takes its time.
+const ProbeTime = 2 * time.Second
+
 // WipeLine is how long the LogWiper takes over one line of a log, on the
 // processor the balance is measured at and with nothing else running. Like
 // every program it goes faster on a faster processor, and its version changes

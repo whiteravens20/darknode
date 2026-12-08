@@ -47,7 +47,10 @@ servers:
           `probe <ip>` is what turns an address into something you can plan
           against: the kind of organisation, its security level from one to
           ten, and the layers in front of it. It needs AddressProbe, which you
-          start with. Probe before you go anywhere.
+          start with, and takes a couple of seconds, one address at a time.
+          The second version adds `probe all`, which goes through every address
+          you have not probed, one after another; `probe stop` stops it. Probe
+          before you go anywhere.
 
           The register at 10.10.10.10 is public: connect to it and `links`
           lists every organisation that has an address, a page at a time. It

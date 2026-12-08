@@ -18,6 +18,8 @@ const (
 	DeltaConnection = "connection"
 	// DeltaTrace is how far the trace has come down the route.
 	DeltaTrace = "trace"
+	// DeltaProbe is AddressProbe at work, and how far it has got.
+	DeltaProbe = "probe"
 	// DeltaAlert is something that happened without the player asking: an
 	// administrator closing a layer, a connection cut.
 	DeltaAlert = "alert"

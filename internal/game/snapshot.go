@@ -98,6 +98,8 @@ type RunView struct {
 	// Investigations are the walks following the run's break-ins, for a run
 	// with the Informant; null without it.
 	Investigations []InvestigationView `json:"investigations"`
+	// Probe is AddressProbe at work, or null.
+	Probe *ProbingView `json:"probe"`
 }
 
 // MapPoint is a place on the world map, each coordinate from 0 to 100.
@@ -406,6 +408,7 @@ func (e *Env) RunState(ctx context.Context, p Player) (*RunView, error) {
 	if e.Engine != nil {
 		v.Route = serverViews(e.Engine.Route(p.AccountID))
 		v.Connection = e.Engine.ConnectionView(p.AccountID)
+		v.Probe = e.Engine.ProbingView(p.AccountID)
 		v.Trace = e.Engine.TraceView(p.AccountID)
 		if v.Target, err = e.targetView(ctx, r, v.Connection); err != nil {
 			return nil, err
