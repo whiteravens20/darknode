@@ -57,6 +57,31 @@ software:
         ram_mb: 0
         gives: leaves an ordinary entry in its place
 
+  - id: log_editor
+    name: LogEditor
+    description: Changes where a line of a server's log says it came from. Needs root there.
+    versions:
+      - version: 1
+        price: 1500
+        size_mb: 2
+        cpu_mhz: 0
+        ram_mb: 0
+        reach: 4
+        gives: leaves the change showing
+      - version: 2
+        price: 4000
+        size_mb: 3
+        cpu_mhz: 0
+        ram_mb: 0
+        reach: 7
+        gives: leaves no mark
+      - version: 3
+        price: 10000
+        size_mb: 4
+        cpu_mhz: 0
+        ram_mb: 0
+        gives: leaves no mark
+
   - id: file_copier
     name: FileCopier
     description: Copies a sensitive file from a server to your gateway.
