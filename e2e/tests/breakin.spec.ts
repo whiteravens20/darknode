@@ -11,8 +11,8 @@ test.use(ownNetwork(16));
 // the button that sets its program to work; it shows the program at work, and
 // is lit once the layer is open, when the target says root. The links of the
 // route are lit once the connection is up. Below it, each program at work has
-// an animation of its own — PassBreaker's letters jump into place — unless
-// the player asked for less motion: then it is a bar.
+// an animation of its own — PassBreaker's letters searching until they fall
+// into place — unless the player asked for less motion: then it is a bar.
 test('the way in is drawn as blocks, and a layer is opened from its block', async ({ page }) => {
   await signUp(page);
   const panel = page.getByRole('complementary', { name: 'Panel' });
@@ -40,24 +40,17 @@ test('the way in is drawn as blocks, and a layer is opened from its block', asyn
     expect(await password.getByRole('button').count()).toBe(0);
   });
 
-  await test.step("PassBreaker's letters jump, and the ones ahead are empty", async () => {
+  await test.step("PassBreaker's letters search until they fall into place", async () => {
     const letters = panel.getByRole('progressbar', { name: 'PassBreaker progress' });
-    // The letters seen, grouped by how many there were: within a group only
-    // the one being worked on can have changed.
-    const seen = new Map<number, Set<string>>();
-    for (let i = 0; i < 8; i++) {
+    const seen = new Set<string>();
+    for (let i = 0; i < 6; i++) {
+      // A letter in every one of the twelve cells, found or still searched for.
       const text = (await letters.innerText()).replace(/\s/g, '');
-      // The letters found and the one being worked on, never all twelve
-      // while it works: the ones ahead are empty.
-      expect(text.length).toBeGreaterThan(0);
-      expect(text.length).toBeLessThan(12);
-      seen.set(text.length, (seen.get(text.length) ?? new Set()).add(text));
+      expect(text).toHaveLength(12);
+      seen.add(text);
       await page.waitForTimeout(100);
     }
-    expect(
-      [...seen.values()].some((texts) => texts.size > 1),
-      'the letter being worked on jumps',
-    ).toBe(true);
+    expect(seen.size, 'the letters jump').toBeGreaterThan(1);
   });
 
   await test.step('an open layer is lit, and the target says root', async () => {

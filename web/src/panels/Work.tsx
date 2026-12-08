@@ -94,8 +94,8 @@ const ANIMATIONS: Record<string, (progress: number, frame: number) => ReactNode>
 const PASSWORD = 'abcdefghijkmnopqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789#$%&*?@';
 
 /**
- * letters is PassBreaker: the letter it works on jumping until it falls into
- * place, the ones found before it kept, and the ones still ahead empty.
+ * letters is PassBreaker: every letter not found yet jumping in search of
+ * itself, the one it works on marked, and each found one kept in place.
  */
 function letters(progress: number, frame: number): ReactNode {
   const n = 12;
@@ -113,7 +113,7 @@ function letters(progress: number, frame: number): ReactNode {
                 : 'bg-white/[0.04] text-neutral-500'
           }`}
         >
-          {i > found ? '' : pick(PASSWORD, noise(7, i, i < found ? 0 : frame))}
+          {pick(PASSWORD, noise(7, i, i < found ? 0 : frame))}
         </span>
       ))}
     </div>
