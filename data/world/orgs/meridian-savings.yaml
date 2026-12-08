@@ -62,6 +62,16 @@ servers:
         content: |
           Change log for the proxy and the firewall. Every change since March
           is mine.
+    # Somebody else's visits, before any agent's: a night in December when the
+    # accounts left the bank, and a visitor a fortnight later who only read.
+    # A line is known by when it was written, so no two here share a time.
+    log:
+      - { when: 2048-12-02T01:14:09Z, action: CONNECT, from: 198.51.100.140 }
+      - { when: 2048-12-02T01:16:51Z, action: ROOT, from: 198.51.100.140 }
+      - { when: 2048-12-02T01:18:30Z, action: READ, from: 198.51.100.140 }
+      - { when: 2048-12-02T01:23:02Z, action: COPY, from: 198.51.100.140 }
+      - { when: 2048-12-19T22:05:40Z, action: CONNECT, from: 192.0.2.77 }
+      - { when: 2048-12-19T22:07:12Z, action: READ, from: 192.0.2.77 }
     people:
       - name: Lena Hart
         role: head of audit

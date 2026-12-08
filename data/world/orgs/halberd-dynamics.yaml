@@ -68,6 +68,13 @@ servers:
         size_mb: 1
         content: |
           Visitor badges issued this week. Two have not come back.
+    # Somebody who came in on the evening of the test range, the 14th of
+    # December, and left with a copy: the week two visitor badges did not
+    # come back. A line is known by when it was written.
+    log:
+      - { when: 2048-12-14T20:31:05Z, action: CONNECT, from: 203.0.113.141 }
+      - { when: 2048-12-14T20:33:47Z, action: READ, from: 203.0.113.141 }
+      - { when: 2048-12-14T20:40:12Z, action: COPY, from: 203.0.113.141 }
     people:
       - name: Mara Quist
         role: head of the Kestrel programme

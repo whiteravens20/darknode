@@ -74,6 +74,15 @@ servers:
         content: |
           Minutes of the registrars' meeting. Item 3: who may change a record
           without a second signature. Nobody, again.
+    # Somebody who read the register in November, came back in office hours in
+    # December and changed a record: what an outsider paid by somebody inside
+    # would do. A line is known by when it was written.
+    log:
+      - { when: 2048-11-21T09:12:44Z, action: CONNECT, from: 203.0.113.58 }
+      - { when: 2048-11-21T09:14:03Z, action: READ, from: 203.0.113.58 }
+      - { when: 2048-12-12T09:40:17Z, action: CONNECT, from: 203.0.113.58 }
+      - { when: 2048-12-12T09:41:55Z, action: READ, from: 203.0.113.58 }
+      - { when: 2048-12-12T09:43:30Z, action: EDIT, from: 203.0.113.58 }
     people:
       - name: Ruth Okon
         role: senior clerk
