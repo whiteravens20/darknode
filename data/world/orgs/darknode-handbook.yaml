@@ -113,7 +113,7 @@ servers:
 
           Two things buy you time: more relays, because each one is ground the
           trace has to cover, and a masked monitor, because a monitor makes it
-          almost twice as fast.
+          more than half again as fast.
 
           On a server anybody watches — one with a monitor, or security five
           and above — the administrator answers as the trace comes in. At
