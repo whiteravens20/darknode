@@ -92,6 +92,9 @@ export function MapPane({
     watch.observe(box);
     return () => watch.disconnect();
   }, []);
+  // A pixel in the world's units: what is written on the map keeps its size
+  // on the screen, however large the map is drawn.
+  const px = size ? 100 / Math.max(1, Math.min(size.w, size.h)) : 0.4;
 
   return (
     <section
@@ -176,11 +179,15 @@ export function MapPane({
               className="fill-emerald-400"
             />
             <text
-              x={gateway.x + 3}
-              y={gateway.y + 1}
-              fontSize={2.6}
+              x={gateway.x + 1.4 + 6 * px}
+              y={gateway.y + 4 * px}
+              fontSize={12 * px}
+              fontWeight={500}
+              strokeWidth={3 * px}
+              strokeLinejoin="round"
+              paintOrder="stroke"
               pointerEvents="none"
-              className="fill-emerald-300"
+              className="fill-emerald-300 stroke-neutral-950"
             >
               Gateway
             </text>
@@ -200,8 +207,8 @@ export function MapPane({
             />
           ))}
           {/* The names go over every dot, in a layer of their own: a name never
-              hides under a dot drawn after it, and a dot is only its circle. */}
-          {/* The card of a picked server says its name, so only the server
+              hides under a dot drawn after it, and a dot is only its circle.
+              The card of a picked server says its name, so only the server
               pointed at and the one connected to are named on the map. */}
           {run.known
             .filter((s) => s.ip === pointed || s.ip === connection?.target.ip)
@@ -209,11 +216,15 @@ export function MapPane({
               <text
                 key={server.ip}
                 x={server.x}
-                y={server.y - 3.2}
-                fontSize={2.6}
+                y={server.y - 1.5 - 5 * px}
+                fontSize={12 * px}
+                fontWeight={500}
+                strokeWidth={3 * px}
+                strokeLinejoin="round"
+                paintOrder="stroke"
                 textAnchor={server.x > 70 ? 'end' : server.x < 30 ? 'start' : 'middle'}
                 pointerEvents="none"
-                className="fill-neutral-100"
+                className="fill-neutral-100 stroke-neutral-950"
               >
                 {server.name}
               </text>

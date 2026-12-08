@@ -36,6 +36,12 @@ test('the map shows the known servers, the route and the connection', async ({ p
     await expect(name).toBeHidden();
     await map.getByRole('button', { name: /^InterNIC Registry, / }).hover();
     await expect(name).toBeVisible();
+    // Written large enough to read, however small the map is drawn: the size
+    // of its letters on the screen, the map's scale counted in.
+    const letters = await page.evaluate<number>(
+      "(() => { const t = [...document.querySelectorAll('svg text')].find((e) => e.textContent === 'InterNIC Registry'); return parseFloat(getComputedStyle(t).fontSize) * t.getScreenCTM().a; })()",
+    );
+    expect(letters).toBeGreaterThanOrEqual(11);
     await expect(map.getByText('Gateway', { exact: true })).toBeVisible();
     await page.mouse.move(0, 0);
     await expect(name).toBeHidden();
