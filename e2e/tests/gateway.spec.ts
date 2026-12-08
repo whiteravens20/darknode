@@ -6,9 +6,11 @@ import { ownNetwork } from './instance';
 
 test.use(ownNetwork(14));
 
-// A file taken stays on the gateway, where the server it came from is named,
-// after the connection is gone, until the player deletes it — which asks
-// first — from the Gateway tab, or with `gateway rm` in the terminal.
+// The Gateway tab says first what hardware the gateway has, in the numbers
+// `status` prints. A file taken stays on the gateway, where the server it came
+// from is named, after the connection is gone, until the player deletes it —
+// which asks first — from the Gateway tab, or with `gateway rm` in the
+// terminal.
 test('what is taken stays on the gateway until it is deleted', async ({ page }) => {
   await signUp(page);
   const panel = page.getByRole('complementary', { name: 'Panel' });
@@ -20,6 +22,31 @@ test('what is taken stays on the gateway until it is deleted', async ({ page }) 
   await command(page, 'disconnect');
 
   await panel.getByRole('tab', { name: 'Gateway' }).click();
+  // A new run's gateway, as `status` puts it: CPU 2.0 GHz, RAM 4 GB, modem
+  // 100 Mbps, storage 256 GB, 2 NIC, security 1.
+  const hardware = panel.getByRole('region', { name: 'Hardware' });
+  await expect(hardware.getByRole('term')).toHaveText([
+    'CPU',
+    'RAM',
+    'Modem',
+    'Storage',
+    'Network cards',
+    'Security',
+  ]);
+  await expect(hardware.getByRole('definition')).toHaveText([
+    '2.0 GHz',
+    '4 GB',
+    '100 Mbps',
+    '256 GB',
+    '2',
+    '1',
+  ]);
+  await command(page, 'status');
+  await expect(
+    screen(page).getByText(
+      'CPU 2.0 GHz, RAM 4 GB, modem 100 Mbps, storage 256 GB, 2 NIC, security 1',
+    ),
+  ).toBeVisible();
   const copy = panel.getByRole('listitem').filter({ hasText: '/data/daybook.db' });
   await expect(copy).toContainText('from Meridian Savings, Branch Terminal');
   await command(page, 'gateway');

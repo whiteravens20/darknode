@@ -1,14 +1,59 @@
 // Copyright (C) 2026 White Ravens. AGPL-3.0-only with an additional term; see LICENSE and NOTICE.
 
 import type { RunState } from '../api';
+import { Icon, type IconName } from '../icons/Icon';
 import { AskFirst, type Command, Heading, Note } from './ui';
 
 /**
- * GatewayPanel is what is on the player's gateway: the copies taken, each with
- * the server it came from and a way to delete it, which asks first; and the
- * evidence clients sent, which goes only with its contract.
+ * GatewayPanel is the player's gateway: first the hardware it has, then what
+ * is on it — the copies taken, each with the server it came from and a way to
+ * delete it, which asks first; and the evidence clients sent, which goes only
+ * with its contract.
  */
 export function GatewayPanel({ run, onCommand }: { run: RunState; onCommand: Command }) {
+  return (
+    <div className="space-y-4">
+      <Hardware gateway={run.gateway} />
+      <Contents run={run} onCommand={onCommand} />
+    </div>
+  );
+}
+
+/**
+ * Hardware is what the gateway is built of, in the numbers and units `status`
+ * prints, so that the panel and the terminal never disagree.
+ */
+function Hardware({ gateway: g }: { gateway: RunState['gateway'] }) {
+  const parts: [IconName, string, string][] = [
+    ['cpu', 'CPU', `${(g.cpu_mhz / 1000).toFixed(1)} GHz`],
+    ['device-sd-card', 'RAM', `${Math.floor(g.ram_mb / 1024)} GB`],
+    ['router', 'Modem', `${g.modem_mbps} Mbps`],
+    ['database', 'Storage', `${Math.floor(g.storage_mb / 1000)} GB`],
+    ['network', 'Network cards', `${g.nic_count}`],
+    ['shield-lock', 'Security', `${g.security}`],
+  ];
+  return (
+    <section aria-labelledby="hardware-heading">
+      <Heading id="hardware-heading">Hardware</Heading>
+      <dl className="grid grid-cols-2 gap-2">
+        {parts.map(([icon, part, value]) => (
+          <div
+            key={part}
+            className="flex items-center gap-2.5 rounded-lg border border-white/5 bg-white/[0.02] px-2.5 py-2"
+          >
+            <Icon name={icon} className="size-4 text-neutral-500" />
+            <div>
+              <dt className="font-sans text-[11px] text-neutral-500">{part}</dt>
+              <dd className="text-neutral-100">{value}</dd>
+            </div>
+          </div>
+        ))}
+      </dl>
+    </section>
+  );
+}
+
+function Contents({ run, onCommand }: { run: RunState; onCommand: Command }) {
   const files = run.gateway_files;
   const evidence = (run.contracts ?? []).filter((c) => c.yours && c.evidence?.held);
   if (files.length === 0 && evidence.length === 0) {
