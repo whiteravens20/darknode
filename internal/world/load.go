@@ -105,9 +105,17 @@ type softwareFile struct {
 	} `yaml:"software"`
 }
 
-// Load reads the catalogue from fsys: world.yaml, software.yaml and one file
-// per organisation under orgs/. It returns every problem it finds, not just
-// the first.
+// hardwareFile is hardware.yaml: the hardware the shop sells.
+type hardwareFile struct {
+	CPU []struct {
+		MHz   int `yaml:"mhz"`
+		Price int `yaml:"price"`
+	} `yaml:"cpu"`
+}
+
+// Load reads the catalogue from fsys: world.yaml, software.yaml, hardware.yaml
+// where there is one, and one file per organisation under orgs/. It returns
+// every problem it finds, not just the first.
 func Load(fsys fs.FS) (*World, error) {
 	v := &validator{}
 	w := &World{
@@ -139,6 +147,18 @@ func Load(fsys fs.FS) (*World, error) {
 		v.add("%v", err)
 	} else {
 		v.software(w, &sf)
+	}
+
+	// A world without hardware.yaml sells no hardware.
+	if _, err := fs.Stat(fsys, "hardware.yaml"); err == nil {
+		var hf hardwareFile
+		if err := decode(fsys, "hardware.yaml", &hf); err != nil {
+			v.add("%v", err)
+		} else {
+			v.hardware(w, &hf)
+		}
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		v.add("hardware.yaml: %v", err)
 	}
 
 	var wf worldFile
@@ -430,6 +450,19 @@ func (v *validator) software(w *World, sf *softwareFile) {
 		}
 		w.Software = append(w.Software, sw)
 		w.softwareByID[s.ID] = sw
+	}
+}
+
+func (v *validator) hardware(w *World, hf *hardwareFile) {
+	for i, c := range hf.CPU {
+		at := fmt.Sprintf("hardware.yaml: cpu[%d]", i)
+		if c.MHz <= 0 || c.Price <= 0 {
+			v.add("%s: mhz and price must both be more than nothing", at)
+		}
+		if i > 0 && c.MHz <= hf.CPU[i-1].MHz {
+			v.add("%s: %d MHz must be faster than the %d MHz before it", at, c.MHz, hf.CPU[i-1].MHz)
+		}
+		w.CPUs = append(w.CPUs, CPU{MHz: c.MHz, Price: c.Price})
 	}
 }
 

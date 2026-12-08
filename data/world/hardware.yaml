@@ -1,0 +1,8 @@
+# The hardware the shop sells, and what it costs. Only processors so far: the
+# processor is what sets the pace of every program, so a faster one is the
+# way to the best-defended servers. Each must be faster than the one before.
+cpu:
+  - { mhz: 3000, price: 4000 }
+  - { mhz: 4000, price: 9000 }
+  - { mhz: 6000, price: 18000 }
+  - { mhz: 10000, price: 40000 }

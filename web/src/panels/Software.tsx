@@ -35,7 +35,7 @@ export function SoftwarePanel({ run, onCommand }: { run: RunState; onCommand: Co
             <ProgramRow key={item.id} item={item} onCommand={onCommand} />
           ))}
         </ul>
-        <p className="mt-2 text-xs text-neutral-500">Hardware is not sold yet.</p>
+        <p className="mt-2 text-xs text-neutral-500">Processors are sold in the Gateway tab.</p>
       </section>
     </div>
   );

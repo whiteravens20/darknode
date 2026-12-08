@@ -95,6 +95,49 @@ func TestLoadValid(t *testing.T) {
 	}
 }
 
+// TestProcessorsLoadSlowestFirst: hardware.yaml is what the shop sells, and a
+// world without it sells no hardware at all.
+func TestProcessorsLoadSlowestFirst(t *testing.T) {
+	w, err := Load(base())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(w.CPUs) != 0 {
+		t.Errorf("a world with no hardware.yaml sells %+v", w.CPUs)
+	}
+
+	fs := base()
+	fs["hardware.yaml"] = &fstest.MapFile{Data: []byte(`
+cpu:
+  - { mhz: 3000, price: 4000 }
+  - { mhz: 4000, price: 9000 }
+`)}
+	w, err = Load(fs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(w.CPUs) != 2 || w.CPUs[0] != (CPU{MHz: 3000, Price: 4000}) || w.CPUs[1] != (CPU{MHz: 4000, Price: 9000}) {
+		t.Errorf("processors for sale %+v", w.CPUs)
+	}
+}
+
+// TestABadProcessorIsRefused: every processor costs something, and each is
+// faster than the one before it, so that "the next one up" is never unclear.
+func TestABadProcessorIsRefused(t *testing.T) {
+	for name, c := range map[string]struct{ body, want string }{
+		"free":   {"cpu:\n  - { mhz: 3000, price: 0 }\n", "must both be more than nothing"},
+		"slower": {"cpu:\n  - { mhz: 4000, price: 9000 }\n  - { mhz: 3000, price: 4000 }\n", "must be faster than the 4000 MHz before it"},
+		"same":   {"cpu:\n  - { mhz: 3000, price: 4000 }\n  - { mhz: 3000, price: 5000 }\n", "must be faster than the 3000 MHz before it"},
+	} {
+		fs := base()
+		fs["hardware.yaml"] = &fstest.MapFile{Data: []byte(c.body)}
+		_, err := Load(fs)
+		if err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: got %v, want an error with %q", name, err, c.want)
+		}
+	}
+}
+
 func TestLoadReportsManyProblems(t *testing.T) {
 	cases := map[string]struct {
 		file, body, want string

@@ -88,6 +88,9 @@ type RunView struct {
 	Accounts []BankAccountView `json:"accounts"`
 	// Shop is the catalogue as the shop sells it to this run.
 	Shop []ShopItemView `json:"shop"`
+	// Processors are the processors the shop sells that are faster than the
+	// gateway's own, slowest first.
+	Processors []ProcessorView `json:"processors"`
 	// GatewayAt is where the run's gateway stands on the world map.
 	GatewayAt MapPoint `json:"gateway_at"`
 	// GatewayFiles are the copies on the gateway, as `gateway` lists them.
@@ -347,11 +350,12 @@ func (e *Env) RunState(ctx context.Context, p Player) (*RunView, error) {
 			CPUMHz: r.Gateway.CPUMHz, RAMMB: r.Gateway.RAMMB, ModemMbps: r.Gateway.ModemMbps,
 			StorageMB: r.Gateway.StorageMB, NICCount: r.Gateway.NICCount, Security: r.Gateway.Security,
 		},
-		Software:  []SoftwareView{},
-		Known:     e.knownViews(r),
-		Accounts:  e.bankViews(r),
-		Shop:      e.shopViews(r),
-		GatewayAt: e.gatewayAt(r.ID),
+		Software:   []SoftwareView{},
+		Known:      e.knownViews(r),
+		Accounts:   e.bankViews(r),
+		Shop:       e.shopViews(r),
+		Processors: e.processorViews(r),
+		GatewayAt:  e.gatewayAt(r.ID),
 	}
 	if v.GatewayFiles, err = e.gatewayFileViews(ctx, r); err != nil {
 		return nil, err

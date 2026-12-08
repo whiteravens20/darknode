@@ -223,6 +223,8 @@ export interface RunState {
   contracts: Contract[] | null;
   accounts: BankAccount[];
   shop: ShopItem[];
+  /** processors are the ones the shop sells faster than the gateway's, slowest first. */
+  processors: { mhz: number; price: number }[];
   /** gateway_at is where the run's gateway stands on the world map. */
   gateway_at: { x: number; y: number };
   /** gateway_files are the copies on the gateway, as `gateway` lists them. */

@@ -84,8 +84,9 @@ servers:
           let it finish, before you touch anything else.
 
           Programs share your processor. Two at once take twice as long each;
-          that is a limit, not a trick. A faster processor always helps, and
-          your memory decides how many may run at all.
+          that is a limit, not a trick. Only a faster processor makes them
+          quicker, and the shop sells them; your memory decides how many may
+          run at all.
 
           `disconnect` ends it. Everything you opened closes with it, except
           the root you won: that stays yours for a day of play — twenty-four

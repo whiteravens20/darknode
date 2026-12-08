@@ -208,6 +208,12 @@ func (s *Software) Version(v int) (SoftwareVersion, bool) {
 	return SoftwareVersion{}, false
 }
 
+// CPU is a processor the shop sells, and its price.
+type CPU struct {
+	MHz   int
+	Price int
+}
+
 // SoftwareRef names one version of one program.
 type SoftwareRef struct {
 	ID      string
@@ -234,7 +240,9 @@ type World struct {
 	Servers []*Server
 	// Software is sorted by name.
 	Software []*Software
-	Start    Start
+	// CPUs are the processors for sale, slowest first.
+	CPUs  []CPU
+	Start Start
 
 	serverByID   map[string]*Server
 	serverByIP   map[netip.Addr]*Server

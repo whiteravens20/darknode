@@ -68,6 +68,8 @@ function argumentChoices(words: string[], run: RunState | null): string[] {
   const position = words.length - 1;
   const addresses = (run?.known ?? []).map((s) => s.ip);
   const programs = (run?.software ?? []).map((s) => s.id);
+  const forSale = (run?.shop ?? []).filter((s) => s.for_sale.length > 0).map((s) => s.id);
+  const processors = (run?.processors ?? []).map((p) => String(p.mhz));
   const running = (run?.connection?.tools ?? []).map((t) => t.id);
   const evidence = (run?.contracts ?? []).flatMap((c) =>
     c.evidence?.held ? [c.evidence.name] : [],
@@ -95,7 +97,9 @@ function argumentChoices(words: string[], run: RunState | null): string[] {
       if (position === 1) return ['rm'];
       return position === 2 && words[1]?.toLowerCase() === 'rm' ? copies : [];
     case 'shop':
-      return position === 1 ? ['buy'] : [];
+      if (position === 1) return ['buy'];
+      if (position === 2) return ['cpu', ...forSale];
+      return position === 3 && words[2]?.toLowerCase() === 'cpu' ? processors : [];
     default:
       return [];
   }

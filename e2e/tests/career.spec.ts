@@ -111,4 +111,19 @@ test('the contracts, the bank and the programs are in the panel', async ({ page 
       'true',
     );
   });
+
+  await test.step('a faster processor is bought from the Gateway tab, after asking', async () => {
+    await panel.getByRole('tab', { name: 'Gateway' }).click();
+    const processors = panel.getByRole('region', { name: 'Faster processors' });
+    const buy = processors.getByRole('button', { name: 'Buy 3.0 GHz for $4,000…' });
+    await buy.click();
+    await processors.getByRole('button', { name: 'Not now' }).click();
+    await expect(screen(page).getByText('> shop buy cpu 3000')).toBeHidden();
+    await buy.click();
+    await processors.getByRole('button', { name: 'Buy', exact: true }).click();
+    await expect(screen(page).getByText('> shop buy cpu 3000')).toBeVisible();
+    await expect(
+      screen(page).getByText('A 3.0 GHz processor costs $4,000 and you have $100.'),
+    ).toBeVisible();
+  });
 });

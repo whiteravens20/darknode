@@ -2,7 +2,7 @@
 
 import type { RunState } from '../api';
 import { Icon, type IconName } from '../icons/Icon';
-import { AskFirst, type Command, Heading, Note } from './ui';
+import { AskFirst, type Command, dollars, Heading, Note } from './ui';
 
 /**
  * GatewayPanel is the player's gateway: first the hardware it has, then what
@@ -14,8 +14,40 @@ export function GatewayPanel({ run, onCommand }: { run: RunState; onCommand: Com
   return (
     <div className="space-y-4">
       <Hardware gateway={run.gateway} />
+      <Processors run={run} onCommand={onCommand} />
       <Contents run={run} onCommand={onCommand} />
     </div>
+  );
+}
+
+/**
+ * Processors are the faster ones the shop sells. The processor sets the pace
+ * of every program, so it is bought here, beside the hardware it replaces;
+ * spending money asks first.
+ */
+function Processors({ run, onCommand }: { run: RunState; onCommand: Command }) {
+  if (run.processors.length === 0) return null;
+  const clean = run.accounts.find((a) => a.primary)?.clean ?? 0;
+  return (
+    <section aria-labelledby="processors-heading">
+      <div className="flex items-baseline justify-between">
+        <Heading id="processors-heading">Faster processors</Heading>
+        <span className="text-xs text-neutral-500">you have {dollars(clean)} clean</span>
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        {run.processors.map((p) => (
+          <AskFirst
+            key={p.mhz}
+            label={`Buy ${(p.mhz / 1000).toFixed(1)} GHz for ${dollars(p.price)}`}
+            question={`Spend ${dollars(p.price)} on a ${(p.mhz / 1000).toFixed(1)} GHz processor?`}
+            confirm="Buy"
+            keep="Not now"
+            tone="ok"
+            onConfirm={() => onCommand(`shop buy cpu ${p.mhz}`)}
+          />
+        ))}
+      </div>
+    </section>
   );
 }
 

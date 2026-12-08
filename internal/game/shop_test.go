@@ -3,8 +3,13 @@
 package game
 
 import (
+	"context"
+	"math"
 	"strings"
 	"testing"
+	"testing/fstest"
+
+	"github.com/whiteravens20/darknode/internal/world"
 )
 
 // TestTheShopSellsWhatTheCatalogueNames keeps the one list of prices: the
@@ -160,5 +165,146 @@ func TestMoneyBelowNothingIsWrittenAsMoney(t *testing.T) {
 		if got := dollars(amount); got != want {
 			t.Errorf("dollars(%d) = %q, want %q", amount, got, want)
 		}
+	}
+}
+
+// processorWorld is the test world with two processors for sale.
+func processorWorld(t *testing.T) *world.World {
+	t.Helper()
+	files := testCatalogue()
+	files["hardware.yaml"] = &fstest.MapFile{Data: []byte(`
+cpu:
+  - { mhz: 3000, price: 4000 }
+  - { mhz: 4000, price: 9000 }
+`)}
+	w, err := world.Load(files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return w
+}
+
+// TestAProcessorIsBoughtOnlyFaster: the shop sells processors faster than the
+// gateway's, for clean money it has, the next one up or the one named; what
+// is no faster, or not sold at all, is refused clearly.
+func TestAProcessorIsBoughtOnlyFaster(t *testing.T) {
+	env, _, accounts := engineEnvIn(t, processorWorld(t), "agent")
+	ctx := context.Background()
+	p := Player{AccountID: accounts[0], Username: "agent"}
+
+	out := say(t, env, p, ctx, "shop")
+	for _, want := range []string{"HARDWARE", "2.0 GHz", "3.0 GHz $4,000 · 4.0 GHz $9,000", "`shop buy cpu [MHz]`"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the shop lacks %q:\n%s", want, out)
+		}
+	}
+	if out := say(t, env, p, ctx, "shop buy cpu"); !strings.Contains(out, "A 3.0 GHz processor costs $4,000 and you have $100.") {
+		t.Errorf("buying beyond the account:\n%s", out)
+	}
+	run := mustRun(t, env, p.AccountID)
+	if run.Gateway.CPUMHz != StartGateway.CPUMHz || balance(run) != StartBalance {
+		t.Errorf("a refused purchase left %d MHz and $%d", run.Gateway.CPUMHz, balance(run))
+	}
+
+	if err := env.Store.Credit(ctx, run.ID, 20000, 0); err != nil {
+		t.Fatal(err)
+	}
+	if out := say(t, env, p, ctx, "shop buy cpu"); !strings.Contains(out, "A 3.0 GHz processor is in your gateway. $16,100 left.") {
+		t.Errorf("buying the next processor up:\n%s", out)
+	}
+	if out := say(t, env, p, ctx, "shop buy cpu 3000"); !strings.Contains(out, "no slower than 3.0 GHz already") {
+		t.Errorf("buying the same processor again:\n%s", out)
+	}
+	if out := say(t, env, p, ctx, "shop buy cpu 5000"); !strings.Contains(out, "sells no 5000 MHz processor") {
+		t.Errorf("buying a processor nobody sells:\n%s", out)
+	}
+	if out := say(t, env, p, ctx, "shop buy cpu 4000"); !strings.Contains(out, "A 4.0 GHz processor is in your gateway. $7,100 left.") {
+		t.Errorf("buying the processor named:\n%s", out)
+	}
+	if out := say(t, env, p, ctx, "shop buy cpu"); !strings.Contains(out, "the fastest the shop sells") {
+		t.Errorf("buying past the fastest:\n%s", out)
+	}
+	if out := say(t, env, p, ctx, "shop"); !strings.Contains(out, "nothing faster to buy") {
+		t.Errorf("the shop after the fastest:\n%s", out)
+	}
+	if out := say(t, env, p, ctx, "status"); !strings.Contains(out, "CPU 4.0 GHz") {
+		t.Errorf("status after the purchases:\n%s", out)
+	}
+	v, err := env.RunState(ctx, p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(v.Processors) != 0 || v.Gateway.CPUMHz != 4000 {
+		t.Errorf("the state sells %+v to a gateway of %d MHz", v.Processors, v.Gateway.CPUMHz)
+	}
+}
+
+// TestAFasterProcessorSetsThePaceFromTheNextConnection: a connection keeps the
+// processor it opened with; the next one runs its programs at the new pace.
+func TestAFasterProcessorSetsThePaceFromTheNextConnection(t *testing.T) {
+	env, now, accounts := engineEnvIn(t, processorWorld(t), "agent")
+	e := NewEngine(env, &recorder{}, quietLogger())
+	ctx := context.Background()
+	p := Player{AccountID: accounts[0], Username: "agent"}
+	e.Join(p.AccountID)
+	if err := env.Store.Credit(ctx, mustRun(t, env, p.AccountID).ID, 5000, 0); err != nil {
+		t.Fatal(err)
+	}
+	connect := func() {
+		t.Helper()
+		say(t, env, p, ctx, "connect 10.0.0.1")
+		*now = now.Add(Handshake)
+		e.step(Tick, env.Now())
+	}
+	left := func() float64 {
+		t.Helper()
+		say(t, env, p, ctx, "run pass_breaker")
+		view := e.ConnectionView(p.AccountID)
+		if view == nil || len(view.Tools) != 1 {
+			t.Fatalf("no program at work: %+v", view)
+		}
+		return view.Tools[0].Left
+	}
+
+	connect()
+	if out := say(t, env, p, ctx, "shop buy cpu"); !strings.Contains(out, "keeps the old one") {
+		t.Errorf("buying while connected:\n%s", out)
+	}
+	if got, want := left(), ToolTime(1, StartGateway.CPUMHz, 1).Seconds(); got != want {
+		t.Errorf("on the connection opened before the purchase the program needs %.2f s, want %.2f s", got, want)
+	}
+	say(t, env, p, ctx, "disconnect")
+	connect()
+	if got, want := left(), ToolTime(1, 3000, 1).Seconds(); math.Abs(got-want) > 0.1 {
+		t.Errorf("on the next connection the program needs %.2f s, want %.2f s", got, want)
+	}
+}
+
+// TestAPurchaseIsPaidForOnceHoweverOftenItIsSent sends the same purchase from
+// sixteen requests at once, for a program and for a processor: one is
+// delivered and charged, the others find it owned.
+func TestAPurchaseIsPaidForOnceHoweverOftenItIsSent(t *testing.T) {
+	env, _, accounts := engineEnvIn(t, processorWorld(t), "agent")
+	ctx := context.Background()
+	p := Player{AccountID: accounts[0], Username: "agent"}
+	if err := env.Store.Credit(ctx, mustRun(t, env, p.AccountID).ID, 50000, 0); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct{ line, done string }{
+		{"shop buy log_wiper 2", "LogWiper v2 installed"},
+		{"shop buy cpu 3000", "is in your gateway"},
+	} {
+		delivered := 0
+		for _, out := range together(t, env, p, c.line, 16) {
+			if strings.Contains(out, c.done) {
+				delivered++
+			}
+		}
+		if delivered != 1 {
+			t.Errorf("%q delivered %d times", c.line, delivered)
+		}
+	}
+	if got, want := balance(mustRun(t, env, p.AccountID)), int64(StartBalance+50000-2000-4000); got != want {
+		t.Errorf("after the two purchases the account holds $%d, want $%d", got, want)
 	}
 }

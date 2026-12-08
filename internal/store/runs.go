@@ -459,6 +459,37 @@ func (s *Store) BuySoftware(ctx context.Context, runID int64, id string, version
 	return out, err
 }
 
+// BuyCPU puts a processor in the run's gateway and pays for it, in one step.
+// The gateway is held while it happens, so two purchases made at once are
+// never both charged for one processor, and a processor is never swapped for
+// one that is not faster.
+func (s *Store) BuyCPU(ctx context.Context, runID int64, mhz int, price int64) (Purchase, error) {
+	out := Bought
+	err := s.tx(ctx, func(tx pgx.Tx) error {
+		var current int
+		if err := tx.QueryRow(ctx, `SELECT cpu_mhz FROM gateway WHERE run_id = $1 FOR UPDATE`,
+			runID).Scan(&current); err != nil {
+			return err
+		}
+		if current >= mhz {
+			out = AlreadyOwned
+			return nil
+		}
+		tag, err := tx.Exec(ctx, `UPDATE bank_account SET balance_clean = balance_clean - $2
+			WHERE run_id = $1 AND is_primary AND balance_clean >= $2`, runID, price)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() != 1 {
+			out = TooDear
+			return nil
+		}
+		_, err = tx.Exec(ctx, `UPDATE gateway SET cpu_mhz = $2 WHERE run_id = $1`, runID, mhz)
+		return err
+	})
+	return out, err
+}
+
 // Credit pays money into the run's primary account. Clean money is what work
 // through the board pays; dirty is what is taken.
 func (s *Store) Credit(ctx context.Context, runID int64, clean, dirty int64) error {

@@ -723,7 +723,7 @@ func TestRootIsWonAtTheTimePlayed(t *testing.T) {
 	}
 }
 
-// TestAPurchaseMadeManyTimesAtOnceIsPaidForOnce calls the store's purchase
+// TestAPurchaseMadeManyTimesAtOnceIsPaidForOnce calls the store's purchases
 // from sixteen goroutines at once, with nothing above them taking turns: each
 // is charged once and delivered once, and the rest find it owned.
 func TestAPurchaseMadeManyTimesAtOnceIsPaidForOnce(t *testing.T) {
@@ -754,6 +754,9 @@ func TestAPurchaseMadeManyTimesAtOnceIsPaidForOnce(t *testing.T) {
 		version int
 	}{{"log_wiper", 2}, {"log_wiper", 3}, {"pass_breaker", 2}, {"informant", 1}, {"informant", 2}} {
 		rounds = append(rounds, round{p.id, func() (store.Purchase, error) { return s.BuySoftware(ctx, run, p.id, p.version, 1000) }})
+	}
+	for _, mhz := range []int{3000, 4000, 6000, 10000} {
+		rounds = append(rounds, round{"a processor", func() (store.Purchase, error) { return s.BuyCPU(ctx, run, mhz, 1000) }})
 	}
 	for _, c := range rounds {
 		got := make([]store.Purchase, 16)
@@ -789,7 +792,7 @@ func TestAPurchaseMadeManyTimesAtOnceIsPaidForOnce(t *testing.T) {
 	if err != nil || r == nil {
 		t.Fatalf("no run (%v)", err)
 	}
-	if r.Accounts[0].Clean != 50000-5*1000 {
-		t.Errorf("after five purchases of $1,000: $%d", r.Accounts[0].Clean)
+	if r.Accounts[0].Clean != 50000-9*1000 || r.Gateway.CPUMHz != 10000 {
+		t.Errorf("after nine purchases of $1,000: $%d and %d MHz", r.Accounts[0].Clean, r.Gateway.CPUMHz)
 	}
 }
