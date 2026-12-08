@@ -15,9 +15,12 @@ export function RunOver({ ended, onNewRun }: { ended: EndedState; onNewRun: () =
   return (
     <section
       aria-labelledby="run-over-title"
-      className="mb-3 border border-rose-900/70 bg-rose-950/20 px-4 py-3"
+      className="mb-3 rounded-xl border border-rose-500/30 bg-rose-500/[0.07] px-4 py-3"
     >
-      <h2 id="run-over-title" className="font-semibold tracking-wide text-rose-400 uppercase">
+      <h2
+        id="run-over-title"
+        className="font-sans text-sm font-semibold tracking-[0.08em] text-rose-300 uppercase"
+      >
         This run is over
       </h2>
       {ended.reason !== '' && <p className="mt-1 text-neutral-100">{ended.reason}</p>}
@@ -36,7 +39,7 @@ export function RunOver({ ended, onNewRun }: { ended: EndedState; onNewRun: () =
         <button
           type="button"
           onClick={onNewRun}
-          className="border border-emerald-700 px-3 py-1 text-emerald-300 hover:bg-emerald-950 focus-visible:outline focus-visible:outline-emerald-400"
+          className="rounded-md border border-emerald-500/30 bg-emerald-500/10 px-3 py-1 font-sans text-sm font-medium text-emerald-200 transition-colors hover:border-emerald-400/50 hover:bg-emerald-500/20 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-400"
         >
           New run
         </button>
