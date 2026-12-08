@@ -166,11 +166,14 @@ export interface FileEntry {
   decrypted: boolean;
 }
 
-/** LogLine is one line this run left in a server's log. */
+/** LogLine is one line of a server's log: one this run left, or somebody else's. */
 export interface LogLine {
+  /** number is the line's place in the log, the number `log edit` takes. */
+  number: number;
   /** when is the world time the line was written. */
   when: string;
   action: string;
+  /** from is where the line says it came from, now. */
   from: string;
   /**
    * state is what the line has become: 'stands' as written, 'deleted' where a
@@ -178,6 +181,10 @@ export interface LogLine {
    * the machine's own. A line the second cleared is not listed at all.
    */
   state: 'stands' | 'deleted' | 'ordinary';
+  /** yours says the run left the line; any other is somebody else's. */
+  yours: boolean;
+  /** edited says the line shows it was edited: the first LogEditor's work. */
+  edited: boolean;
 }
 
 /** Transfer is a copy on its way to the gateway. */
