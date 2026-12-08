@@ -22,6 +22,65 @@ func TestMigrateTwiceIsHarmless(t *testing.T) {
 	}
 }
 
+// TestAFileDestroyedBeforeBackupsIsGoneForADayFromThen: a file a run destroyed
+// before the database wrote down how much it had played by then is gone for a
+// day of play from the migration on — not back at once, and not gone for good.
+func TestAFileDestroyedBeforeBackupsIsGoneForADayFromThen(t *testing.T) {
+	ctx := context.Background()
+	s, err := store.Open(ctx, storetest.URL(t), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(s.Close)
+	if err := s.MigrateUpTo(ctx, 17); err != nil {
+		t.Fatal(err)
+	}
+	a, err := s.CreateAccount(ctx, newAccount("player"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	run, err := s.CreateRun(ctx, store.NewRun{
+		AccountID: a.ID,
+		Gateway:   store.Gateway{CPUMHz: 2000, RAMMB: 4096, ModemMbps: 100, StorageMB: 256000, NICCount: 2, Security: 1},
+		Bank:      "home-bank", Balance: 100,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// More than a day of play behind it already, so that counting from the
+	// start of the run would bring the file back at once.
+	if err := s.AddExposure(ctx, []int64{a.ID}, 2000); err != nil {
+		t.Fatal(err)
+	}
+	// As the code before backups wrote a destruction down.
+	if err := s.Exec(ctx, `INSERT INTO run_file (run_id, server, path, deleted, deleted_at)
+		VALUES ($1, 'fort-main', '/data/ledger.db', true, now())`, run); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	const day = 24 * 60
+	gone, err := s.DeletedFiles(ctx, run, "fort-main", day)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d, ok := gone["/data/ledger.db"]; !ok || d.Back {
+		t.Errorf("right after the migration the file is %+v (listed %v), want gone", d, ok)
+	}
+	if err := s.AddExposure(ctx, []int64{a.ID}, day); err != nil {
+		t.Fatal(err)
+	}
+	gone, err = s.DeletedFiles(ctx, run, "fort-main", day)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !gone["/data/ledger.db"].Back {
+		t.Error("a day of play after the migration the file is still gone")
+	}
+}
+
 func TestLaunchedAtIsStable(t *testing.T) {
 	s := storetest.Open(t)
 	ctx := context.Background()

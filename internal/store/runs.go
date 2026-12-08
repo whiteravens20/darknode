@@ -708,35 +708,48 @@ func (s *Store) DeleteGatewayFile(ctx context.Context, runID int64, server, path
 	return tag.RowsAffected() == 1, nil
 }
 
-// DeleteFile writes down that the run destroyed a file on a server.
+// DeleteFile writes down that the run destroyed a file on a server, and how
+// much it had played by then. Destroying it again starts that over.
 func (s *Store) DeleteFile(ctx context.Context, runID int64, server, path string, at time.Time) error {
-	_, err := s.pool.Exec(ctx, `INSERT INTO run_file (run_id, server, path, deleted, deleted_at)
-		VALUES ($1, $2, $3, true, $4)
-		ON CONFLICT (run_id, server, path) DO UPDATE SET deleted = true, deleted_at = $4`,
+	_, err := s.pool.Exec(ctx, `INSERT INTO run_file (run_id, server, path, deleted, deleted_at, deleted_exposure)
+		SELECT id, $2, $3, true, $4, exposure_seconds FROM run WHERE id = $1
+		ON CONFLICT (run_id, server, path) DO UPDATE
+		SET deleted = true, deleted_at = $4, deleted_exposure = EXCLUDED.deleted_exposure`,
 		runID, server, path, at)
 	return err
 }
 
-// DeletedFiles returns the paths this run has destroyed on one server.
-func (s *Store) DeletedFiles(ctx context.Context, runID int64, server string) (map[string]time.Time, error) {
-	rows, err := s.pool.Query(ctx, `SELECT path, deleted_at FROM run_file
-		WHERE run_id = $1 AND server = $2 AND deleted`, runID, server)
+// Deletion is a file the run destroyed: when, and whether its owner has put
+// it back from a backup since.
+type Deletion struct {
+	At   time.Time
+	Back bool
+}
+
+// DeletedFiles returns the files this run has destroyed on one server, by
+// path. A file is back once the run has played backupAfter seconds since it
+// was destroyed.
+func (s *Store) DeletedFiles(ctx context.Context, runID int64, server string, backupAfter int64) (map[string]Deletion, error) {
+	rows, err := s.pool.Query(ctx, `SELECT f.path, f.deleted_at,
+			coalesce(r.exposure_seconds - f.deleted_exposure >= $3, false)
+		FROM run_file f JOIN run r ON r.id = f.run_id
+		WHERE f.run_id = $1 AND f.server = $2 AND f.deleted`, runID, server, backupAfter)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	out := map[string]time.Time{}
+	out := map[string]Deletion{}
 	for rows.Next() {
 		var path string
 		var at *time.Time
-		if err := rows.Scan(&path, &at); err != nil {
+		var d Deletion
+		if err := rows.Scan(&path, &at, &d.Back); err != nil {
 			return nil, err
 		}
 		if at != nil {
-			out[path] = *at
-		} else {
-			out[path] = time.Time{}
+			d.At = *at
 		}
+		out[path] = d
 	}
 	return out, rows.Err()
 }
@@ -770,10 +783,14 @@ func (s *Store) DecryptedFiles(ctx context.Context, runID int64, server string) 
 	return out, rows.Err()
 }
 
-// GoneFiles returns every file this run has destroyed, keyed by server and
-// path, so that nothing offers work on something that is not there any more.
-func (s *Store) GoneFiles(ctx context.Context, runID int64) (map[string]bool, error) {
-	rows, err := s.pool.Query(ctx, "SELECT server, path FROM run_file WHERE run_id = $1 AND deleted", runID)
+// GoneFiles returns every file this run has destroyed and its owner has not
+// put back yet, keyed by server and path, so that nothing offers work on
+// something that is not there.
+func (s *Store) GoneFiles(ctx context.Context, runID int64, backupAfter int64) (map[string]bool, error) {
+	rows, err := s.pool.Query(ctx, `SELECT f.server, f.path
+		FROM run_file f JOIN run r ON r.id = f.run_id
+		WHERE f.run_id = $1 AND f.deleted
+		AND NOT coalesce(r.exposure_seconds - f.deleted_exposure >= $2, false)`, runID, backupAfter)
 	if err != nil {
 		return nil, err
 	}

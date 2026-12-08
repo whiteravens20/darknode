@@ -343,4 +343,13 @@ func TestAFileDestroyedWhileItIsDecryptedTakesTheWorkWithIt(t *testing.T) {
 	if got := decryptions(t, env, p, "edge"); len(got) != 0 {
 		t.Errorf("the log keeps a decryption of a file that was gone: %+v", got)
 	}
+
+	// Back from its owner's backup a day of play later, it is encrypted as
+	// it was, and the Decrypter works on it as on any.
+	play(t, env, p.AccountID, BackupAfter)
+	say(t, env, p, ctx, "decrypt /plans.doc")
+	tickFor(env, e, now, 9*time.Second)
+	if !alerted(rec, p.AccountID, "Decrypter v1 finished: /plans.doc on Edge Vault reads plain now.") {
+		t.Error("the file back from the backup could not be decrypted")
+	}
 }

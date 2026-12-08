@@ -321,7 +321,7 @@ type seen struct {
 // catalogue's less what the run destroyed, and the evidence it planted there
 // after whatever stood at that path last was destroyed.
 func (e *Env) filesOnServer(ctx context.Context, run *store.Run, s *world.Server) ([]seen, error) {
-	gone, err := e.Store.DeletedFiles(ctx, run.ID, s.ID)
+	gone, err := e.Store.DeletedFiles(ctx, run.ID, s.ID, BackupAfter)
 	if err != nil {
 		return nil, err
 	}
@@ -331,13 +331,15 @@ func (e *Env) filesOnServer(ctx context.Context, run *store.Run, s *world.Server
 	}
 	var out []seen
 	for _, f := range s.Files {
-		if _, deleted := gone[f.Path]; !deleted {
-			// A file the run decrypted reads plain, for the run alone.
-			if decrypted[f.Path] {
-				f.Encrypted = false
-			}
-			out = append(out, seen{File: f, Decrypted: decrypted[f.Path]})
+		// What the run destroyed is gone until its owner puts it back.
+		if d, deleted := gone[f.Path]; deleted && !d.Back {
+			continue
 		}
+		// A file the run decrypted reads plain, for the run alone.
+		if decrypted[f.Path] {
+			f.Encrypted = false
+		}
+		out = append(out, seen{File: f, Decrypted: decrypted[f.Path]})
 	}
 	planted, err := e.Store.PlantedEvidence(ctx, run.ID)
 	if err != nil {
@@ -347,7 +349,8 @@ func (e *Env) filesOnServer(ctx context.Context, run *store.Run, s *world.Server
 		if p.Server != s.ID {
 			continue
 		}
-		if at, deleted := gone[p.Path]; deleted && !p.PlantedAt.After(at) {
+		// Evidence destroyed after it was planted is in nobody's backup.
+		if d, deleted := gone[p.Path]; deleted && !p.PlantedAt.After(d.At) {
 			continue
 		}
 		if ev, ok := evidenceOn(s, p.Evidence); ok {

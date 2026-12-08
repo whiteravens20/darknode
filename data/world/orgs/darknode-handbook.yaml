@@ -208,6 +208,9 @@ servers:
           `cp <path>` brings a file down to your gateway. It takes time — your
           modem's only job — and the trace runs while it does. `rm <path>`
           destroys one, and that is yours alone: nobody else's world changes.
+          Nor does it last: a day of play later — twenty-four minutes at the
+          keyboard — the owner puts the file back from a backup, so hand a
+          destruction in before then.
           A file somebody marked sensitive needs FileCopier to take and
           FileShredder to destroy. You start with both. What you take stays
           on your gateway until you delete it: `gateway` lists it, and

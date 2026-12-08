@@ -104,7 +104,7 @@ func (e *Env) fillBoard(ctx context.Context, run *store.Run) ([]store.Mission, b
 	}
 	// Nothing is offered on a file this run has already destroyed: it is not
 	// there to take or to destroy again.
-	if st.gone, err = e.Store.GoneFiles(ctx, run.ID); err != nil {
+	if st.gone, err = e.Store.GoneFiles(ctx, run.ID, BackupAfter); err != nil {
 		return nil, false, err
 	}
 	// Nor is a contract asking for a value a field already holds.
@@ -715,27 +715,34 @@ func (e *Env) missionDone(ctx context.Context, run *store.Run, m store.Mission, 
 			m.File, m.File, e.serverName(m.Target)), nil
 
 	case MissionDestroy:
-		gone, err := e.Store.DeletedFiles(ctx, run.ID, m.Target)
+		gone, err := e.Store.DeletedFiles(ctx, run.ID, m.Target, BackupAfter)
 		if err != nil {
 			return false, "", err
 		}
-		at, deleted := gone[m.File]
+		d, deleted := gone[m.File]
 		if !deleted {
 			return false, fmt.Sprintf("%s is still there. `rm %s` on %s, with root.",
 				m.File, m.File, e.serverName(m.Target)), nil
 		}
-		if m.AcceptedAt != nil && at.Before(*m.AcceptedAt) {
+		// The file has to be gone when the contract is handed in, and a day
+		// of play after it was destroyed its owner has it back.
+		if d.Back {
+			return false, fmt.Sprintf("%s is back: its owner put it back from a backup. `rm %s` on %s, with root.",
+				m.File, m.File, e.serverName(m.Target)), nil
+		}
+		if m.AcceptedAt != nil && d.At.Before(*m.AcceptedAt) {
 			return false, "That was already gone before you took the contract.", nil
 		}
 		return true, "", nil
 
 	case MissionChange:
-		// A destroyed record reads nothing, whatever was written into it.
-		gone, err := e.Store.DeletedFiles(ctx, run.ID, m.Target)
+		// A destroyed record reads nothing, whatever was written into it,
+		// until its owner puts it back as it was.
+		gone, err := e.Store.DeletedFiles(ctx, run.ID, m.Target, BackupAfter)
 		if err != nil {
 			return false, "", err
 		}
-		if _, deleted := gone[m.File]; deleted {
+		if d, deleted := gone[m.File]; deleted && !d.Back {
 			return false, fmt.Sprintf("%s was destroyed: a record that is gone reads nothing.", m.File), nil
 		}
 		edits, err := e.Store.FieldEdits(ctx, run.ID)

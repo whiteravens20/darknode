@@ -53,6 +53,11 @@ const (
 // gateway: a probe asks the server, and the server takes its time.
 const ProbeTime = 2 * time.Second
 
+// BackupAfter is how long a file the run destroyed stays gone, in seconds of
+// play: a day of the game's clock while the player is at it. Then its owner
+// has put it back from a backup, as it was.
+const BackupAfter = 24 * GameHour
+
 // DecryptMB is how long the Decrypter takes over a megabyte of a file, on the
 // processor the balance is measured at and with nothing else running. Like
 // every program it goes faster on a faster processor; its version decides

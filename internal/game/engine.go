@@ -350,14 +350,14 @@ func (e *Engine) decryptDone(ctx context.Context, f finishedTool) {
 	if s, ok := e.env.World.ServerByID(f.server); ok {
 		name = s.Name
 	}
-	gone, err := e.env.Store.DeletedFiles(ctx, f.runID, f.server)
+	gone, err := e.env.Store.DeletedFiles(ctx, f.runID, f.server, BackupAfter)
 	if err != nil {
 		if ctx.Err() == nil {
 			e.log.Error("read the files a Decrypter finished on", "run", f.runID, "server", f.server, "err", err)
 		}
 		return
 	}
-	if _, destroyed := gone[f.tool.decrypt]; destroyed {
+	if d, destroyed := gone[f.tool.decrypt]; destroyed && !d.Back {
 		e.out.Publish(f.account, DeltaAlert, AlertDelta{
 			Text: fmt.Sprintf("Decrypter v%d came to nothing: %s was destroyed while it worked.", f.tool.Version, f.tool.decrypt),
 			Kind: KindError,

@@ -175,6 +175,11 @@ func TestAContractToChangeDataIsDoneByChangingIt(t *testing.T) {
 	if out := say(t, env, p, ctx, "mission submit 3"); !strings.Contains(out, "a record that is gone reads nothing") {
 		t.Errorf("submitting a change to a record destroyed since:\n%s", out)
 	}
+	// Its owner puts it back as it was, the change in it.
+	play(t, env, account, BackupAfter)
+	if out := say(t, env, p, ctx, "mission submit 3"); !strings.Contains(out, "Delivered") {
+		t.Errorf("submitting the change once the record is back:\n%s", out)
+	}
 }
 
 // TestTheBoardAsksForChangesARecordCanTake: a contract to change data asks
