@@ -182,7 +182,7 @@ export function MapPane({
               pointerEvents="none"
               className="fill-emerald-300"
             >
-              you
+              Gateway
             </text>
           </g>
           {run.known.map((server) => (

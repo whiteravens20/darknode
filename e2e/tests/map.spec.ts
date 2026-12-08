@@ -36,6 +36,7 @@ test('the map shows the known servers, the route and the connection', async ({ p
     await expect(name).toBeHidden();
     await map.getByRole('button', { name: /^InterNIC Registry, / }).hover();
     await expect(name).toBeVisible();
+    await expect(map.getByText('Gateway', { exact: true })).toBeVisible();
     await page.mouse.move(0, 0);
     await expect(name).toBeHidden();
   });
