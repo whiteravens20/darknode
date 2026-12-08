@@ -31,12 +31,14 @@ const WorldScale = 60
 // processor time it needs; how long that takes depends on the gateway's
 // processor and on how many programs share it.
 //
-//	work     = BaseTool × security × version factor × CPURef   [MHz·s]
+//	work     = BaseTool × security × CPURef   [MHz·s]
 //	progress = cpu_mhz / running  per second
 //
 // So one program on the starting gateway (2000 MHz) against a security 4
-// server takes 2 × 4 × 1.0 = 8 seconds, and two programs at once take twice
-// as long each: sharing the processor is a limit, never a speed-up.
+// server takes 2 × 4 = 8 seconds, and two programs at once take twice as long
+// each: sharing the processor is a limit, never a speed-up. The processor
+// alone sets the pace; a program's version decides which servers it reaches,
+// not how fast it works.
 const (
 	// BaseTool is the work one level of security costs, in seconds at CPURef.
 	BaseTool = 2 * time.Second
@@ -46,19 +48,6 @@ const (
 	// gateway's memory is what caps how many may run at once.
 	RAMPerSlot = 2048
 )
-
-// VersionFactor is how much of the work a version of a program saves: each
-// one is a fifth faster than the one before.
-func VersionFactor(version int) float64 {
-	switch version {
-	case 1:
-		return 1.0
-	case 2:
-		return 0.8
-	default:
-		return 0.6
-	}
-}
 
 // Handshake is how long a connection takes to come up. It is short on
 // purpose: the wait is a beat before the work, not an obstacle.

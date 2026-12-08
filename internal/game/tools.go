@@ -66,19 +66,20 @@ type running struct {
 
 // ToolTime is how long a program takes: the work of one level of security for
 // each level the server has, divided by the share of the processor it gets.
-// Nothing here has a floor, so a faster processor always helps.
-func ToolTime(security, version, cpuMHz, parallel int) time.Duration {
+// Nothing here has a floor, so a faster processor always helps, and nothing
+// else does: the version of the program does not enter it.
+func ToolTime(security, cpuMHz, parallel int) time.Duration {
 	if cpuMHz <= 0 || parallel < 1 {
 		return 0
 	}
-	work := toolWork(security, version)
+	work := toolWork(security)
 	seconds := work / (float64(cpuMHz) / float64(parallel))
 	return time.Duration(seconds * float64(time.Second))
 }
 
 // toolWork is the processor time a program needs, in MHz·seconds.
-func toolWork(security, version int) float64 {
-	return BaseTool.Seconds() * float64(security) * VersionFactor(version) * CPURef
+func toolWork(security int) float64 {
+	return BaseTool.Seconds() * float64(security) * CPURef
 }
 
 // maxParallel is how many programs the gateway's memory lets run at once.
@@ -137,7 +138,7 @@ func (e *Engine) StartTool(account int64, run *store.Run, sw *world.Software, ve
 	}
 	tool := &running{
 		Software: sw.ID, Version: version, Name: sw.Name, Layer: layer,
-		work: toolWork(conn.Target.Security, version),
+		work: toolWork(conn.Target.Security),
 	}
 	conn.tools = append(conn.tools, tool)
 	conn.reported = e.env.Now()

@@ -19,31 +19,28 @@ import (
 func TestToolTimeMatchesTheBalanceTable(t *testing.T) {
 	const tolerance = 0.01
 	for _, c := range []struct {
-		what                              string
-		security, version, cpuMHz, shared int
-		want                              float64
+		what                     string
+		security, cpuMHz, shared int
+		want                     float64
 	}{
-		// The starting gateway: 2000 MHz, one program at a time, version 1.
-		{"starting gateway against security 4", 4, 1, 2000, 1, 8.0},
-		{"starting gateway against security 6", 6, 1, 2000, 1, 12.0},
-		{"starting gateway against security 8", 8, 1, 2000, 1, 16.0},
-		// The upgraded one of the balance tables: 6000 MHz and version 2.
-		{"upgraded gateway against security 4", 4, 2, 6000, 1, 2.133},
-		{"upgraded gateway against security 6", 6, 2, 6000, 1, 3.2},
-		{"upgraded gateway against security 8", 8, 2, 6000, 1, 4.267},
+		// The starting gateway: 2000 MHz, one program at a time.
+		{"starting gateway against security 4", 4, 2000, 1, 8.0},
+		{"starting gateway against security 6", 6, 2000, 1, 12.0},
+		{"starting gateway against security 8", 8, 2000, 1, 16.0},
+		// The upgraded one of the balance tables: 6000 MHz.
+		{"upgraded gateway against security 4", 4, 6000, 1, 2.667},
+		{"upgraded gateway against security 6", 6, 6000, 1, 4.0},
+		{"upgraded gateway against security 8", 8, 6000, 1, 5.333},
 		// A faster processor always helps, with no floor anywhere.
-		{"security 8, version 1, 2000 MHz", 8, 1, 2000, 1, 16.0},
-		{"security 8, version 1, 4000 MHz", 8, 1, 4000, 1, 8.0},
-		{"security 8, version 1, 6000 MHz", 8, 1, 6000, 1, 5.333},
-		{"security 8, version 1, 10000 MHz", 8, 1, 10000, 1, 3.2},
+		{"security 8, 3000 MHz", 8, 3000, 1, 10.667},
+		{"security 8, 4000 MHz", 8, 4000, 1, 8.0},
+		{"security 8, 10000 MHz", 8, 10000, 1, 3.2},
 		// Sharing the processor is a limit, not a speed-up: two programs at
 		// once take twice as long each.
-		{"two programs at once", 4, 1, 2000, 2, 16.0},
-		{"four programs at once", 4, 1, 2000, 4, 32.0},
-		// A newer version saves a fifth of the work each time.
-		{"version 3 against security 8", 8, 3, 2000, 1, 9.6},
+		{"two programs at once", 4, 2000, 2, 16.0},
+		{"four programs at once", 4, 2000, 4, 32.0},
 	} {
-		got := ToolTime(c.security, c.version, c.cpuMHz, c.shared).Seconds()
+		got := ToolTime(c.security, c.cpuMHz, c.shared).Seconds()
 		if math.Abs(got-c.want) > tolerance {
 			t.Errorf("%s: %.3f s, want %.3f s", c.what, got, c.want)
 		}
@@ -102,6 +99,48 @@ func TestTheWayInIsOpenedFromTheOutsideIn(t *testing.T) {
 	}
 }
 
+// TestANewerVersionIsNoFaster: the processor alone sets a program's pace. The
+// second version of PassBreaker is set the same work as the first against the
+// same server, and takes the same time; what a version buys is the servers it
+// reaches.
+func TestANewerVersionIsNoFaster(t *testing.T) {
+	env, now, accounts := engineEnv(t, "agent")
+	e := NewEngine(env, &recorder{}, quietLogger())
+	account := accounts[0]
+	ctx := context.Background()
+	target, ok := env.World.ServerByID("practice")
+	if !ok {
+		t.Fatal("the test world has no practice machine")
+	}
+	run, err := env.Store.ActiveRun(ctx, account)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := env.Store.InstallSoftware(ctx, run.ID, "pass_breaker", 2); err != nil {
+		t.Fatal(err)
+	}
+	if run, err = env.Store.ActiveRun(ctx, account); err != nil {
+		t.Fatal(err)
+	}
+	breaker, _ := env.World.SoftwareByID("pass_breaker")
+	e.Join(account)
+	if _, err := e.Connect(account, target, run); err != nil {
+		t.Fatal(err)
+	}
+	*now = now.Add(Handshake)
+	e.step(Tick, env.Now())
+	second, err := e.StartTool(account, run, breaker, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first := toolWork(target.Security); second.work != first {
+		t.Errorf("version 2 is set %.0f MHz·s of work, version 1 %.0f", second.work, first)
+	}
+	if left := e.ConnectionView(account).Tools[0].Left; left != ToolTime(target.Security, run.Gateway.CPUMHz, 1).Seconds() {
+		t.Errorf("version 2 has %.1f s to go, want the %.1f s version 1 takes", left, ToolTime(target.Security, run.Gateway.CPUMHz, 1).Seconds())
+	}
+}
+
 // TestAProgramFinishesInTheLoopAndOpensItsLayer is the whole of what a
 // program does: it takes processor time, the loop gives it that time, and
 // when it has had enough the layer is open — the password layer being the one
@@ -132,7 +171,7 @@ func TestAProgramFinishesInTheLoopAndOpensItsLayer(t *testing.T) {
 	}
 
 	// Security 1 at 2000 MHz with one program running: two seconds of work.
-	want := ToolTime(target.Security, 1, run.Gateway.CPUMHz, 1)
+	want := ToolTime(target.Security, run.Gateway.CPUMHz, 1)
 	if want != 2*time.Second {
 		t.Fatalf("the practice machine takes %s, want 2s", want)
 	}
@@ -206,7 +245,7 @@ func TestTwoProgramsEachTakeTwiceAsLong(t *testing.T) {
 
 	// Alone each would need four seconds; together they need eight, so after
 	// four they are halfway.
-	alone := ToolTime(target.Security, 1, run.Gateway.CPUMHz, 1)
+	alone := ToolTime(target.Security, run.Gateway.CPUMHz, 1)
 	for range int(alone / Tick) {
 		*now = now.Add(Tick)
 		e.step(Tick, env.Now())
