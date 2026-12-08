@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/whiteravens20/darknode/internal/store"
 	"github.com/whiteravens20/darknode/internal/world"
 )
 
@@ -131,6 +132,71 @@ func TestTheShippedThirdPassBreakerBoughtEarlyLeavesTheFirstWorking(t *testing.T
 	if out := say(t, env, p, ctx, "run pass_breaker"); !strings.Contains(out, "PassBreaker v1 running against Meridian Savings, Branch Terminal") {
 		t.Errorf("with the third PassBreaker bought on a new gateway:\n%s", out)
 	}
+}
+
+// TestTheShippedBoardOffersWorkToAStuckAgent is the state a playtest got stuck
+// in: a name of 5, the programs a gateway starts with, every file of the first
+// band destroyed, and a board full of second-band work behind firewalls
+// nothing the agent owns opens. The board gets work they can do.
+func TestTheShippedBoardOffersWorkToAStuckAgent(t *testing.T) {
+	w, err := world.Load(os.DirFS("../../data/world"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	env, _, accounts := engineEnvIn(t, w, "agent")
+	ctx := context.Background()
+	run := mustRun(t, env, accounts[0])
+	contract := func(kind, target, file string, reputation int) store.Mission {
+		return store.Mission{
+			RunID: run.ID, Kind: kind, Target: target, File: file, Client: "Somebody",
+			Difficulty: "EASY", Reward: 2000, ReputationRequired: reputation, ReputationGain: 2,
+			State: store.MissionAvailable, CreatedAt: env.Now(),
+		}
+	}
+	// The name earned on work done before.
+	if err := env.Store.AddMissions(ctx, []store.Mission{contract(MissionSteal, "meridian-branch", "/data/daybook.db", 0)}); err != nil {
+		t.Fatal(err)
+	}
+	if err := env.Store.AcceptMission(ctx, run.ID, 1, 0, env.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if err := env.Store.CompleteMission(ctx, run.ID, 1, 500, 5); err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range w.Servers {
+		if s.Type().Public() || s.Security > 2 {
+			continue
+		}
+		for _, f := range s.Files {
+			if f.Sensitive {
+				if err := env.Store.DeleteFile(ctx, run.ID, s.ID, f.Path, env.Now()); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+	}
+	var board []store.Mission
+	for _, target := range [][2]string{
+		{"halberd-main", "/data/staff.db"}, {"pell-relay-west", "/data/billing.db"}, {"ellis-cs", "/academic/records.db"},
+	} {
+		board = append(board, contract(MissionSteal, target[0], target[1], 3), contract(MissionDestroy, target[0], target[1], 3))
+	}
+	if err := env.Store.AddMissions(ctx, board); err != nil {
+		t.Fatal(err)
+	}
+
+	run = mustRun(t, env, accounts[0])
+	missions, _, err := env.fillBoard(ctx, run)
+	if err != nil {
+		t.Fatal(err)
+	}
+	k := env.kitOf(run)
+	for _, m := range missions {
+		if env.workable(run, k, m) {
+			return
+		}
+	}
+	t.Errorf("the stuck agent's board holds no work they can do: %+v", missions)
 }
 
 // TestEveryShippedLayerHasAProgramThatReachesIt: in the world that ships,
