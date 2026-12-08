@@ -376,13 +376,14 @@ func cannotRun(g store.Gateway, sw *world.Software, version int) string {
 }
 
 // missingTool is the one wording for a command whose program the player does
-// not have.
+// not have, and for one whose program the world's shop does not sell, which
+// is not sent to look for it there.
 func (e *Env) missingTool(id string) Result {
-	name := id
-	if sw, ok := e.World.SoftwareByID(id); ok {
-		name = sw.Name
+	sw, ok := e.World.SoftwareByID(id)
+	if !ok {
+		return errorResult("That needs a program the shop does not sell.")
 	}
-	return errorResult(fmt.Sprintf("That needs %s, which you do not have. The shop sells it.", name))
+	return errorResult(fmt.Sprintf("That needs %s, which you do not have. The shop sells it.", sw.Name))
 }
 
 func (e *Env) lookup(_ context.Context, c cmd) (Result, error) {

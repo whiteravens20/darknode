@@ -60,7 +60,13 @@ func editorFiles(t *testing.T) fstest.MapFS {
 // straight from the gateway.
 func editorSetup(t *testing.T, version int) (*Env, *Engine, *time.Time, Player, *recorder) {
 	t.Helper()
-	env, now, accounts := engineEnvIn(t, editorWorld(t), "agent")
+	return editorSetupIn(t, editorWorld(t), version)
+}
+
+// editorSetupIn is editorSetup in the world given.
+func editorSetupIn(t *testing.T, w *world.World, version int) (*Env, *Engine, *time.Time, Player, *recorder) {
+	t.Helper()
+	env, now, accounts := engineEnvIn(t, w, "agent")
 	rec := &recorder{}
 	e := NewEngine(env, rec, quietLogger())
 	ctx := context.Background()
@@ -210,6 +216,11 @@ func TestTheLogEditorIsRefused(t *testing.T) {
 	t.Run("without the program", func(t *testing.T) {
 		env, e, _, p, _ := editorSetup(t, 0)
 		refused(t, env, e, p, "log edit 4 203.0.113.99", "That needs LogEditor, which you do not have.")
+	})
+	// A world whose shop sells none does not send the player looking.
+	t.Run("in a world that sells none", func(t *testing.T) {
+		env, e, _, p, _ := editorSetupIn(t, testWorld(t), 0)
+		refused(t, env, e, p, "log edit 1 203.0.113.99", "That needs a program the shop does not sell.")
 	})
 	t.Run("beyond the reach", func(t *testing.T) {
 		env, e, now, p, _ := editorSetup(t, 1)
