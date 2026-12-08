@@ -696,6 +696,38 @@ func TestRootLapsesAfterADayOfPlay(t *testing.T) {
 	}
 }
 
+// TestConnectingSaysWhenRootIsStillHeld: coming back to a server the run still
+// holds root on, the answer says so, and for how long; without it, it says
+// what is in the way.
+func TestConnectingSaysWhenRootIsStillHeld(t *testing.T) {
+	env, now, accounts := engineEnv(t, "agent")
+	e := NewEngine(env, &recorder{}, quietLogger())
+	ctx := context.Background()
+	p := Player{AccountID: accounts[0], Username: "agent"}
+	e.Join(p.AccountID)
+
+	if out := say(t, env, p, ctx, "connect 203.0.113.50"); !strings.Contains(out, "Connected without root.") {
+		t.Errorf("connecting without root:\n%s", out)
+	}
+	*now = now.Add(Handshake)
+	e.tick(ctx, Tick, env.Now())
+	say(t, env, p, ctx, "disconnect")
+
+	if err := env.Store.GrantRoot(ctx, mustRun(t, env, p.AccountID).ID, "relay-1", env.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if err := env.Store.AddExposure(ctx, []int64{p.AccountID}, GameHour); err != nil {
+		t.Fatal(err)
+	}
+	out := say(t, env, p, ctx, "connect 203.0.113.50")
+	if !strings.Contains(out, "Connected. You hold root here still, 0d 23h 00m of play left.") {
+		t.Errorf("connecting with root held:\n%s", out)
+	}
+	if strings.Contains(out, "without root") {
+		t.Errorf("the answer says there is no root:\n%s", out)
+	}
+}
+
 // TestTheBrowserHearsWhenRootLapses: the list of servers the panel shows says
 // where the run holds root, so when a root runs out with the play just
 // counted, the run state goes out again — once, not on every count after.

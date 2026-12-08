@@ -576,6 +576,14 @@ func (e *Env) connect(ctx context.Context, c cmd) (Result, error) {
 		// server's go out when the loop has finished the handshake.
 		return Result{Changed: true, Lines: lines}, nil
 	}
+	if conn.Root {
+		// Root won earlier outlives the connection, and it is all that
+		// reading, copying and the rest ask for.
+		return Result{Lines: append(lines,
+			Line{Text: fmt.Sprintf("Connected. You hold root here still, %s of play left.",
+				FormatGameDuration(rootLeft(c.run, target.ID))), Kind: KindOK},
+			Line{Text: "  `ls` lists what is here.", Kind: KindDim})}, nil
+	}
 	lines = append(lines,
 		Line{Text: fmt.Sprintf("Connected without root. In the way: %s.", probeView(target).layersText()), Kind: KindOK},
 		Line{Text: "  `tools` lists what you can set against it, outermost layer first.", Kind: KindDim})
