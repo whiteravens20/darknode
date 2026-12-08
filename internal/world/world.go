@@ -157,6 +157,9 @@ type Server struct {
 	// Daily are the files the server's owner writes every day of the game's
 	// clock.
 	Daily []DailyFile
+	// Log are the lines somebody else left in the server's log before any
+	// run came: the same for every run.
+	Log []LogLine
 	// People are the people who keep files of their own on the server.
 	People []Person
 }
@@ -169,6 +172,15 @@ type DailyFile struct {
 	SizeMB    int
 	Sensitive bool
 	Content   string
+}
+
+// LogLine is a line somebody else left in a server's log: when, what they
+// did, and the address they came from. When is to the second and no other
+// line of the server's shares it, so it names the line.
+type LogLine struct {
+	When   time.Time
+	Action string
+	From   netip.Addr
 }
 
 // DateMark is where a daily file's path and content name its day.

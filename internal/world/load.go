@@ -35,6 +35,10 @@ var reservedRanges = []netip.Prefix{
 
 var idPattern = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
 
+// logAction is what a line of a log says was done: a word in capitals, like the
+// game's own CONNECT or READ.
+var logAction = regexp.MustCompile(`^[A-Z]{2,16}$`)
+
 // The files' YAML shapes. Unknown keys are an error, so a typo in a data file
 // fails the start-up instead of silently dropping a value.
 
@@ -83,6 +87,11 @@ type orgFile struct {
 			Sensitive bool   `yaml:"sensitive"`
 			Content   string `yaml:"content"`
 		} `yaml:"daily"`
+		Log []struct {
+			When   string `yaml:"when"`
+			Action string `yaml:"action"`
+			From   string `yaml:"from"`
+		} `yaml:"log"`
 		People []struct {
 			Name     string `yaml:"name"`
 			Role     string `yaml:"role"`
@@ -350,6 +359,33 @@ func (v *validator) org(w *World, orgIDs map[string]string, file string, of *org
 				v.add("%s: size_mb %d must be at least 1", dat, d.SizeMB)
 			}
 			srv.Daily = append(srv.Daily, DailyFile{Path: d.Path, SizeMB: d.SizeMB, Sensitive: d.Sensitive, Content: d.Content})
+		}
+		// A line somebody else left is known by when it was written, to the
+		// second: what a run's LogEditor made of it stays with it however the
+		// lines around it change.
+		written := map[int64]bool{}
+		for j, l := range s.Log {
+			lat := fmt.Sprintf("%s.log[%d]", at, j)
+			when, err := time.Parse(time.RFC3339, l.When)
+			if err != nil || when.Nanosecond() != 0 {
+				v.add("%s: when %q must be a time like 2048-12-28T03:12:00Z", lat, l.When)
+			} else if written[when.Unix()] {
+				v.add("%s: when %q is the time of another line in the server's log", lat, l.When)
+			}
+			written[when.Unix()] = true
+			if !logAction.MatchString(l.Action) {
+				v.add("%s: action %q must be a word in capitals", lat, l.Action)
+			}
+			from, err := netip.ParseAddr(l.From)
+			switch {
+			case err != nil || !from.Is4():
+				v.add("%s: from %q must be an IPv4 address", lat, l.From)
+			case !reserved(from):
+				v.add("%s: from %s is a public internet address; the world uses reserved ranges only", lat, from)
+			case from == srv.IP:
+				v.add("%s: from %q is the server's own address", lat, l.From)
+			}
+			srv.Log = append(srv.Log, LogLine{When: when, Action: l.Action, From: from})
 		}
 		// Nobody is framed on a public service, where anybody may read what is
 		// there, or on the practice machine, which nobody looks into.

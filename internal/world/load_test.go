@@ -240,6 +240,23 @@ func TestLoadReportsManyProblems(t *testing.T) {
       - path: /data/report-{date}.txt
         size_mb: 2`,
 			"appears twice on the server"},
+		// A line somebody else left says when, what and from where.
+		"log line without a time": {"orgs/bank.yaml", logged("{ when: yesterday, action: READ, from: 203.0.113.77 }"),
+			"must be a time like"},
+		"log line time past the second": {"orgs/bank.yaml", logged("{ when: 2048-12-28T03:12:00.5Z, action: READ, from: 203.0.113.77 }"),
+			"must be a time like"},
+		// A line is known by when it was written, so no two share the time.
+		"log lines at one time": {"orgs/bank.yaml", logged("{ when: 2048-12-28T03:12:00Z, action: READ, from: 203.0.113.77 }\n" +
+			"      - { when: 2048-12-28T04:12:00+01:00, action: COPY, from: 203.0.113.77 }"),
+			"is the time of another line"},
+		"log line action not a word": {"orgs/bank.yaml", logged("{ when: 2048-12-28T03:12:00Z, action: read, from: 203.0.113.77 }"),
+			"must be a word in capitals"},
+		"log line from no address": {"orgs/bank.yaml", logged("{ when: 2048-12-28T03:12:00Z, action: READ, from: somewhere }"),
+			"must be an IPv4 address"},
+		"log line from a public address": {"orgs/bank.yaml", logged("{ when: 2048-12-28T03:12:00Z, action: READ, from: 8.8.8.8 }"),
+			"is a public internet address"},
+		"log line from the server itself": {"orgs/bank.yaml", logged("{ when: 2048-12-28T03:12:00Z, action: READ, from: 172.16.1.1 }"),
+			"is the server's own address"},
 		// Nobody is framed where anybody may read, or where nobody looks.
 		"people on the practice machine": {"orgs/academy.yaml",
 			string(base()["orgs/academy.yaml"].Data) + `    people:
@@ -295,6 +312,30 @@ func TestLoadReportsManyProblems(t *testing.T) {
 				t.Fatalf("error does not mention %q:\n%v", tc.want, err)
 			}
 		})
+	}
+}
+
+// logged is the base bank with one line somebody else left in its log.
+func logged(line string) string {
+	return string(base()["orgs/bank.yaml"].Data) + "    log:\n      - " + line
+}
+
+// TestALogLineLoadsAsSomebodyElsesVisit: a line in a server's catalogue log
+// is a visit before any run's: when, what, and the address it came from.
+func TestALogLineLoadsAsSomebodyElsesVisit(t *testing.T) {
+	fsys := base()
+	fsys["orgs/bank.yaml"] = &fstest.MapFile{Data: []byte(logged("{ when: 2048-12-28T03:12:00Z, action: COPY, from: 203.0.113.77 }"))}
+	w, err := Load(fsys)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, _ := w.ServerByID("central-bank")
+	if len(s.Log) != 1 {
+		t.Fatalf("the bank's log holds %d lines", len(s.Log))
+	}
+	l := s.Log[0]
+	if !l.When.Equal(time.Date(2048, 12, 28, 3, 12, 0, 0, time.UTC)) || l.Action != "COPY" || l.From.String() != "203.0.113.77" {
+		t.Errorf("the line loaded as %+v", l)
 	}
 }
 
