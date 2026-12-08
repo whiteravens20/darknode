@@ -398,6 +398,40 @@ func cutOff(t *testing.T) (*Env, *Engine, *time.Time, Player, *store.Run) {
 	return env, e, now, p, run
 }
 
+// TestAfterTheKickTheTraceGoesAtHalfPace: cut off the target, the player is
+// told the one way out, and the trace comes on at half its rate — the time
+// there is to take that way out — and the time left the meter shows follows
+// the slower pace.
+func TestAfterTheKickTheTraceGoesAtHalfPace(t *testing.T) {
+	env, e, now, p, _ := cutOff(t)
+	rec := e.out.(*recorder)
+	rec.mu.Lock()
+	told := false
+	for _, s := range rec.sent {
+		if a, ok := s.delta.(AlertDelta); ok && s.account == p.AccountID &&
+			strings.Contains(a.Text, "clear the log on a relay it has not reached yet") {
+			told = true
+		}
+	}
+	rec.mu.Unlock()
+	if !told {
+		t.Error("the player was cut off and not told how to get out")
+	}
+
+	before, _ := e.Trace(p.AccountID)
+	tickFor(env, e, now, time.Second)
+	after, _ := e.Trace(p.AccountID)
+	if after == nil {
+		t.Fatal("the trace ended within a second of the kick")
+	}
+	if got, want := after.done-before.done, before.rate*KickedPace; math.Abs(got-want) > 0.001 {
+		t.Errorf("after the kick a second burns %.3f of the trace, want %.3f", got, want)
+	}
+	if got, want := after.view(true).Left, (after.total-after.done)/(after.rate*KickedPace); math.Abs(got-want) > 0.001 {
+		t.Errorf("the meter shows %.2f s left, want %.2f s at the slower pace", got, want)
+	}
+}
+
 // runEnded reports whether the player's run is over.
 func runEnded(t *testing.T, env *Env, p Player) bool {
 	t.Helper()
@@ -419,13 +453,20 @@ func TestAfterTheKickLeavingAnotherServerDoesNotStopTheTrace(t *testing.T) {
 	if out := say(t, env, p, ctx, "disconnect"); !strings.Contains(out, "Disconnected") {
 		t.Fatalf("leaving the register:\n%s", out)
 	}
-	if tr, _ := e.Trace(p.AccountID); tr == nil {
+	tr, _ := e.Trace(p.AccountID)
+	if tr == nil {
 		t.Fatal("leaving another server ended the trace the administrator left running")
 	}
-	tickFor(env, e, now, time.Minute)
+	tickFor(env, e, now, timeToGateway(tr)+time.Second)
 	if !runEnded(t, env, p) {
 		t.Error("the run outlived a trace that only a broken trail stops")
 	}
+}
+
+// timeToGateway is how long a trace has left before it reaches the gateway,
+// at the pace it goes now.
+func timeToGateway(tr *trace) time.Duration {
+	return time.Duration((tr.total - tr.done) / tr.pace() * float64(time.Second))
 }
 
 // TestAfterTheKickClosingTheTabDoesNotStopTheTrace: a closed browser is no
@@ -436,10 +477,11 @@ func TestAfterTheKickClosingTheTabDoesNotStopTheTrace(t *testing.T) {
 
 	e.Leave(p.AccountID)
 	tickFor(env, e, now, OfflineGrace+time.Second)
-	if tr, _ := e.Trace(p.AccountID); tr == nil {
+	tr, _ := e.Trace(p.AccountID)
+	if tr == nil {
 		t.Fatal("the trace stopped when the grace ran out with nobody watching")
 	}
-	tickFor(env, e, now, time.Minute)
+	tickFor(env, e, now, timeToGateway(tr)+time.Second)
 	if !runEnded(t, env, p) {
 		t.Error("the run outlived the trace because the tab was closed")
 	}

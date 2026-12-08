@@ -55,6 +55,10 @@ const (
 	// AdminKicks is the point at which the player is thrown off the target.
 	// The trace does not stop; it goes on through the rest of the route.
 	AdminKicks = 0.70
+	// KickedPace is how fast the trace goes on after that, against its own
+	// rate: with no connection left to follow, only the lines in the logs, it
+	// goes at half the pace, which is the player's time to break the trail.
+	KickedPace = 0.5
 )
 
 // Resist is how much work a hop through this kind of organisation costs a
@@ -179,8 +183,17 @@ func (t *trace) at() int {
 
 // advance burns dt of real time and reports the progress afterwards.
 func (t *trace) advance(dt time.Duration) float64 {
-	t.done += t.rate * dt.Seconds()
+	t.done += t.pace() * dt.Seconds()
 	return t.progress()
+}
+
+// pace is how fast the trace burns now: at its rate, or at KickedPace of it
+// once the player has been cut off.
+func (t *trace) pace() float64 {
+	if t.kicked {
+		return t.rate * KickedPace
+	}
+	return t.rate
 }
 
 // view is what the browser is told. Without the TraceMeter a player sees
@@ -195,8 +208,8 @@ func (t *trace) view(exact bool) *TraceView {
 	}
 	v.Hop = t.at()
 	v.HopName = t.hops[v.Hop].name
-	if t.rate > 0 {
-		v.Left = math.Max((t.total-t.done)/t.rate, 0)
+	if pace := t.pace(); pace > 0 {
+		v.Left = math.Max((t.total-t.done)/pace, 0)
 	}
 	return v
 }

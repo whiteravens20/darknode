@@ -402,7 +402,7 @@ func (e *Engine) step(dt time.Duration, now time.Time) ([]finishedTool, []busted
 			r.trace.kicked = true
 			if r.conn != nil {
 				alerts = append(alerts, alert{account,
-					fmt.Sprintf("An administrator on %s cut your connection. The trace is still coming.",
+					fmt.Sprintf("An administrator on %s cut your connection. The trace is still coming down your route: clear the log on a relay it has not reached yet, or it reaches your gateway.",
 						r.conn.Target.Name), KindError})
 				// Being cut off is a disconnect too: what the player left in
 				// the logs is now the organisation's to read.

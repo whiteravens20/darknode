@@ -118,11 +118,16 @@ servers:
           On a server anybody watches — one with a monitor, or security five
           and above — the administrator answers as the trace comes in. At
           three fifths of the way they close one of the layers you opened. At
-          seven tenths they cut you off the target, and the trace does not stop
-          for that: it keeps coming down your route. When it reaches your
-          gateway, the run is over.
+          seven tenths they cut you off the target. The trace does not stop for
+          that: it keeps coming down your route, at half the pace now that
+          there is no connection to follow, and when it reaches your gateway
+          the run is over.
 
-          Get out before that. A clean exit is a decision, not luck.
+          Cut off, you have one way out: clear the log on a relay the trace has
+          not reached yet, and it loses the trail. You need root on that relay,
+          and you reach it directly: `bounce clear`, `connect` to it, then
+          `log wipe`. Better to get out before any of this. A clean exit is a
+          decision, not luck.
       - path: /help/logs.txt
         size_mb: 1
         content: |
