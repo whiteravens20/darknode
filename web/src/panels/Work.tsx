@@ -89,6 +89,7 @@ const ANIMATIONS: Record<string, (progress: number, frame: number) => ReactNode>
   proxy_bypass: proxy,
   monitor_mask: mask,
   log_wiper: erase,
+  log_editor: rewrite,
 };
 
 const PASSWORD = 'abcdefghijkmnopqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789#$%&*?@';
@@ -280,4 +281,79 @@ function erase(progress: number, frame: number): ReactNode {
       ))}
     </div>
   );
+}
+
+/**
+ * rewrite is the LogEditor: where one line of a log says it came from,
+ * written over a digit at a time — the digit it works on searching, the new
+ * ones in place — and the lines around it left as they were.
+ */
+function rewrite(progress: number, frame: number): ReactNode {
+  const width = 24;
+  // The address the line gave and the one it is to give: real addresses of
+  // one shape, so that each digit has its place in both.
+  const before = address(31);
+  const after = address(23);
+  const start = width - before.length;
+  const label = 'from ';
+  const digits = cells(before.length).filter((i) => before[i] !== '.');
+  const done = Math.floor(progress * digits.length);
+  const at = digits[done];
+  return (
+    <div className="space-y-[3px]">
+      {cells(3).map((line) => (
+        <div key={line} className={`flex ${line === 1 ? 'bg-white/[0.04]' : ''}`}>
+          {cells(width).map((col) => {
+            const i = col - start;
+            if (line !== 1 || i < -label.length) {
+              return (
+                <span key={col} className="w-[0.55rem] text-neutral-600">
+                  {pick('ABCDEFGHIKLMNOPRSTUVW0123456789.:/  ', noise(19, line * width + col, 0))}
+                </span>
+              );
+            }
+            if (i < 0) {
+              return (
+                <span key={col} className="w-[0.55rem] text-neutral-500">
+                  {label[label.length + i]}
+                </span>
+              );
+            }
+            if (before[i] === '.') {
+              return (
+                <span key={col} className="w-[0.55rem] text-neutral-400">
+                  .
+                </span>
+              );
+            }
+            if (i === at) {
+              return (
+                <span key={col} className="w-[0.55rem] bg-amber-300/15 text-amber-200">
+                  {pick('0123456789', noise(29, i, frame))}
+                </span>
+              );
+            }
+            const written = digits.indexOf(i) < done;
+            return (
+              <span
+                key={col}
+                className={`w-[0.55rem] ${written ? 'text-emerald-300' : 'text-neutral-400'}`}
+              >
+                {written ? after[i] : before[i]}
+              </span>
+            );
+          })}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** address is an IPv4 address of three, two, three and one digits, the same for a seed. */
+function address(seed: number): string {
+  const lowest = [100, 10, 100, 1];
+  const highest = [255, 99, 255, 9];
+  return lowest
+    .map((low, i) => low + Math.floor(noise(seed, i, 0) * (highest[i]! - low + 1)))
+    .join('.');
 }
