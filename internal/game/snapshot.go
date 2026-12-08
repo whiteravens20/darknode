@@ -263,6 +263,15 @@ type LayerView struct {
 	Open bool   `json:"open"`
 	// Key, for a key layer, is whose key it takes and the file it is.
 	Key *KeyLayerView `json:"key,omitempty"`
+	// Cipher, for an encrypted login still shut, is what it reads as and
+	// how many wrong answers it still takes.
+	Cipher *CipherView `json:"cipher,omitempty"`
+}
+
+// CipherView is an encrypted login as the player sees it.
+type CipherView struct {
+	Text string `json:"text"`
+	Left int    `json:"left"`
 }
 
 // KeyLayerView is what a key layer asks for: the administrator's private

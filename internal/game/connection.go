@@ -5,6 +5,7 @@ package game
 import (
 	"errors"
 	"maps"
+	"math/rand/v2"
 	"net/netip"
 	"slices"
 	"time"
@@ -66,6 +67,9 @@ type Connection struct {
 	// keyFrom, while the key layer is open, is the online time the key
 	// loaded on it was taken at.
 	keyFrom int64
+	// cipher is the encrypted login this connection met, on a server with
+	// one.
+	cipher *cipherLogin
 	// cpuMHz is the processor the programs share. It is taken when the
 	// connection opens: a gateway is not rebuilt mid-connection.
 	cpuMHz int
@@ -150,6 +154,10 @@ func (e *Engine) Connect(account int64, target *world.Server, run *store.Run) (*
 		cpuMHz: g.CPUMHz,
 		runID:  run.ID,
 		opened: now,
+	}
+	// An encrypted login shows new words on every connection.
+	if target.Encryption {
+		conn.cipher = newCipher(run.ID, target.ID, rand.New(rand.NewPCG(uint64(now.UnixNano()), uint64(account))))
 	}
 	// A public service answers at once — there is no door to knock on — but
 	// it is not rooted by being read.

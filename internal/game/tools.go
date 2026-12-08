@@ -17,26 +17,29 @@ type Layer string
 
 // The layers, in the order they have to be opened. A monitor stands outside
 // that order: it watches rather than blocks, and masking it is worth doing
-// first because it is what makes a trace fast. A key comes after the
+// first because it is what makes a trace fast. An encrypted login comes
+// before everything on the best-defended servers; a key comes after the
 // password, on the servers that take one, and no program opens it.
 const (
-	LayerProxy    Layer = "proxy"
-	LayerFirewall Layer = "firewall"
-	LayerPassword Layer = "password"
-	LayerKey      Layer = "key"
-	LayerMonitor  Layer = "monitor"
+	LayerEncryption Layer = "encryption"
+	LayerProxy      Layer = "proxy"
+	LayerFirewall   Layer = "firewall"
+	LayerPassword   Layer = "password"
+	LayerKey        Layer = "key"
+	LayerMonitor    Layer = "monitor"
 )
 
 // entryLayers are the layers that have to be opened in this order.
-var entryLayers = []Layer{LayerProxy, LayerFirewall, LayerPassword, LayerKey}
+var entryLayers = []Layer{LayerEncryption, LayerProxy, LayerFirewall, LayerPassword, LayerKey}
 
 // allLayers are every layer, in the order a server's are listed.
-var allLayers = []Layer{LayerProxy, LayerFirewall, LayerPassword, LayerKey, LayerMonitor}
+var allLayers = []Layer{LayerEncryption, LayerProxy, LayerFirewall, LayerPassword, LayerKey, LayerMonitor}
 
 // toolLayer says which layer each program opens. A program that is not here
 // does something else — copying a file, clearing a log — and is run the same
 // way.
 var toolLayer = map[string]Layer{
+	"decipher":        LayerEncryption,
 	"proxy_bypass":    LayerProxy,
 	"firewall_bypass": LayerFirewall,
 	"pass_breaker":    LayerPassword,
@@ -355,7 +358,7 @@ func (e *Engine) StartTool(account int64, run *store.Run, sw *world.Software, ve
 	}
 	tool := &running{
 		Software: sw.ID, Version: version, Name: sw.Name, Layer: layer,
-		work: toolWork(conn.Target.Security),
+		work: layerWork(layer, conn.Target.Security),
 	}
 	conn.tools = append(conn.tools, tool)
 	conn.reported = e.env.Now()
@@ -366,7 +369,7 @@ func (e *Engine) StartTool(account int64, run *store.Run, sw *world.Software, ve
 	// Working on the way in is an act against the server, so it is what
 	// starts the trace. Masking the monitor is not: it is preparation, and
 	// doing it first is what holds the trace to its slower rate.
-	if layer == LayerProxy || layer == LayerFirewall || layer == LayerPassword {
+	if layer != LayerMonitor {
 		e.ArmTrace(account, run)
 	}
 	started := *tool
@@ -446,6 +449,8 @@ func hasLayer(s *world.Server, layer Layer) bool {
 		return true
 	case LayerKey:
 		return s.Key != nil
+	case LayerEncryption:
+		return s.Encryption
 	}
 	return false
 }
@@ -583,6 +588,9 @@ func (c *Connection) layerViews() []LayerView {
 		v := LayerView{Name: string(layer), Open: c.open[layer]}
 		if layer == LayerKey {
 			v.Key = &KeyLayerView{Admin: c.Target.Key.Admin, Path: c.Target.Key.Path}
+		}
+		if layer == LayerEncryption && c.cipher != nil && !c.open[layer] {
+			v.Cipher = &CipherView{Text: c.cipher.text, Left: CipherWrongs - c.cipher.wrong}
 		}
 		out = append(out, v)
 	}

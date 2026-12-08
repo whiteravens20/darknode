@@ -115,6 +115,7 @@ func init() {
 		{name: "cat", usage: "cat <path>", summary: "read a file", needConn: true, run: (*Env).cat},
 		{name: "decrypt", usage: "decrypt <path>", summary: "make an encrypted file readable", needConn: true, run: (*Env).decrypt},
 		{name: "key", usage: "key <path>", summary: "load a private key from your gateway after the password", needConn: true, run: (*Env).keyCmd},
+		{name: "cipher", usage: "cipher [plaintext]", summary: "the encrypted login here, and answering it", needConn: true, run: (*Env).cipherCmd},
 		{name: "cp", usage: "cp <path>", summary: "copy a file to your gateway", needConn: true, run: (*Env).cp},
 		{name: "rm", usage: "rm <path>", summary: "destroy a file", needConn: true, run: (*Env).rm},
 		{name: "edit", usage: "edit <path> <field>=<value>", summary: "change a field of a record", needConn: true, run: (*Env).edit},
@@ -573,6 +574,10 @@ func (e *Env) connect(ctx context.Context, c cmd) (Result, error) {
 		return out, nil
 	}
 	conn, err := live.Connect(c.p.AccountID, target, c.run)
+	if err == nil && target.Encryption {
+		// An encrypted login is traced from the first moment.
+		live.ArmTrace(c.p.AccountID, c.run)
+	}
 	switch {
 	case errors.Is(err, ErrAlreadyConnected):
 		return errorResult("You are connected to something already. `disconnect` first."), nil
@@ -619,10 +624,22 @@ func (e *Env) connect(ctx context.Context, c cmd) (Result, error) {
 	lines = append(lines,
 		Line{Text: fmt.Sprintf("Connected without root. In the way: %s.", probeView(target).layersText()), Kind: KindOK},
 		Line{Text: "  `tools` lists what you can set against it, outermost layer first.", Kind: KindDim})
+	if target.Encryption {
+		lines = append(lines, Line{
+			Text: "  The login is encrypted, and the trace runs from now. `cipher` shows it.", Kind: KindDim,
+		})
+	}
 	return Result{Lines: lines}, nil
 }
 
 func (e *Env) disconnect(ctx context.Context, c cmd) (Result, error) {
+	return e.leave(ctx, c, "")
+}
+
+// leave closes the player's connection — the player's doing, or the
+// server's, which says why — and hands what was left in the logs to whoever
+// reads them.
+func (e *Env) leave(ctx context.Context, c cmd, why string) (Result, error) {
 	live, err := e.live()
 	if err != nil {
 		return Result{}, err
@@ -641,6 +658,9 @@ func (e *Env) disconnect(ctx context.Context, c cmd) (Result, error) {
 	}
 
 	lines := []Line{{Text: fmt.Sprintf("Disconnected from %s.", conn.Target.Name), Kind: KindOK}}
+	if why != "" {
+		lines = []Line{{Text: why, Kind: KindError}}
+	}
 	if !conn.Target.Type().Public() {
 		lines = append(lines, Line{
 			Text: "Anything you opened there is closed again; going back means opening it from the start.",

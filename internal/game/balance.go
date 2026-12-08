@@ -74,6 +74,15 @@ const DecryptMB = 4 * time.Second
 // version decides which servers it reaches and whether the change shows.
 const EditLine = time.Second
 
+// CipherBase is how long Decipher takes over the shortest key, of 128 bits,
+// on the processor the balance is measured at and with nothing else
+// running; the work doubles with every 64 bits more.
+const CipherBase = 40 * time.Second
+
+// CipherWrongs is how many wrong answers an encrypted login takes before the
+// server cuts the connection.
+const CipherWrongs = 3
+
 // KeyLoad is how long loading a private key takes, on the processor the
 // balance is measured at and with nothing else running.
 const KeyLoad = 2 * time.Second
