@@ -580,7 +580,11 @@ func (c *Connection) layerViews() []LayerView {
 		if !c.has(layer) {
 			continue
 		}
-		out = append(out, LayerView{Name: string(layer), Open: c.open[layer]})
+		v := LayerView{Name: string(layer), Open: c.open[layer]}
+		if layer == LayerKey {
+			v.Key = &KeyLayerView{Admin: c.Target.Key.Admin, Path: c.Target.Key.Path}
+		}
+		out = append(out, v)
 	}
 	return out
 }

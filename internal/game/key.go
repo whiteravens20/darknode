@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/whiteravens20/darknode/internal/store"
+	"github.com/whiteravens20/darknode/internal/world"
 )
 
 // The private key layer. Root on some servers needs the administrator's
@@ -26,10 +27,29 @@ func keyWork() float64 {
 	return KeyLoad.Seconds() * CPURef
 }
 
+// keyTo is the server a file is the private key to, if it is one.
+func (e *Env) keyTo(server, path string) (*world.Server, bool) {
+	for _, s := range e.World.Servers {
+		if s.Key != nil && s.Key.Holder.ID == server && s.Key.Path == path {
+			return s, true
+		}
+	}
+	return nil, false
+}
+
+// keyLeft is how many seconds of play a copy of a key still opens its server
+// for: 0 once its administrator has a new one.
+func keyLeft(copy store.GatewayFile, run *store.Run) int64 {
+	if copy.CopiedExposure == nil {
+		return 0
+	}
+	return max(*copy.CopiedExposure+RootLasts-run.ExposureSeconds, 0)
+}
+
 // keyFresh reports whether a copy of a key still opens its server: taken
 // less than a day of play ago.
 func keyFresh(copy store.GatewayFile, run *store.Run) bool {
-	return copy.CopiedExposure != nil && *copy.CopiedExposure+RootLasts > run.ExposureSeconds
+	return keyLeft(copy, run) > 0
 }
 
 func (e *Env) keyCmd(ctx context.Context, c cmd) (Result, error) {

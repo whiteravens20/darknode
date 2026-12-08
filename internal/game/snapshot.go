@@ -261,6 +261,15 @@ type TraceView struct {
 type LayerView struct {
 	Name string `json:"name"`
 	Open bool   `json:"open"`
+	// Key, for a key layer, is whose key it takes and the file it is.
+	Key *KeyLayerView `json:"key,omitempty"`
+}
+
+// KeyLayerView is what a key layer asks for: the administrator's private
+// key, the file at Path on their own machine.
+type KeyLayerView struct {
+	Admin string `json:"admin"`
+	Path  string `json:"path"`
 }
 
 // ToolView is a program at work, with how far it has got and how long it has

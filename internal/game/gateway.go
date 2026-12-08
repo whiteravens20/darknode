@@ -19,6 +19,12 @@ type GatewayFileView struct {
 	// FromIP is the address of the server it was taken from, which tells two
 	// copies of the same path apart.
 	FromIP string `json:"from_ip"`
+	// Opens, for a copy of a private key, names the server it is the key
+	// to, and KeyLeft how long it still opens it for, in the game's time as
+	// FormatGameDuration writes it: empty once its administrator has a new
+	// one.
+	Opens   string `json:"opens"`
+	KeyLeft string `json:"key_left"`
 	// server is that server's id, for the game's own use.
 	server string
 }
@@ -35,6 +41,12 @@ func (e *Env) gatewayFileViews(ctx context.Context, run *store.Run) ([]GatewayFi
 		v := GatewayFileView{Path: f.Path, SizeMB: f.SizeMB, From: e.serverName(f.Server), server: f.Server}
 		if s, ok := e.World.ServerByID(f.Server); ok {
 			v.FromIP = s.IP.String()
+		}
+		if keyed, ok := e.keyTo(f.Server, f.Path); ok {
+			v.Opens = keyed.Name
+			if left := keyLeft(f, run); left > 0 {
+				v.KeyLeft = FormatGameDuration(left)
+			}
 		}
 		out = append(out, v)
 	}
@@ -64,7 +76,14 @@ func (e *Env) gateway(ctx context.Context, c cmd) (Result, error) {
 	}
 	var rows [][]string
 	for _, f := range files {
-		rows = append(rows, []string{f.Path, fmt.Sprintf("%d MB", f.SizeMB), "from " + f.From})
+		what := "from " + f.From
+		switch {
+		case f.Opens != "" && f.KeyLeft != "":
+			what += fmt.Sprintf(" · the key to %s, %s of play left", f.Opens, f.KeyLeft)
+		case f.Opens != "":
+			what += fmt.Sprintf(" · the key to %s, replaced since", f.Opens)
+		}
+		rows = append(rows, []string{f.Path, fmt.Sprintf("%d MB", f.SizeMB), what})
 	}
 	numbers, err := e.contractNumbers(ctx, c.run)
 	if err != nil {

@@ -541,3 +541,72 @@ func TestShuttingTheKeyTakesRoot(t *testing.T) {
 		}
 	}
 }
+
+// TestAKeyCopySaysWhatItOpensAndForHowLong: the key layer names whose key it
+// takes and the file; a copy of the key says which server it opens and how
+// long it still does, in the panel and in `gateway`, until it is replaced —
+// and then the file it came from says it is worth taking again. A copy of
+// anything else is just a copy.
+func TestAKeyCopySaysWhatItOpensAndForHowLong(t *testing.T) {
+	env, e, now, p, _ := keySetup(t)
+	ctx := context.Background()
+	stealKey(t, env, e, now, p, "/keys/fort.key")
+	stealKey(t, env, e, now, p, "/keys/old.key")
+	if err := env.Store.AddExposure(ctx, []int64{p.AccountID}, 600); err != nil {
+		t.Fatal(err)
+	}
+	connectTo(t, env, e, now, p, "172.16.0.9")
+	view := e.ConnectionView(p.AccountID)
+	i := slices.IndexFunc(view.Layers, func(l LayerView) bool { return l.Name == "key" })
+	if i < 0 || view.Layers[i].Key == nil || *view.Layers[i].Key != (KeyLayerView{Admin: "Ada Byrne", Path: "/keys/fort.key"}) {
+		t.Errorf("the key layer shows as %+v", view.Layers)
+	}
+	say(t, env, p, ctx, "disconnect")
+
+	copies := func() map[string]GatewayFileView {
+		t.Helper()
+		views, err := env.gatewayFileViews(ctx, mustRun(t, env, p.AccountID))
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := map[string]GatewayFileView{}
+		for _, v := range views {
+			out[v.Path] = v
+		}
+		return out
+	}
+	left := FormatGameDuration(RootLasts - 600)
+	if got := copies(); got["/keys/fort.key"].Opens != "Fort Holdings" || got["/keys/fort.key"].KeyLeft != left ||
+		got["/keys/old.key"].Opens != "" || got["/keys/old.key"].KeyLeft != "" {
+		t.Errorf("the copies show as %+v", got)
+	}
+	if out := say(t, env, p, ctx, "gateway"); !strings.Contains(out, "the key to Fort Holdings, "+left+" of play left") {
+		t.Errorf("gateway:\n%s", out)
+	}
+	home, _ := env.World.ServerByID("home-pc")
+	replaced := func() bool {
+		t.Helper()
+		files, err := env.filesOn(ctx, mustRun(t, env, p.AccountID), home, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		i := slices.IndexFunc(files, func(f FileView) bool { return f.Path == "/keys/fort.key" })
+		return files[i].Replaced
+	}
+	if replaced() {
+		t.Error("a fresh key is marked replaced")
+	}
+
+	if err := env.Store.AddExposure(ctx, []int64{p.AccountID}, RootLasts); err != nil {
+		t.Fatal(err)
+	}
+	if got := copies()["/keys/fort.key"]; got.Opens != "Fort Holdings" || got.KeyLeft != "" {
+		t.Errorf("a replaced key shows as %+v", got)
+	}
+	if out := say(t, env, p, ctx, "gateway"); !strings.Contains(out, "the key to Fort Holdings, replaced since") {
+		t.Errorf("gateway with a replaced key:\n%s", out)
+	}
+	if !replaced() {
+		t.Error("the file a replaced key came from does not say so")
+	}
+}

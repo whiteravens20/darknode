@@ -30,8 +30,11 @@ type FileView struct {
 	Encrypted bool   `json:"encrypted"`
 	// Readable says the player may read it on this connection.
 	Readable bool `json:"readable"`
-	// OnGateway says a copy of it is on the player's gateway.
+	// OnGateway says a copy of it is on the player's gateway, and Replaced
+	// that the copy is a private key its administrator has replaced since:
+	// worth taking again.
 	OnGateway bool `json:"on_gateway"`
+	Replaced  bool `json:"replaced"`
 	// EditedAt is when this run last wrote into a field of the record, null
 	// for a record it never changed and for any other file. A panel showing
 	// the record can tell from it that what it shows is out of date.
@@ -126,10 +129,13 @@ func (e *Env) filesOn(ctx context.Context, run *store.Run, s *world.Server, root
 	if err != nil {
 		return nil, err
 	}
-	copied := map[string]bool{}
+	copied, replaced := map[string]bool{}, map[string]bool{}
 	for _, g := range taken {
 		if g.Server == s.ID {
 			copied[g.Path] = true
+			if _, key := e.keyTo(g.Server, g.Path); key && !keyFresh(g, run) {
+				replaced[g.Path] = true
+			}
 		}
 	}
 	edited, err := e.recordsEdited(ctx, run, s)
@@ -141,7 +147,7 @@ func (e *Env) filesOn(ctx context.Context, run *store.Run, s *world.Server, root
 		v := FileView{
 			Path: f.Path, SizeMB: f.SizeMB, Sensitive: f.Sensitive, Encrypted: f.Encrypted,
 			Readable: readable(s, root, f.File), OnGateway: !f.Planted && copied[f.Path], Planted: f.Planted,
-			Decrypted: f.Decrypted,
+			Replaced: !f.Planted && replaced[f.Path], Decrypted: f.Decrypted,
 		}
 		if at, ok := edited[f.Path]; ok && !f.Planted {
 			v.EditedAt = &at
