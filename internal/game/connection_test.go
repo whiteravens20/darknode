@@ -66,6 +66,28 @@ func TestProbeIsWhatMakesAServerVisible(t *testing.T) {
 	}
 }
 
+// TestAPublicServiceIsKnownForOneWithoutAProbe: whether a server is a public
+// service is no secret a probe has to find — it says so to anybody who
+// connects, and refuses to be a relay to anybody who asks — so the run's list
+// says it of an address never probed, and of nothing else.
+func TestAPublicServiceIsKnownForOneWithoutAProbe(t *testing.T) {
+	env, p, ctx := start(t)
+	v, err := env.RunState(ctx, p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, k := range v.Known {
+		switch {
+		case k.Probe != nil:
+			t.Errorf("%s is probed before anybody probed it", k.Name)
+		case k.server == "registry" && !k.Public:
+			t.Error("the public register is not known for one before a probe")
+		case k.server != "registry" && k.Public:
+			t.Errorf("%s is called a public service", k.Name)
+		}
+	}
+}
+
 // TestLookupAnswersOnlyForWhatTheRunKnows keeps the register from being a way
 // around discovery: it tells a player that an organisation exists, never
 // where it is.

@@ -31,6 +31,21 @@ test('the map shows the known servers, the route and the connection', async ({ p
     await expect(map.getByRole('button')).toHaveCount(5);
   });
 
+  await test.step('a public service is drawn as one, and is offered as no relay', async () => {
+    const handbook = map.getByRole('button', {
+      name: /^DarkNode Handbook, 10\.0\.0\.2, .*public service/,
+    });
+    await expect(handbook).toBeVisible();
+    await expect(pane).toContainText('public service');
+    await handbook.click();
+    const card = pane.getByRole('region', { name: 'DarkNode Handbook', exact: true });
+    await expect(card).toContainText('public service');
+    await expect(card.getByRole('button', { name: 'Connect' })).toBeVisible();
+    await expect(card.getByRole('button', { name: 'Add to the route' })).toHaveCount(0);
+    await handbook.click();
+    await expect(card).toBeHidden();
+  });
+
   await test.step('a server is named with the pointer on it, and only then', async () => {
     const name = map.getByText('InterNIC Registry', { exact: true });
     await expect(name).toBeHidden();

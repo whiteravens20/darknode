@@ -406,6 +406,7 @@ function Legend() {
     ['bg-neutral-600', 'not probed'],
     ['bg-neutral-300', 'probed'],
     ['bg-emerald-400', 'root'],
+    ['bg-sky-400', 'public service'],
     ['border border-amber-300', 'on your route'],
     ['bg-amber-300', 'connected'],
   ];
@@ -441,6 +442,7 @@ function Node({
 }) {
   const states = [
     server.probe === null ? 'not probed' : 'probed',
+    server.public && 'public service',
     server.root && 'root',
     onRoute && 'on your route',
     connected && 'connected',
@@ -450,9 +452,11 @@ function Node({
     ? 'fill-amber-300'
     : server.root
       ? 'fill-emerald-400'
-      : server.probe === null
-        ? 'fill-neutral-600'
-        : 'fill-neutral-300';
+      : server.public
+        ? 'fill-sky-400'
+        : server.probe === null
+          ? 'fill-neutral-600'
+          : 'fill-neutral-300';
   const key = (event: KeyboardEvent<SVGGElement>) => {
     if (event.key === 'Enter' || event.key === ' ') {
       event.preventDefault();

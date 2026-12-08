@@ -61,6 +61,7 @@ export function ServerCard({
         <span className="shrink-0 text-xs text-neutral-500">{server.ip}</span>
       </div>
       <p className="text-xs text-neutral-400">
+        {server.public && <span className="text-sky-300">public service · </span>}
         {knownText(server)}
         {server.root && <span className="text-emerald-400"> · root</span>}
         {onRoute && <span className="text-amber-300"> · on your route</span>}
@@ -69,7 +70,9 @@ export function ServerCard({
         {server.probe === null && (
           <PanelButton onClick={() => onCommand(`probe ${server.ip}`)}>Probe</PanelButton>
         )}
-        {!onRoute && connection === null && (
+        {/* A public service passes no break-in through, so it is never offered
+            as a relay. */}
+        {!onRoute && connection === null && !server.public && (
           <PanelButton onClick={() => onCommand(`bounce add ${server.ip}`)}>
             Add to the route
           </PanelButton>

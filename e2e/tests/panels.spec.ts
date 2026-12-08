@@ -135,6 +135,9 @@ test('the panel sends the commands a player would type', async ({ page }) => {
 
   await test.step('a public service is read, not broken into', async () => {
     const handbook = panel.getByRole('listitem').filter({ hasText: '10.0.0.2' });
+    // It is known for one at a glance, and never offered as a relay.
+    await expect(handbook).toContainText('public service');
+    await expect(handbook.getByRole('button', { name: 'Add to the route' })).toHaveCount(0);
     await handbook.getByRole('button', { name: 'Connect' }).click();
     await expect(panel.getByText('a public service', { exact: true })).toBeVisible();
     // Nothing on it needs root, so nothing is offered to open.

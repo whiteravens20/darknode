@@ -150,6 +150,10 @@ type KnownView struct {
 	// an address on its own tells a player nothing more than its name.
 	Probe *ProbeView `json:"probe"`
 	Root  bool       `json:"root"`
+	// Public says it is a public service: open to read, traced by nobody,
+	// and no relay for a break-in. That is no secret a probe has to find: a
+	// public service says so to anybody who connects.
+	Public bool `json:"public"`
 	// X and Y are where the server stands on the world map, each from 0 to
 	// 100: the map shows the servers the run knows, and only those.
 	X float64 `json:"x"`
@@ -206,7 +210,8 @@ func (e *Env) knownViews(r *store.Run) []KnownView {
 			continue // a server removed from the catalogue since the run began
 		}
 		v := KnownView{
-			IP: s.IP.String(), Name: s.Name, Root: holdsRoot(r, s.ID), X: s.Location.X, Y: s.Location.Y, server: s.ID,
+			IP: s.IP.String(), Name: s.Name, Root: holdsRoot(r, s.ID), Public: s.Type().Public(),
+			X: s.Location.X, Y: s.Location.Y, server: s.ID,
 		}
 		if k.Probed {
 			v.Probe = probeView(s)

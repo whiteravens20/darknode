@@ -86,6 +86,8 @@ export interface KnownServer extends ServerRef {
   probe: Probe | null;
   /** root says the run holds root on it. */
   root: boolean;
+  /** public says it is a public service: open to read, and no relay for a break-in. */
+  public: boolean;
   /** x and y are where it stands on the world map, each from 0 to 100. */
   x: number;
   y: number;
