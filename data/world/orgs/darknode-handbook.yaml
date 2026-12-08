@@ -211,6 +211,12 @@ servers:
           Nor does it last: a day of play later — twenty-four minutes at the
           keyboard — the owner puts the file back from a backup, so hand a
           destruction in before then.
+
+          Most owners also write a file of each day's business, dated, and
+          keep it for a week of the game's clock — under three hours, whether
+          you play or not. There is new work in them every day; a contract on
+          one that is gone by then is withdrawn, and nothing is held against
+          you.
           A file somebody marked sensitive needs FileCopier to take and
           FileShredder to destroy. You start with both. What you take stays
           on your gateway until you delete it: `gateway` lists it, and

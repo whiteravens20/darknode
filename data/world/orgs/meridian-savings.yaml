@@ -18,6 +18,15 @@ servers:
     proxy: true
     firewall: true
     monitor: true
+    # A file of each day's business, the same for everybody, kept for a
+    # week of the game's clock.
+    daily:
+      - path: /data/transfers-{date}.db
+        size_mb: 6
+        sensitive: true
+        content: |
+          Transfers settled on {date}, with the accounts at both ends and
+          the reference each one was sent under.
     files:
       - path: /pub/hours.txt
         size_mb: 1
@@ -74,6 +83,15 @@ servers:
     ip: 172.16.10.9
     security: 2
     location: { x: 56, y: 37 }
+    # A file of each day's business, the same for everybody, kept for a
+    # week of the game's clock.
+    daily:
+      - path: /data/takings-{date}.txt
+        size_mb: 1
+        sensitive: true
+        content: |
+          Counter takings for {date}: deposits, withdrawals and the cash
+          count at close, signed off by the duty manager.
     files:
       - path: /pub/opening.txt
         size_mb: 1

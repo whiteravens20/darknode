@@ -58,6 +58,10 @@ const ProbeTime = 2 * time.Second
 // has put it back from a backup, as it was.
 const BackupAfter = 24 * GameHour
 
+// DailyKept is how many days of the game's clock an owner keeps each file it
+// writes every day: a week, under three hours of the shared clock.
+const DailyKept = 7
+
 // DecryptMB is how long the Decrypter takes over a megabyte of a file, on the
 // processor the balance is measured at and with nothing else running. Like
 // every program it goes faster on a faster processor; its version decides

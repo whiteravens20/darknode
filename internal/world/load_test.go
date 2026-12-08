@@ -3,9 +3,11 @@
 package world
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 	"testing/fstest"
+	"time"
 )
 
 // A small, valid catalogue used as the base; tests mutate a copy of it.
@@ -225,6 +227,19 @@ func TestLoadReportsManyProblems(t *testing.T) {
         fields:
           - { name: status, value: active, wanted: [active, closed] }`, 1),
 			"is the value the field holds already"},
+		// A daily file names its day, or every day's would be one file.
+		"daily without its day": {"orgs/bank.yaml", daily("/data/report.txt", 1),
+			"must name its day with {date}"},
+		"daily not a path": {"orgs/bank.yaml", daily("data/report-{date}.txt", 1),
+			"must be an absolute, clean file path"},
+		"daily not clean": {"orgs/bank.yaml", daily("/data/../report-{date}.txt", 1),
+			"must be an absolute, clean file path"},
+		"daily empty": {"orgs/bank.yaml", daily("/data/report-{date}.txt", 0),
+			"size_mb 0 must be at least 1"},
+		"daily twice": {"orgs/bank.yaml", daily("/data/report-{date}.txt", 1) + `
+      - path: /data/report-{date}.txt
+        size_mb: 2`,
+			"appears twice on the server"},
 		// Nobody is framed where anybody may read, or where nobody looks.
 		"people on the practice machine": {"orgs/academy.yaml",
 			string(base()["orgs/academy.yaml"].Data) + `    people:
@@ -280,6 +295,35 @@ func TestLoadReportsManyProblems(t *testing.T) {
 				t.Fatalf("error does not mention %q:\n%v", tc.want, err)
 			}
 		})
+	}
+}
+
+// daily is the base bank writing one file a day at the path given.
+func daily(path string, sizeMB int) string {
+	return string(base()["orgs/bank.yaml"].Data) + fmt.Sprintf(`    daily:
+      - path: %s
+        size_mb: %d
+        sensitive: true
+        content: The day's business.`, path, sizeMB)
+}
+
+// TestADailyFileLoadsAsTheDayItNames: a daily file is a template, and on a
+// day of the game's clock it is the file with that day in its path and its
+// content.
+func TestADailyFileLoadsAsTheDayItNames(t *testing.T) {
+	fsys := base()
+	fsys["orgs/bank.yaml"] = &fstest.MapFile{Data: []byte(daily("/data/report-{date}.txt", 2))}
+	w, err := Load(fsys)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, _ := w.ServerByID("central-bank")
+	if len(s.Daily) != 1 {
+		t.Fatalf("the bank writes %d daily files", len(s.Daily))
+	}
+	f := s.Daily[0].On(time.Date(2049, 2, 6, 17, 30, 0, 0, time.UTC))
+	if f.Path != "/data/report-2049-02-06.txt" || f.SizeMB != 2 || !f.Sensitive || f.Content != "The day's business." {
+		t.Errorf("on the 6th of February the daily file is %+v", f)
 	}
 }
 

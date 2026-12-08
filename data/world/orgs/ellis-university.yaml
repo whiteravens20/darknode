@@ -9,6 +9,15 @@ servers:
     ip: 192.0.2.10
     security: 3
     firewall: true
+    # A file of each day's business, the same for everybody, kept for a
+    # week of the game's clock.
+    daily:
+      - path: /academic/marks-{date}.db
+        size_mb: 2
+        sensitive: true
+        content: |
+          Marks entered on {date}, before the examination board has seen
+          them.
     files:
       - path: /pub/courses.txt
         size_mb: 1

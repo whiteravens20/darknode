@@ -17,6 +17,15 @@ servers:
     security: 4
     firewall: true
     monitor: true
+    # A file of each day's business, the same for everybody, kept for a
+    # week of the game's clock.
+    daily:
+      - path: /projects/range-log-{date}.txt
+        size_mb: 2
+        sensitive: true
+        content: |
+          Test range log for {date}: the Kestrel runs, the faults
+          recorded, and who was on the range.
     files:
       - path: /pub/about.txt
         size_mb: 1

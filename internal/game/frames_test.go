@@ -221,7 +221,11 @@ func TestTheContractShowsItsEvidence(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, v := range env.contractViews(run, missions, planted) {
+		views, err := env.contractViews(ctx, run, missions, planted)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, v := range views {
 			if v.Number == 1 {
 				return v
 			}

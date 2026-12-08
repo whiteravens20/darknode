@@ -384,7 +384,9 @@ func (e *Env) RunState(ctx context.Context, p Player) (*RunView, error) {
 		if err != nil {
 			return nil, err
 		}
-		v.Contracts = e.contractViews(r, missions, planted)
+		if v.Contracts, err = e.contractViews(ctx, r, missions, planted); err != nil {
+			return nil, err
+		}
 	}
 	for _, a := range r.Accounts {
 		if a.Primary {

@@ -17,6 +17,15 @@ servers:
     proxy: true
     firewall: true
     monitor: true
+    # A file of each day's business, the same for everybody, kept for a
+    # week of the game's clock.
+    daily:
+      - path: /data/decisions-{date}.db
+        size_mb: 3
+        sensitive: true
+        content: |
+          Decisions taken on {date}: the claims granted, the claims
+          refused, and the officer who signed each one.
     files:
       - path: /pub/notice.txt
         size_mb: 1

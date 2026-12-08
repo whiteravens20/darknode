@@ -154,8 +154,33 @@ type Server struct {
 	Monitor  bool
 	Location Point
 	Files    []File
+	// Daily are the files the server's owner writes every day of the game's
+	// clock.
+	Daily []DailyFile
 	// People are the people who keep files of their own on the server.
 	People []Person
+}
+
+// DailyFile is a file a server's owner writes every day of the game's clock,
+// the same for every player: its path and its content name the day where
+// they say DateMark.
+type DailyFile struct {
+	Path      string
+	SizeMB    int
+	Sensitive bool
+	Content   string
+}
+
+// DateMark is where a daily file's path and content name its day.
+const DateMark = "{date}"
+
+// On is the file the owner writes on a day of the game's clock.
+func (d DailyFile) On(day time.Time) File {
+	date := day.Format("2006-01-02")
+	return File{
+		Path: strings.ReplaceAll(d.Path, DateMark, date), SizeMB: d.SizeMB,
+		Sensitive: d.Sensitive, Content: strings.ReplaceAll(d.Content, DateMark, date),
+	}
 }
 
 // Person returns the person of that name on the server.

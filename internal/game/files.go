@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"path"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -330,7 +331,7 @@ func (e *Env) filesOnServer(ctx context.Context, run *store.Run, s *world.Server
 		return nil, err
 	}
 	var out []seen
-	for _, f := range s.Files {
+	for _, f := range e.worldFiles(s) {
 		// What the run destroyed is gone until its owner puts it back.
 		if d, deleted := gone[f.Path]; deleted && !d.Back {
 			continue
@@ -359,6 +360,25 @@ func (e *Env) filesOnServer(ctx context.Context, run *store.Run, s *world.Server
 	}
 	sort.Slice(out, func(a, b int) bool { return out[a].Path < out[b].Path })
 	return out, nil
+}
+
+// worldFiles are the files on a server as the world has them now, the same
+// for every run: the catalogue's, and what the owner wrote on each of the
+// days of the game's clock it keeps them for, today's last.
+func (e *Env) worldFiles(s *world.Server) []world.File {
+	out := slices.Clone(s.Files)
+	today := gameDay(e.Clock.Now(e.Now()))
+	for _, d := range s.Daily {
+		for back := DailyKept - 1; back >= 0; back-- {
+			out = append(out, d.On(today.AddDate(0, 0, -back)))
+		}
+	}
+	return out
+}
+
+// gameDay is the day of the game's clock a moment of it falls on.
+func gameDay(t time.Time) time.Time {
+	return t.UTC().Truncate(24 * time.Hour)
 }
 
 // evidenceOn finds a piece of evidence against one of the server's people by

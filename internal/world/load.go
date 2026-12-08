@@ -77,6 +77,12 @@ type orgFile struct {
 				Wanted []string `yaml:"wanted"`
 			} `yaml:"fields"`
 		} `yaml:"files"`
+		Daily []struct {
+			Path      string `yaml:"path"`
+			SizeMB    int    `yaml:"size_mb"`
+			Sensitive bool   `yaml:"sensitive"`
+			Content   string `yaml:"content"`
+		} `yaml:"daily"`
 		People []struct {
 			Name     string `yaml:"name"`
 			Role     string `yaml:"role"`
@@ -328,6 +334,23 @@ func (v *validator) org(w *World, orgIDs map[string]string, file string, of *org
 			srv.Files = append(srv.Files, file)
 		}
 		sort.Slice(srv.Files, func(a, b int) bool { return srv.Files[a].Path < srv.Files[b].Path })
+		for j, d := range s.Daily {
+			dat := fmt.Sprintf("%s.daily[%d]", at, j)
+			if !strings.Contains(d.Path, DateMark) {
+				v.add("%s: path %q must name its day with %s", dat, d.Path, DateMark)
+			}
+			if day := strings.ReplaceAll(d.Path, DateMark, "2049-01-01"); !strings.HasPrefix(day, "/") || path.Clean(day) != day {
+				v.add("%s: path %q must be an absolute, clean file path", dat, d.Path)
+			}
+			if paths[d.Path] {
+				v.add("%s: path %q appears twice on the server", dat, d.Path)
+			}
+			paths[d.Path] = true
+			if d.SizeMB < 1 {
+				v.add("%s: size_mb %d must be at least 1", dat, d.SizeMB)
+			}
+			srv.Daily = append(srv.Daily, DailyFile{Path: d.Path, SizeMB: d.SizeMB, Sensitive: d.Sensitive, Content: d.Content})
+		}
 		// Nobody is framed on a public service, where anybody may read what is
 		// there, or on the practice machine, which nobody looks into.
 		if len(s.People) > 0 && (org.Type.Public() || org.Type == TypeDarkNodeTest) {

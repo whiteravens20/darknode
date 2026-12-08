@@ -18,6 +18,15 @@ servers:
     proxy: true
     firewall: true
     monitor: true
+    # A file of each day's business, the same for everybody, kept for a
+    # week of the game's clock.
+    daily:
+      - path: /register/changes-{date}.db
+        size_mb: 4
+        sensitive: true
+        content: |
+          Every change made to the register of persons on {date}, and the
+          officer whose login made it.
     files:
       - path: /pub/notice.txt
         size_mb: 1

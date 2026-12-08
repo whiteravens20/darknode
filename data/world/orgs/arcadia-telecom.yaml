@@ -7,6 +7,15 @@ servers:
     name: Arcadia Relay North
     ip: 203.0.113.1
     security: 2
+    # A file of each day's business, the same for everybody, kept for a
+    # week of the game's clock.
+    daily:
+      - path: /data/connections-{date}.log
+        size_mb: 3
+        sensitive: true
+        content: |
+          Who connected through Arcadia Relay North on {date}, from where,
+          and for how long.
     files:
       - path: /sys/routes.cfg
         size_mb: 2

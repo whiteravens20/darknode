@@ -11,6 +11,15 @@ servers:
     name: Pell Relay East
     ip: 198.51.100.1
     security: 2
+    # A file of each day's business, the same for everybody, kept for a
+    # week of the game's clock.
+    daily:
+      - path: /data/usage-{date}.db
+        size_mb: 3
+        sensitive: true
+        content: |
+          Subscriber traffic for {date}, line by line: kept for the bills,
+          and for anyone who arrives with a warrant.
     files:
       - path: /sys/routes.cfg
         size_mb: 2
@@ -35,6 +44,15 @@ servers:
     security: 3
     firewall: true
     location: { x: 10, y: 48 }
+    # A file of each day's business, the same for everybody, kept for a
+    # week of the game's clock.
+    daily:
+      - path: /data/invoices-{date}.db
+        size_mb: 2
+        sensitive: true
+        content: |
+          Invoices raised on {date}, with the card each one was charged
+          to.
     files:
       - path: /sys/routes.cfg
         size_mb: 2

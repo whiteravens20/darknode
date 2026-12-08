@@ -812,6 +812,9 @@ const (
 	MissionAccepted  = "ACCEPTED"
 	MissionDone      = "DONE"
 	MissionFailed    = "FAILED"
+	// MissionWithdrawn is a contract its client took back, on the board or
+	// held, because the file it named is gone from its owner's machine.
+	MissionWithdrawn = "WITHDRAWN"
 )
 
 // Mission is one contract, generated for one run from the catalogue.
@@ -955,6 +958,14 @@ func (s *Store) AcceptMission(ctx context.Context, runID, id, exposure int64, at
 func (s *Store) FailMission(ctx context.Context, runID, id int64) error {
 	return moveMission(ctx, s.pool, `UPDATE mission SET state = $3
 		WHERE id = $1 AND run_id = $2 AND state = $4`, id, runID, MissionFailed, MissionAccepted)
+}
+
+// WithdrawMission closes a contract on a file its owner no longer keeps, on
+// the board or held, without paying for it and without holding it against
+// the run.
+func (s *Store) WithdrawMission(ctx context.Context, runID, id int64) error {
+	return moveMission(ctx, s.pool, `UPDATE mission SET state = $3
+		WHERE id = $1 AND run_id = $2 AND state IN ($4, $5)`, id, runID, MissionWithdrawn, MissionAvailable, MissionAccepted)
 }
 
 // CompleteMission closes a contract the run held as done and pays for it in

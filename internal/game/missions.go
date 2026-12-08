@@ -7,8 +7,10 @@ import (
 	"errors"
 	"fmt"
 	"math/rand/v2"
+	"slices"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/whiteravens20/darknode/internal/store"
@@ -54,6 +56,9 @@ type boardState struct {
 	holds map[string]string
 	// framed is the evidence the run planted, as server\x00name.
 	framed map[string]bool
+	// day is the day of the game's clock whose daily files may be offered,
+	// zero for the first board, which a new agent and the handbook count on.
+	day time.Time
 }
 
 // difficulty is a band of contract: what it pays, what it asks of the
@@ -80,8 +85,14 @@ var difficulties = []difficulty{
 }
 
 // fillBoard draws contracts until the board is full, and reports whether it
-// drew any. It is deterministic for a run: the same run always draws the same
-// work, so nothing about a contract depends on when a player happens to look.
+// changed the board. It is deterministic for a run and a day of the game's
+// clock: the same run always draws the same work on the same day, so nothing
+// about a contract depends on when in the day a player happens to look. What
+// an owner writes every day is new work the next.
+//
+// An offer on a file its owner no longer keeps is withdrawn first. One the
+// player holds is theirs to close, and no longer keeps its target off the
+// board.
 //
 // The board is dealt the first time the player looks at it, and filled again
 // after every move of a contract, which is when a contract leaves it or its
@@ -92,13 +103,27 @@ func (e *Env) fillBoard(ctx context.Context, run *store.Run) ([]store.Mission, b
 	if err != nil {
 		return nil, false, err
 	}
+	withdrawn := false
+	for _, m := range missions {
+		if m.State == store.MissionAvailable && e.lapsed(m) {
+			if err := e.Store.WithdrawMission(ctx, run.ID, m.ID); err != nil && !errors.Is(err, store.ErrMissionMoved) {
+				return nil, false, err
+			}
+			withdrawn = true
+		}
+	}
+	if withdrawn {
+		if missions, err = e.Store.MissionsOfRun(ctx, run.ID); err != nil {
+			return nil, false, err
+		}
+	}
 	standing := 0
 	st := boardState{taken: map[string]bool{}, holds: map[string]string{}, framed: map[string]bool{}}
 	for _, m := range missions {
 		if m.State == store.MissionAvailable {
 			standing++
 		}
-		if m.State == store.MissionAvailable || m.State == store.MissionAccepted {
+		if (m.State == store.MissionAvailable || m.State == store.MissionAccepted) && !e.lapsed(m) {
 			st.taken[m.Target] = true
 		}
 	}
@@ -148,6 +173,7 @@ func (e *Env) fillBoard(ctx context.Context, run *store.Run) ([]store.Mission, b
 			}
 		}
 	}
+	st.day = gameDay(e.Clock.Now(e.Now()))
 	for i := len(missions) + len(fresh); standing < MaxAvailable; i++ {
 		// One stream of numbers per run, per draw: the same run drawing its
 		// fourth contract always draws the same one.
@@ -172,7 +198,7 @@ func (e *Env) fillBoard(ctx context.Context, run *store.Run) ([]store.Mission, b
 		}
 	}
 	if len(fresh) == 0 {
-		return missions, false, nil
+		return missions, withdrawn, nil
 	}
 	if err := e.Store.AddMissions(ctx, fresh); err != nil {
 		return nil, false, err
@@ -227,13 +253,17 @@ type EvidenceView struct {
 // offers first, as `missions` lists them. A contract's number counts every
 // contract of the run, the done and the dropped included, so it stays the same
 // while the board changes around it.
-func (e *Env) contractViews(run *store.Run, missions []store.Mission, planted []store.Planted) []ContractView {
+func (e *Env) contractViews(ctx context.Context, run *store.Run, missions []store.Mission, planted []store.Planted) ([]ContractView, error) {
 	held := map[int64]bool{}
 	for _, h := range e.heldFrom(missions, planted) {
 		held[h.mission.ID] = true
 	}
 	var offered, yours []ContractView
 	for i, m := range missions {
+		lapsed := e.lapsed(m)
+		if lapsed && m.State == store.MissionAvailable {
+			continue // withdrawn the next time the board is dealt
+		}
 		v := ContractView{
 			Number: i + 1, Work: e.missionWork(m), Target: e.serverName(m.Target),
 			Reward: m.Reward, Reputation: m.ReputationRequired, Person: m.Person,
@@ -252,10 +282,21 @@ func (e *Env) contractViews(run *store.Run, missions []store.Mission, planted []
 				v.Address = s.IP.String()
 			}
 			v.Left = e.missionLeft(m, run)
+			// Its file gone, a contract not done by then is withdrawn as soon
+			// as the player comes to it; one done in time is still paid.
+			if lapsed {
+				done, _, err := e.missionDone(ctx, run, m, i+1)
+				if err != nil {
+					return nil, err
+				}
+				if !done {
+					v.Left = "withdrawn by the client"
+				}
+			}
 			yours = append(yours, v)
 		}
 	}
-	return append(append([]ContractView{}, offered...), yours...)
+	return append(append([]ContractView{}, offered...), yours...), nil
 }
 
 // withinReach reports whether anything on the board can be taken on by a
@@ -345,6 +386,14 @@ func (e *Env) drawIn(run *store.Run, dice *rand.Rand, st boardState, band diffic
 					if w != now {
 						changes = append(changes, change{server: s, file: f, field: field.Name, value: w})
 					}
+				}
+			}
+		}
+		// What the owner wrote today is work for the week it is kept.
+		if !st.day.IsZero() {
+			for _, d := range s.Daily {
+				if f := d.On(st.day); f.Sensitive && !st.gone[s.ID+"\x00"+f.Path] {
+					pool = append(pool, candidate{server: s, file: f})
 				}
 			}
 		}
@@ -439,7 +488,10 @@ func (e *Env) missions(ctx context.Context, c cmd) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
-	views := e.contractViews(c.run, missions, planted)
+	views, err := e.contractViews(ctx, c.run, missions, planted)
+	if err != nil {
+		return Result{}, err
+	}
 	number, work, pays := 0, 0, 0
 	for _, v := range views {
 		number = max(number, len(fmt.Sprint(v.Number)))
@@ -580,6 +632,21 @@ func (e *Env) missionCmd(ctx context.Context, c cmd) (Result, error) {
 		return errorResult(fmt.Sprintf("There is no contract %d. `missions` lists them.", number)), nil
 	}
 	m := missions[number-1]
+
+	// A contract on a file its owner no longer keeps is withdrawn, whatever
+	// the player came to do with it — unless it was done in time and they
+	// came to hand it in.
+	if e.lapsed(m) {
+		done := false
+		if strings.ToLower(c.args[0]) == "submit" && m.State == store.MissionAccepted && !outOfTime(m, c.run) {
+			if done, _, err = e.missionDone(ctx, c.run, m, number); err != nil {
+				return Result{}, err
+			}
+		}
+		if !done {
+			return e.withdraw(ctx, c, m)
+		}
+	}
 
 	switch strings.ToLower(c.args[0]) {
 	case "accept":
@@ -725,8 +792,9 @@ func (e *Env) missionDone(ctx context.Context, run *store.Run, m store.Mission, 
 				m.File, m.File, e.serverName(m.Target)), nil
 		}
 		// The file has to be gone when the contract is handed in, and a day
-		// of play after it was destroyed its owner has it back.
-		if d.Back {
+		// of play after it was destroyed its owner has it back — unless the
+		// owner no longer keeps it at all.
+		if d.Back && !e.lapsed(m) {
 			return false, fmt.Sprintf("%s is back: its owner put it back from a backup. `rm %s` on %s, with root.",
 				m.File, m.File, e.serverName(m.Target)), nil
 		}
@@ -799,6 +867,40 @@ func (e *Env) missionDone(ctx context.Context, run *store.Run, m store.Mission, 
 			m.Evidence, m.Person, money(evidencePrice(m)), number), nil
 	}
 	return false, "Nobody knows what that contract wanted.", nil
+}
+
+// lapsed reports whether a contract still open names a file its owner no
+// longer keeps: a daily file older than a week of the game's clock.
+func (e *Env) lapsed(m store.Mission) bool {
+	if (m.State != store.MissionAvailable && m.State != store.MissionAccepted) ||
+		(m.Kind != MissionSteal && m.Kind != MissionDestroy) {
+		return false
+	}
+	s, ok := e.World.ServerByID(m.Target)
+	if !ok {
+		return false
+	}
+	return !slices.ContainsFunc(e.worldFiles(s), func(f world.File) bool { return f.Path == m.File })
+}
+
+// withdraw closes a contract on a file its owner no longer keeps: its client
+// takes it back, and nothing is held against the player.
+func (e *Env) withdraw(ctx context.Context, c cmd, m store.Mission) (Result, error) {
+	err := e.Store.WithdrawMission(ctx, c.run.ID, m.ID)
+	if errors.Is(err, store.ErrMissionMoved) {
+		return errorResult("That contract is not on the board."), nil
+	}
+	if err != nil {
+		return Result{}, err
+	}
+	if err := e.refillBoard(ctx, c.p.AccountID); err != nil {
+		return Result{}, err
+	}
+	return Result{Changed: true, Lines: []Line{{
+		Text: fmt.Sprintf("The client withdrew it: %s is not on %s any more. Nothing is held against you.",
+			m.File, e.serverName(m.Target)),
+		Kind: KindError,
+	}}}, nil
 }
 
 // outOfTime reports whether a contract held has run past its deadline on the

@@ -5,6 +5,7 @@ package game
 import (
 	"context"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 
@@ -40,6 +41,15 @@ func TestTheShippedFirstBoardShowsEveryKind(t *testing.T) {
 					run.ID, i+1, m.Kind, m.ReputationRequired, want)
 			}
 		}
+		// What an owner writes every day changes with the day, and a new
+		// agent's first board is the one the handbook and the browser tests
+		// count on: its theft and its destruction name files of the catalogue.
+		for _, m := range missions[:2] {
+			s, ok := w.ServerByID(m.Target)
+			if !ok || !slices.ContainsFunc(s.Files, func(f world.File) bool { return f.Path == m.File }) {
+				t.Errorf("run %d: the first board's %s names %s on %s, not a file of the catalogue", run.ID, m.Kind, m.File, m.Target)
+			}
+		}
 		if m := missions[3]; m.Target != "meridian-branch" || m.Person != "Edwin Marr" || m.Evidence != "cash-count.xls" {
 			t.Errorf("run %d: the frame is %s with %s on %s", run.ID, m.Person, m.Evidence, m.Target)
 		}
@@ -70,6 +80,30 @@ func TestEveryShippedProgramIsSetToWork(t *testing.T) {
 			t.Errorf("%s is used by `%s`, which is no command", sw.ID, line)
 		case !opens && !used && !byItself[sw.ID]:
 			t.Errorf("%s opens no layer, no command uses it, and it is not one that works by itself", sw.ID)
+		}
+	}
+}
+
+// TestEveryShippedOwnerWithSecretsWritesADailyFile: in the world that ships,
+// every server that is not a public service and keeps a sensitive file also
+// writes one a day, which the board can offer as work.
+func TestEveryShippedOwnerWithSecretsWritesADailyFile(t *testing.T) {
+	w, err := world.Load(os.DirFS("../../data/world"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range w.Servers {
+		secrets := slices.ContainsFunc(s.Files, func(f world.File) bool { return f.Sensitive })
+		if s.Type().Public() || !secrets {
+			continue
+		}
+		if len(s.Daily) == 0 {
+			t.Errorf("%s keeps sensitive files and writes none a day", s.ID)
+		}
+		for _, d := range s.Daily {
+			if !d.Sensitive {
+				t.Errorf("%s writes %s a day, which is not sensitive, so no contract asks for it", s.ID, d.Path)
+			}
 		}
 	}
 }
