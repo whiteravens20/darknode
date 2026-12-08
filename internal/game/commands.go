@@ -113,6 +113,7 @@ func init() {
 		{name: "log", usage: "log [wipe]", summary: "the lines you left here, and how to clear them", needConn: true, run: (*Env).logCmd},
 		{name: "ls", usage: "ls", summary: "the files on the server you are on", needConn: true, run: (*Env).ls},
 		{name: "cat", usage: "cat <path>", summary: "read a file", needConn: true, run: (*Env).cat},
+		{name: "decrypt", usage: "decrypt <path>", summary: "make an encrypted file readable", needConn: true, run: (*Env).decrypt},
 		{name: "cp", usage: "cp <path>", summary: "copy a file to your gateway", needConn: true, run: (*Env).cp},
 		{name: "rm", usage: "rm <path>", summary: "destroy a file", needConn: true, run: (*Env).rm},
 		{name: "edit", usage: "edit <path> <field>=<value>", summary: "change a field of a record", needConn: true, run: (*Env).edit},
@@ -633,6 +634,9 @@ func (e *Env) ls(ctx context.Context, c cmd) (Result, error) {
 		if f.Encrypted {
 			marks = append(marks, "encrypted")
 		}
+		if f.Decrypted {
+			marks = append(marks, "decrypted by you")
+		}
 		if !f.Readable {
 			marks = append(marks, "needs root")
 		}
@@ -670,7 +674,7 @@ func (e *Env) cat(ctx context.Context, c cmd) (Result, error) {
 			return errorResult("Not without root here. Open the password layer first."), nil
 		}
 		if f.Encrypted {
-			return errorResult("The file is encrypted. A Decrypter has to be run against it first."), nil
+			return errorResult(fmt.Sprintf("The file is encrypted. `decrypt %s` sets a Decrypter to work on it.", f.Path)), nil
 		}
 		// Reading what needed root is an act against the server, so it is
 		// one of the things that starts a trace. Reading what a public

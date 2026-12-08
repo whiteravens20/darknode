@@ -741,6 +741,35 @@ func (s *Store) DeletedFiles(ctx context.Context, runID int64, server string) (m
 	return out, rows.Err()
 }
 
+// MarkDecrypted writes down that the run decrypted a file on a server: for the
+// run alone, it reads plain from then on.
+func (s *Store) MarkDecrypted(ctx context.Context, runID int64, server, path string, at time.Time) error {
+	_, err := s.pool.Exec(ctx, `INSERT INTO run_file (run_id, server, path, decrypted_at)
+		VALUES ($1, $2, $3, $4)
+		ON CONFLICT (run_id, server, path) DO UPDATE SET decrypted_at = $4`,
+		runID, server, path, at)
+	return err
+}
+
+// DecryptedFiles returns the paths this run has decrypted on one server.
+func (s *Store) DecryptedFiles(ctx context.Context, runID int64, server string) (map[string]bool, error) {
+	rows, err := s.pool.Query(ctx, `SELECT path FROM run_file
+		WHERE run_id = $1 AND server = $2 AND decrypted_at IS NOT NULL`, runID, server)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]bool{}
+	for rows.Next() {
+		var path string
+		if err := rows.Scan(&path); err != nil {
+			return nil, err
+		}
+		out[path] = true
+	}
+	return out, rows.Err()
+}
+
 // GoneFiles returns every file this run has destroyed, keyed by server and
 // path, so that nothing offers work on something that is not there any more.
 func (s *Store) GoneFiles(ctx context.Context, runID int64) (map[string]bool, error) {

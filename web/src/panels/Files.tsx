@@ -254,6 +254,7 @@ function FileRow({
   const marks = [
     file.sensitive && 'sensitive',
     file.encrypted && 'encrypted',
+    file.decrypted && 'decrypted by you',
     !file.readable && 'needs root',
     file.on_gateway && 'on your gateway',
     file.planted && 'planted by you',
@@ -267,6 +268,9 @@ function FileRow({
       <p className="text-xs text-neutral-400">{marks.length > 0 ? marks.join(' · ') : 'plain'}</p>
       <div className="mt-1 flex flex-wrap items-center gap-2">
         {file.readable && !file.encrypted && <PanelButton onClick={onRead}>Read</PanelButton>}
+        {file.readable && file.encrypted && (
+          <PanelButton onClick={() => onCommand(`decrypt ${file.path}`)}>Decrypt</PanelButton>
+        )}
         {file.readable && !file.on_gateway && !file.planted && (
           <PanelButton onClick={() => onCommand(`cp ${file.path}`)}>
             Copy to your gateway

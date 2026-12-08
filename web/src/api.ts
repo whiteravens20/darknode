@@ -157,6 +157,8 @@ export interface FileEntry {
   edited_at: string | null;
   /** planted says it is evidence this run planted. */
   planted: boolean;
+  /** decrypted says this run decrypted it, so that it reads plain now. */
+  decrypted: boolean;
 }
 
 /** LogLine is one line this run left in a server's log. */

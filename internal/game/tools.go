@@ -65,6 +65,64 @@ type running struct {
 	work, done float64
 	// wipe is set for the LogWiper, which clears lines as it goes.
 	wipe *wiping
+	// decrypt is the path the Decrypter works on, empty for anything else.
+	decrypt string
+}
+
+// decryptWork is the processor time a file takes to decrypt, in MHz·seconds.
+func decryptWork(sizeMB int) float64 {
+	return float64(sizeMB) * DecryptMB.Seconds() * CPURef
+}
+
+// StartDecrypt sets the Decrypter to work on a file of the server the player
+// is connected to. It takes a share of the processor and a place in memory
+// like any program, reaches only so far as its version does, and asks a lot
+// of the gateway.
+func (e *Engine) StartDecrypt(account int64, run *store.Run, sw *world.Software, version int, path string, sizeMB int) (*running, error) {
+	v, ok := sw.Version(version)
+	if !ok {
+		return nil, ErrToolNotInstalled
+	}
+	g := run.Gateway
+	if v.CPUMHz > g.CPUMHz {
+		return nil, ErrNotEnoughCPU
+	}
+	if v.RAMMB > g.RAMMB {
+		return nil, ErrNotEnoughRAM
+	}
+	e.mu.Lock()
+	r := e.live[account]
+	if r == nil || r.conn == nil {
+		e.mu.Unlock()
+		return nil, ErrNoConnection
+	}
+	conn := r.conn
+	if !v.Reaches(conn.Target.Security) {
+		e.mu.Unlock()
+		return nil, ErrToolTooWeak
+	}
+	for _, t := range conn.tools {
+		if t.Software == sw.ID {
+			e.mu.Unlock()
+			return nil, ErrToolRunning
+		}
+	}
+	if len(conn.tools) >= maxParallel(g) {
+		e.mu.Unlock()
+		return nil, ErrTooManyTools
+	}
+	tool := &running{
+		Software: sw.ID, Version: version, Name: sw.Name,
+		work: decryptWork(sizeMB), decrypt: path,
+	}
+	conn.tools = append(conn.tools, tool)
+	conn.reported = e.env.Now()
+	view := conn.viewWithCPU(conn.cpuMHz)
+	started := *tool
+	e.mu.Unlock()
+
+	e.out.Publish(account, DeltaConnection, ConnectionDelta{Connection: view})
+	return &started, nil
 }
 
 // wiping is the LogWiper's job on a connection: the run's lines on the server,

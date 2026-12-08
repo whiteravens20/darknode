@@ -213,6 +213,14 @@ servers:
           on your gateway until you delete it: `gateway` lists it, and
           `gateway rm <path>` deletes a copy.
 
+          An encrypted file cannot be read as it is. `decrypt <path>` sets a
+          Decrypter to work on it, with root: the bigger the file, the longer
+          it takes, and the trace runs while it does. It wants a faster
+          processor and more memory than a gateway starts with, and its
+          versions reach as far as those of the programs that break in. What
+          it decrypts reads plain for you from then on, and the server writes
+          down that it was done.
+
           Some files are records: `cat` shows their fields under what they
           say. `edit <path> <field>=<value>` writes a new value into one, with
           root and no program; put the value in double quotes when it has a

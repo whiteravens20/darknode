@@ -38,6 +38,8 @@ type FileView struct {
 	EditedAt *time.Time `json:"edited_at"`
 	// Planted says it is evidence this run planted.
 	Planted bool `json:"planted"`
+	// Decrypted says this run decrypted it.
+	Decrypted bool `json:"decrypted"`
 }
 
 // LogLineView is one line this run left in a server's log, as the log shows
@@ -121,6 +123,7 @@ func (e *Env) filesOn(ctx context.Context, run *store.Run, s *world.Server, root
 		v := FileView{
 			Path: f.Path, SizeMB: f.SizeMB, Sensitive: f.Sensitive, Encrypted: f.Encrypted,
 			Readable: readable(s, root, f.File), OnGateway: !f.Planted && copied[f.Path], Planted: f.Planted,
+			Decrypted: f.Decrypted,
 		}
 		if at, ok := edited[f.Path]; ok && !f.Planted {
 			v.EditedAt = &at

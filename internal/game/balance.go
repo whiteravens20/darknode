@@ -53,6 +53,12 @@ const (
 // gateway: a probe asks the server, and the server takes its time.
 const ProbeTime = 2 * time.Second
 
+// DecryptMB is how long the Decrypter takes over a megabyte of a file, on the
+// processor the balance is measured at and with nothing else running. Like
+// every program it goes faster on a faster processor; its version decides
+// which servers it reaches.
+const DecryptMB = 4 * time.Second
+
 // WipeLine is how long the LogWiper takes over one line of a log, on the
 // processor the balance is measured at and with nothing else running. Like
 // every program it goes faster on a faster processor, and its version changes

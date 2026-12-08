@@ -23,6 +23,7 @@ const (
 	ActionDelete  = "DELETE"
 	ActionEdit    = "EDIT"
 	ActionPlant   = "PLANT"
+	ActionDecrypt = "DECRYPT"
 )
 
 // logWiper is the program that clears a log, and its version decides how

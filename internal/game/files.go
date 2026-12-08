@@ -312,6 +312,9 @@ type seen struct {
 	world.File
 	// Planted is set for evidence this run planted.
 	Planted bool
+	// Decrypted is set for a file this run decrypted, which reads plain for
+	// it from then on.
+	Decrypted bool
 }
 
 // filesOnServer are the files on a server as this run sees them, by path: the
@@ -322,10 +325,18 @@ func (e *Env) filesOnServer(ctx context.Context, run *store.Run, s *world.Server
 	if err != nil {
 		return nil, err
 	}
+	decrypted, err := e.Store.DecryptedFiles(ctx, run.ID, s.ID)
+	if err != nil {
+		return nil, err
+	}
 	var out []seen
 	for _, f := range s.Files {
 		if _, deleted := gone[f.Path]; !deleted {
-			out = append(out, seen{File: f})
+			// A file the run decrypted reads plain, for the run alone.
+			if decrypted[f.Path] {
+				f.Encrypted = false
+			}
+			out = append(out, seen{File: f, Decrypted: decrypted[f.Path]})
 		}
 	}
 	planted, err := e.Store.PlantedEvidence(ctx, run.ID)

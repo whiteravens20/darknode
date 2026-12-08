@@ -208,6 +208,10 @@ func (e *Engine) tick(ctx context.Context, dt time.Duration, now time.Time) {
 			delete(cleaned, f.account)
 			continue
 		}
+		if f.tool.decrypt != "" {
+			e.decryptDone(ctx, f)
+			continue
+		}
 		if f.tool.Layer != LayerPassword {
 			continue
 		}
@@ -335,6 +339,50 @@ func (e *Engine) wipeDone(ctx context.Context, f finishedTool) {
 	if !standing {
 		e.BreakTrail(f.account, f.server)
 	}
+	e.publishRun(ctx, f.account)
+}
+
+// decryptDone writes down that the run decrypted a file, and the line the
+// server keeps of it, and tells the player. A file destroyed while the
+// Decrypter worked on it took the work with it.
+func (e *Engine) decryptDone(ctx context.Context, f finishedTool) {
+	name := f.server
+	if s, ok := e.env.World.ServerByID(f.server); ok {
+		name = s.Name
+	}
+	gone, err := e.env.Store.DeletedFiles(ctx, f.runID, f.server)
+	if err != nil {
+		if ctx.Err() == nil {
+			e.log.Error("read the files a Decrypter finished on", "run", f.runID, "server", f.server, "err", err)
+		}
+		return
+	}
+	if _, destroyed := gone[f.tool.decrypt]; destroyed {
+		e.out.Publish(f.account, DeltaAlert, AlertDelta{
+			Text: fmt.Sprintf("Decrypter v%d came to nothing: %s was destroyed while it worked.", f.tool.Version, f.tool.decrypt),
+			Kind: KindError,
+		})
+		return
+	}
+	if err := e.env.Store.MarkDecrypted(ctx, f.runID, f.server, f.tool.decrypt, f.at); err != nil {
+		if ctx.Err() == nil {
+			e.log.Error("write down a decrypted file", "run", f.runID, "path", f.tool.decrypt, "err", err)
+		}
+		return
+	}
+	// Decrypting is an act against the server, and like a copy it goes in
+	// the log once it is done.
+	if err := e.env.Store.AddLogs(ctx, f.runID, []store.LogEntry{{
+		Server: f.server, HopIndex: 0, WorldTime: e.env.Clock.Now(f.at),
+		Action: ActionDecrypt, SourceIP: f.source, Severity: severityOf(ActionDecrypt, false),
+	}}); err != nil && ctx.Err() == nil {
+		e.log.Error("write down a decryption in the log", "run", f.runID, "err", err)
+	}
+	e.out.Publish(f.account, DeltaAlert, AlertDelta{
+		Text: fmt.Sprintf("Decrypter v%d finished: %s on %s reads plain now.", f.tool.Version, f.tool.decrypt, name),
+		Kind: KindOK,
+	})
+	// The file reads plain in the panel, and the log has a new line.
 	e.publishRun(ctx, f.account)
 }
 
