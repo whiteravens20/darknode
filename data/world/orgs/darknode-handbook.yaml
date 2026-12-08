@@ -160,6 +160,19 @@ servers:
           a hop it has not reached yet takes the line it was following away.
           The trace stops where it stands and you keep the run. You need root
           on that hop already; there is no time to win it then.
+
+          Not every line in a log is yours: somebody else's visits stand in
+          some logs too, and `log` numbers every line. `log edit <#> <ip>`
+          sets LogEditor to make one say it came from another address, about
+          a second a line, yours or anybody's. An investigation follows where
+          the lines say they came from. Send every line of yours on a machine
+          somewhere you never were and the walk back ends there, as at a
+          cleared log; point them at a relay further back along your own
+          route and it only skips the ones between. The first version leaves
+          the change showing, and whoever can read what the first LogWiper
+          leaves sees through it and follows the route as it was. The second
+          and the third leave no mark, and like the programs that break in,
+          each version reaches better-defended machines.
       - path: /help/after.txt
         size_mb: 1
         content: |
@@ -244,6 +257,14 @@ servers:
           place that counts, and finding where those are is your part of the
           work. A piece put in the wrong place is used up; another costs a
           quarter of the fee: `mission evidence <#>`.
+
+          Some clients want a log to tell another story. A contract to plant
+          a trail names somebody else's server: a line of yours in the
+          target's log has to say it came from there. A contract to clear one
+          names an address: none of the lines in the target's log may lead
+          back to it any more. Both are work for a LogEditor, on
+          better-defended servers only, and like the rest they count only if
+          done after you took the contract on.
 
           Harder work asks for a name you have earned, and pays for it. A
           contract with a deadline counts it in the time you spend playing, not
