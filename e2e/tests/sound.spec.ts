@@ -82,7 +82,7 @@ test('the game is heard, and can be silenced', async ({ page }) => {
     await field.click();
     await page.keyboard.type('whoami');
     expect((await heard(page)).filter((t) => t === KEY).length).toBeGreaterThanOrEqual(6);
-    await panel.getByRole('tab', { name: 'Map' }).click();
+    await panel.getByRole('tab', { name: 'Bank' }).click();
     expect(await heard(page)).toContain(CLICK);
     await field.fill('');
   });
@@ -121,7 +121,7 @@ test('the game is heard, and can be silenced', async ({ page }) => {
     await forget(page);
     await field.click();
     await page.keyboard.type('help');
-    await panel.getByRole('tab', { name: 'Map' }).click();
+    await panel.getByRole('tab', { name: 'Bank' }).click();
     expect(await heard(page)).toEqual([]);
 
     await page.reload();

@@ -1,27 +1,64 @@
 // Copyright (C) 2026 White Ravens. AGPL-3.0-only with an additional term; see LICENSE and NOTICE.
 
-import { type KeyboardEvent, useState } from 'react';
+import {
+  type CSSProperties,
+  type KeyboardEvent,
+  type ReactNode,
+  useEffect,
+  useRef,
+  useState,
+} from 'react';
 import type { KnownServer, RunState, ServerRef } from '../api';
+import { Icon } from '../icons/Icon';
 import { ServerCard } from './Servers';
-import { type Command, Note, PanelButton } from './ui';
+import { type Command, PanelButton } from './ui';
+
+/** The grid goes on past the world's edges, to fill a pane of any shape. */
+const GRID = Array.from({ length: 41 }, (_, i) => i * 10 - 150);
+
+/** A point on the screen, in pixels from the top left of the map. */
+interface Point {
+  x: number;
+  y: number;
+}
+
+/** Size is the width and height of the drawing on the screen. */
+interface Size {
+  w: number;
+  h: number;
+}
 
 /**
- * MapPanel draws the servers the run knows where the world puts them, the
- * route the next connection takes, and the connection when one is up. A
- * server is picked by clicking it, and what can be done with it is below the
- * map, as in the list of servers.
+ * onScreen turns a place in the world (0 to 100 each way) into a point on the
+ * screen. The world is drawn as a square as large as the drawing allows, in
+ * its middle, as the SVG draws a viewBox it is told to fit.
  */
-export function MapPanel({
+function onScreen({ x, y }: Point, { w, h }: Size): Point {
+  const scale = Math.min(w, h) / 100;
+  return { x: (w - 100 * scale) / 2 + x * scale, y: (h - 100 * scale) / 2 + y * scale };
+}
+
+/**
+ * MapPane draws the servers the run knows where the world puts them, the
+ * route the next connection takes, and the connection when one is up. It
+ * stands above the terminal, beside the panels. A server is picked by
+ * clicking it, and what can be done with it opens in a card beside its dot,
+ * as in the list of servers; a click on the empty map, the card's own button
+ * or Esc puts the card away. The route is written under the map.
+ *
+ * A click in the pane gives the keyboard back to the command line, as a click
+ * in a panel does.
+ */
+export function MapPane({
   run,
   onCommand,
-  wide,
-  onSpread,
+  onFocusLine,
+  style,
 }: {
   run: RunState;
   onCommand: Command;
-  /** wide says the map is spread over the terminal. */
-  wide: boolean;
-  onSpread: (on: boolean) => void;
+  onFocusLine: () => void;
+  style?: CSSProperties;
 }) {
   const [picked, setPicked] = useState<string | null>(null);
   // The server under the pointer, or with the keyboard on it, is named.
@@ -37,156 +74,339 @@ export function MapPanel({
     gateway,
     ...hops.map((h) => byIP.get(h.ip)).filter((s): s is KnownServer => s !== undefined),
   ];
+  const points = line.map((p) => `${p.x},${p.y}`).join(' ');
   const onRoute = new Set(run.route.map((s) => s.ip));
   // Where the trace stands, when a TraceMeter says it exactly.
   const tracedAt = run.trace?.exact ? run.trace.hop_name : null;
   const selected = picked === null ? undefined : byIP.get(picked);
 
-  const map = (
-    <svg
-      viewBox="0 0 100 100"
-      role="group"
-      aria-label="World map"
-      className={`border border-neutral-800 bg-neutral-950 ${wide ? 'aspect-square h-full shrink-0' : 'w-full'}`}
-    >
-      {Array.from({ length: 9 }, (_, i) => (i + 1) * 10).map((at) => (
-        <g key={at} className="stroke-neutral-900" strokeWidth={0.2}>
-          <line x1={at} y1={0} x2={at} y2={100} />
-          <line x1={0} y1={at} x2={100} y2={at} />
-        </g>
-      ))}
-      {line.length > 1 && (
-        <polyline
-          points={line.map((p) => `${p.x},${p.y}`).join(' ')}
-          fill="none"
-          className="stroke-amber-300"
-          strokeWidth={0.5}
-          strokeDasharray={connection ? undefined : '1.5 1'}
-        />
-      )}
-      <g aria-label="Your gateway">
-        {tracedAt === 'your gateway' && (
-          <circle
-            cx={gateway.x}
-            cy={gateway.y}
-            r={3.4}
-            fill="none"
-            className="stroke-rose-500"
-            strokeWidth={0.5}
-          />
-        )}
-        <rect
-          x={gateway.x - 1.4}
-          y={gateway.y - 1.4}
-          width={2.8}
-          height={2.8}
-          className="fill-emerald-400"
-        />
-        <text
-          x={gateway.x + 2.4}
-          y={gateway.y + 1}
-          fontSize={2.6}
-          pointerEvents="none"
-          className="fill-emerald-300"
-        >
-          you
-        </text>
-      </g>
-      {run.known.map((server) => (
-        <Node
-          key={server.ip}
-          server={server}
-          picked={server.ip === picked}
-          onRoute={onRoute.has(server.ip)}
-          connected={connection?.target.ip === server.ip}
-          traced={tracedAt === server.name}
-          onPoint={(on) => setPointed((now) => (on ? server.ip : now === server.ip ? null : now))}
-          onPick={() => setPicked(server.ip === picked ? null : server.ip)}
-        />
-      ))}
-      {/* The names go over every dot, in a layer of their own: a name never
-          hides under a dot drawn after it, and a dot is only its circle. */}
-      {run.known
-        .filter((s) => s.ip === picked || s.ip === pointed || s.ip === connection?.target.ip)
-        .map((server) => (
-          <text
-            key={server.ip}
-            x={server.x}
-            y={server.y - 3.2}
-            fontSize={2.6}
-            textAnchor={server.x > 70 ? 'end' : server.x < 30 ? 'start' : 'middle'}
-            pointerEvents="none"
-            className="fill-neutral-200"
-          >
-            {server.name}
-          </text>
-        ))}
-    </svg>
-  );
-  // What goes with the map: the legend, the route, and the server picked.
-  const beside = (
-    <>
-      <p className="flex flex-wrap gap-x-3 text-xs text-neutral-500">
-        <span>
-          <span className="text-neutral-600">●</span> not probed
-        </span>
-        <span>
-          <span className="text-neutral-300">●</span> probed
-        </span>
-        <span>
-          <span className="text-emerald-400">●</span> root
-        </span>
-        <span>
-          <span className="text-amber-300">○</span> on your route
-        </span>
-        <span>
-          <span className="text-amber-300">●</span> connected
-        </span>
-      </p>
+  // The size of the drawing on the screen, for the card to find its place.
+  const stage = useRef<HTMLDivElement>(null);
+  const [size, setSize] = useState<Size | null>(null);
+  useEffect(() => {
+    const box = stage.current;
+    if (!box) return;
+    const watch = new ResizeObserver(([entry]) => {
+      if (entry) setSize({ w: entry.contentRect.width, h: entry.contentRect.height });
+    });
+    watch.observe(box);
+    return () => watch.disconnect();
+  }, []);
 
-      <div>
-        <p className="text-xs text-neutral-300">
-          Route:{' '}
+  return (
+    <section
+      aria-label="Map"
+      style={style}
+      onClick={(event) => {
+        if (event.detail > 0) onFocusLine();
+      }}
+      className="flex min-h-[8rem] flex-col overflow-hidden rounded-xl border border-white/[0.06] bg-neutral-900/40"
+    >
+      <div className="flex h-9 shrink-0 items-center gap-2 border-b border-white/5 px-3 text-neutral-400">
+        <Icon name="map-2" />
+        <h2 className="text-xs font-semibold tracking-wide text-neutral-300">Map</h2>
+        <Legend />
+      </div>
+      <div ref={stage} className="relative min-h-0 flex-1">
+        <svg
+          viewBox="0 0 100 100"
+          role="group"
+          aria-label="World map"
+          className="absolute inset-0 size-full bg-[radial-gradient(ellipse_at_center,rgb(16_185_129/0.07),transparent_70%)]"
+        >
+          {/* The empty map: a click on it puts the card away. */}
+          <rect
+            x={-150}
+            y={-150}
+            width={400}
+            height={400}
+            fill="transparent"
+            onClick={() => setPicked(null)}
+          />
+          {GRID.map((at) => (
+            <g key={at} className="stroke-white/[0.045]" strokeWidth={0.2} pointerEvents="none">
+              <line x1={at} y1={-150} x2={at} y2={250} />
+              <line x1={-150} y1={at} x2={250} y2={at} />
+            </g>
+          ))}
+          {line.length > 1 && (
+            <>
+              <polyline
+                points={points}
+                fill="none"
+                className="stroke-amber-300/20"
+                strokeWidth={1.8}
+                strokeLinejoin="round"
+              />
+              <polyline
+                points={points}
+                fill="none"
+                className="stroke-amber-300"
+                strokeWidth={0.5}
+                strokeLinejoin="round"
+                strokeDasharray={connection ? undefined : '1.5 1'}
+              />
+            </>
+          )}
+          <g role="group" aria-label="Your gateway">
+            {tracedAt === 'your gateway' && (
+              <circle
+                cx={gateway.x}
+                cy={gateway.y}
+                r={3.4}
+                fill="none"
+                className="stroke-rose-500"
+                strokeWidth={0.5}
+              />
+            )}
+            <rect
+              x={gateway.x - 2.4}
+              y={gateway.y - 2.4}
+              width={4.8}
+              height={4.8}
+              rx={1.2}
+              className="fill-emerald-400/15"
+            />
+            <rect
+              x={gateway.x - 1.4}
+              y={gateway.y - 1.4}
+              width={2.8}
+              height={2.8}
+              rx={0.5}
+              className="fill-emerald-400"
+            />
+            <text
+              x={gateway.x + 3}
+              y={gateway.y + 1}
+              fontSize={2.6}
+              pointerEvents="none"
+              className="fill-emerald-300"
+            >
+              you
+            </text>
+          </g>
+          {run.known.map((server) => (
+            <Node
+              key={server.ip}
+              server={server}
+              picked={server.ip === picked}
+              onRoute={onRoute.has(server.ip)}
+              connected={connection?.target.ip === server.ip}
+              traced={tracedAt === server.name}
+              onPoint={(on) =>
+                setPointed((now) => (on ? server.ip : now === server.ip ? null : now))
+              }
+              onPick={() => setPicked(server.ip === picked ? null : server.ip)}
+            />
+          ))}
+          {/* The names go over every dot, in a layer of their own: a name never
+              hides under a dot drawn after it, and a dot is only its circle. */}
+          {/* The card of a picked server says its name, so only the server
+              pointed at and the one connected to are named on the map. */}
+          {run.known
+            .filter((s) => s.ip === pointed || s.ip === connection?.target.ip)
+            .map((server) => (
+              <text
+                key={server.ip}
+                x={server.x}
+                y={server.y - 3.2}
+                fontSize={2.6}
+                textAnchor={server.x > 70 ? 'end' : server.x < 30 ? 'start' : 'middle'}
+                pointerEvents="none"
+                className="fill-neutral-100"
+              >
+                {server.name}
+              </text>
+            ))}
+        </svg>
+        {selected && size && (
+          <Card
+            at={onScreen(selected, size)}
+            size={size}
+            servers={run.known.filter((s) => s.ip !== selected.ip).map((p) => onScreen(p, size))}
+            clear={[onScreen(gateway, size)]}
+            label={selected.name}
+            onClose={() => setPicked(null)}
+          >
+            <ServerCard server={selected} run={run} onCommand={onCommand} />
+          </Card>
+        )}
+      </div>
+      <div className="flex min-h-9 shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-t border-white/5 px-3 py-1.5 font-mono text-xs">
+        <span className="font-sans text-[11px] font-semibold tracking-[0.08em] text-neutral-500 uppercase">
+          Route
+        </span>
+        <span className="text-neutral-300">
           {['your gateway', ...run.route.map((s) => s.name), 'the server you connect to'].join(
             ' → ',
           )}
-        </p>
+        </span>
         {run.route.length > 0 && connection === null && (
-          <div className="mt-1">
-            <PanelButton onClick={() => onCommand('bounce clear')}>Clear the route</PanelButton>
-          </div>
+          <PanelButton onClick={() => onCommand('bounce clear')}>Clear the route</PanelButton>
+        )}
+        {!selected && (
+          <span className="ml-auto font-sans text-neutral-500">Pick a server on the map.</span>
         )}
       </div>
+    </section>
+  );
+}
 
-      {selected ? (
-        <div className="border-t border-neutral-900 pt-2">
-          <ServerCard server={selected} run={run} onCommand={onCommand} />
-        </div>
-      ) : (
-        <Note>Pick a server on the map.</Note>
+/** How far the card stands from the dot it belongs to, and from the edges. */
+const GAP = 14;
+const EDGE = 8;
+/** How close to the card a dot may come before the card counts as covering it. */
+const REACH = 10;
+
+/**
+ * place finds where a card of the given size goes for a dot: right beside it,
+ * left, below or above, or out in the empty margin of the drawing on the same
+ * side, always inside the drawing. It takes the place that covers the fewest
+ * servers — so that the ones around the picked one can still be clicked —
+ * then the fewest of the other points to keep clear, then the one nearest the
+ * dot.
+ */
+function place(dot: Point, card: Size, size: Size, servers: Point[], clear: Point[]): Point {
+  const side = Math.min(size.w, size.h);
+  const left = (size.w - side) / 2;
+  const top = (size.h - side) / 2;
+  const hold = (value: number, most: number) => Math.min(Math.max(value, EDGE), most);
+  const spots = [
+    { x: dot.x + GAP, y: dot.y - card.h / 2 },
+    { x: dot.x - GAP - card.w, y: dot.y - card.h / 2 },
+    { x: dot.x - card.w / 2, y: dot.y + GAP },
+    { x: dot.x - card.w / 2, y: dot.y - GAP - card.h },
+    { x: left + side + GAP, y: dot.y - card.h / 2 },
+    { x: left - GAP - card.w, y: dot.y - card.h / 2 },
+    { x: dot.x - card.w / 2, y: top + side + GAP },
+    { x: dot.x - card.w / 2, y: top - GAP - card.h },
+  ].map((spot) => ({
+    x: hold(spot.x, size.w - card.w - EDGE),
+    y: hold(spot.y, size.h - card.h - EDGE),
+  }));
+  const under = (spot: Point, points: Point[]) =>
+    points.filter(
+      (p) =>
+        p.x > spot.x - REACH &&
+        p.x < spot.x + card.w + REACH &&
+        p.y > spot.y - REACH &&
+        p.y < spot.y + card.h + REACH,
+    ).length;
+  const cost = (spot: Point) => [
+    under(spot, [dot, ...servers]),
+    under(spot, clear),
+    Math.hypot(spot.x + card.w / 2 - dot.x, spot.y + card.h / 2 - dot.y),
+  ];
+  const cheaper = (a: number[], b: number[]) => {
+    const at = a.findIndex((value, k) => value !== b[k]);
+    return at >= 0 && (a[at] ?? 0) < (b[at] ?? 0);
+  };
+  return spots.reduce((best, spot) => (cheaper(cost(spot), cost(best)) ? spot : best));
+}
+
+/**
+ * nearest is the point of a card closest to a dot, where the line from the dot
+ * to a card set apart from it ends.
+ */
+function nearest(dot: Point, spot: Point, card: Size): Point {
+  return {
+    x: Math.min(Math.max(dot.x, spot.x), spot.x + card.w),
+    y: Math.min(Math.max(dot.y, spot.y), spot.y + card.h),
+  };
+}
+
+/**
+ * Card holds what can be done with the picked server, beside its dot or, where
+ * that would hide other servers, out in the margin with a line to the dot.
+ * Where it goes depends on its own size, which it measures as it is drawn.
+ */
+function Card({
+  at,
+  size,
+  servers,
+  clear,
+  label,
+  onClose,
+  children,
+}: {
+  at: Point;
+  size: Size;
+  servers: Point[];
+  clear: Point[];
+  label: string;
+  onClose: () => void;
+  children: ReactNode;
+}) {
+  const card = useRef<HTMLElement>(null);
+  const [box, setBox] = useState<Size>({ w: 288, h: 150 });
+  useEffect(() => {
+    const element = card.current;
+    if (!element) return;
+    const watch = new ResizeObserver(() =>
+      setBox({ w: element.offsetWidth, h: element.offsetHeight }),
+    );
+    watch.observe(element);
+    return () => watch.disconnect();
+  }, []);
+  const spot = place(at, box, size, servers, clear);
+  const end = nearest(at, spot, box);
+  const apart = Math.hypot(end.x - at.x, end.y - at.y) > GAP + 4;
+  return (
+    <>
+      {apart && (
+        <svg aria-hidden className="pointer-events-none absolute inset-0 size-full">
+          <line
+            x1={at.x}
+            y1={at.y}
+            x2={end.x}
+            y2={end.y}
+            className="stroke-neutral-400/50"
+            strokeWidth={1}
+            strokeDasharray="3 3"
+          />
+        </svg>
       )}
+      <section
+        ref={card}
+        aria-label={label}
+        style={{ left: spot.x, top: spot.y }}
+        onKeyDown={(event) => {
+          if (event.key === 'Escape') onClose();
+        }}
+        className="absolute w-72 rounded-xl border border-white/10 bg-neutral-900/95 py-3 pr-9 pl-3 font-mono text-sm shadow-2xl shadow-black/60 backdrop-blur"
+      >
+        <button
+          type="button"
+          aria-label="Close"
+          onClick={onClose}
+          className="absolute top-2 right-2 rounded-md p-1 text-neutral-500 hover:bg-white/5 hover:text-neutral-200 focus-visible:outline-2 focus-visible:outline-emerald-400"
+        >
+          <Icon name="x" className="size-3.5" />
+        </button>
+        {children}
+      </section>
     </>
   );
+}
 
-  if (wide) {
-    return (
-      <div className="flex h-full gap-6">
-        {map}
-        <div className="w-80 shrink-0 space-y-3 overflow-y-auto">
-          <PanelButton onClick={() => onSpread(false)}>Back to the terminal (Esc)</PanelButton>
-          {beside}
-        </div>
-      </div>
-    );
-  }
+/** Legend says what the colours on the map mean. */
+function Legend() {
+  const items = [
+    ['bg-neutral-600', 'not probed'],
+    ['bg-neutral-300', 'probed'],
+    ['bg-emerald-400', 'root'],
+    ['border border-amber-300', 'on your route'],
+    ['bg-amber-300', 'connected'],
+  ];
   return (
-    <div className="space-y-3">
-      <div className="flex justify-end">
-        <PanelButton onClick={() => onSpread(true)}>Enlarge</PanelButton>
-      </div>
-      {map}
-      {beside}
-    </div>
+    <p className="ml-auto flex min-w-0 flex-wrap justify-end gap-x-3 overflow-hidden text-[11px] text-neutral-500">
+      {items.map(([dot, label]) => (
+        <span key={label} className="flex items-center gap-1 whitespace-nowrap">
+          <span aria-hidden className={`size-2 rounded-full ${dot}`} />
+          {label}
+        </span>
+      ))}
+    </p>
   );
 }
 
@@ -245,6 +465,15 @@ function Node({
       {/* A target a little bigger than the dot. The two servers closest
           together in the world stand 2.8 apart, so the targets never overlap. */}
       <circle cx={server.x} cy={server.y} r={1.4} fill="transparent" />
+      {(connected || server.root) && (
+        <circle
+          cx={server.x}
+          cy={server.y}
+          r={connected ? 2.6 : 2.1}
+          className={connected ? 'fill-amber-300/20' : 'fill-emerald-400/15'}
+          pointerEvents="none"
+        />
+      )}
       {traced && (
         <circle
           cx={server.x}

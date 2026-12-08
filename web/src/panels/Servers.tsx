@@ -56,7 +56,7 @@ export function ServerCard({
   const onRoute = run.route.some((s) => s.ip === server.ip);
   return (
     <>
-      <div className="flex items-baseline justify-between gap-2">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-2">
         <span className="text-neutral-100">{server.name}</span>
         <span className="shrink-0 text-xs text-neutral-500">{server.ip}</span>
       </div>

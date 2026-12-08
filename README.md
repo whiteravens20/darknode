@@ -33,11 +33,13 @@ somebody else runs.
 
 ## Features
 
-- **Panels to click, and a terminal.** A panel beside the terminal holds the
-  servers you know and a map of where they stand, the connection you are on,
-  the files and the log of the server at the other end, the contracts on offer,
-  your accounts, the programs and what is on your gateway, with buttons for
-  what you would otherwise type; a click shows its command in the terminal.
+- **Panels to click, a map and a terminal.** Panels on the left hold the
+  servers you know, the connection you are on, the files and the log of the
+  server at the other end, the contracts on offer, your accounts, the programs
+  and what is on your gateway, with buttons for what you would otherwise type.
+  On the right a map shows where the servers stand, above the terminal, where
+  a click shows its command. The borders between them can be dragged, and stay
+  where you leave them.
 - **A world shared by everyone on the instance.** The organisations, their
   machines and their files are data files in this repository, the same for
   every player; what you do to the world is yours alone.
@@ -99,12 +101,13 @@ docker compose exec game /darknode invite -n 5
 
 Make an agent, **save the recovery codes it gives you** — they are shown once
 and they are the only way back into the account — and you are at a terminal.
-Once a run starts, a panel beside it shows the servers you know and the
+Once a run starts, panels on the left show the servers you know and the
 connection you are on, with buttons to probe, route through, connect to and
 break into them, and then to read, copy and destroy the files you find, change
 the records among them, plant the evidence a client sends, and clear the log
-behind you. A map draws them where they stand, with your route across it. The
-contracts, the bank and the shop are there too.
+behind you. A map above the terminal draws the servers where they stand, with
+your route across it. The contracts, the bank and the shop are in the panels
+too.
 
 ```
 help              what you can type
@@ -177,8 +180,8 @@ starts, on a clean terminal; a sign-up with an invite on an instance that takes
 only invites; one with the hidden trap field filled in, which is refused; one
 over plain HTTP, which says why no account can be made there; the terminal
 itself, where the keyboard stays in the command line after a command and a
-selection on the screen survives to be copied; and the panel beside it, where a
-click on a server, a layer, a program, a file, the log, a contract or the shop
+selection on the screen survives to be copied; and the panels beside it, where
+a click on a server, a layer, a program, a file, the log, a contract or the shop
 sends the command a player would type, printed in the terminal and kept in its
 history, without taking the keyboard from a line being typed, a file read from
 the panel opens there, a record read there has its fields changed in place, a
@@ -186,9 +189,13 @@ value the server refuses stays in the form with the reason, a change typed in
 the terminal closes what the panel showed, evidence sent with a contract to
 frame somebody is planted from the panel in a directory the player picks, and
 destroying a file, dropping a contract or spending money asks first; and the
-map, which draws the known servers, the route and the connection, names a
-server with the pointer on it, spreads over the terminal and folds back with
-Esc, and where a server is picked with the mouse or the keyboard; and the
+map above the terminal, which draws the known servers, the route and the
+connection, names a server with the pointer on it, and where a server is
+picked with the mouse or the keyboard, its card opening beside it without
+covering any other server and put away with a click on the empty map, its own
+button or Esc; and the borders between the panels, the
+map and the terminal, which move with the mouse or the arrow keys, stop before
+a part gets too small and stay where they were left through a reload; and the
 sounds, made in the browser for keys and buttons, good and bad news and a trace
 coming closer, and silenced by a switch that is kept; and the gateway, where a
 copy stays until it is deleted, which asks first — so a client that asks the

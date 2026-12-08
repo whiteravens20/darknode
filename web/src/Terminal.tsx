@@ -11,6 +11,7 @@ import {
   type RunState,
 } from './api';
 import { CLIENT_COMMANDS, complete, hint } from './complete';
+import { Icon } from './icons/Icon';
 import { RunOver } from './RunOver';
 
 const WELCOME: Line[] = [
@@ -78,7 +79,7 @@ export function Terminal({
   const [historyAt, setHistoryAt] = useState<number | null>(null);
   const [commands, setCommands] = useState<CommandInfo[]>([]);
   const [options, setOptions] = useState<string[]>([]);
-  const bottom = useRef<HTMLDivElement>(null);
+  const screen = useRef<HTMLDivElement>(null);
   const field = useRef<HTMLInputElement>(null);
 
   // How each command is written and what it needs, for completing a line and
@@ -93,10 +94,12 @@ export function Terminal({
   // The newest line stays in sight: after every line printed, and when the
   // screen of a run that is over appears above the lines and takes some of
   // their room — it comes right after the news of the ending, which it would
-  // otherwise push out of view.
+  // otherwise push out of view. Only the lines scroll: the rest of the page
+  // stays where it is.
   const over = state === null ? ended : null;
   useEffect(() => {
-    bottom.current?.scrollIntoView({ block: 'end' });
+    const box = screen.current;
+    if (box) box.scrollTop = box.scrollHeight;
   }, [lines, over]);
 
   // The game says things without being asked — an administrator closing a
@@ -283,7 +286,7 @@ export function Terminal({
 
   return (
     <div
-      className="flex min-h-0 min-w-0 flex-1 cursor-text flex-col bg-neutral-950 p-4 font-mono text-sm"
+      className="flex min-h-[11rem] min-w-0 flex-1 cursor-text flex-col overflow-hidden rounded-xl border border-white/[0.06] bg-black/40 font-mono text-sm"
       onClick={() => {
         // A click brings the keyboard back to the command line, but not the
         // one that ends a selection: that would throw the selected text away
@@ -291,54 +294,63 @@ export function Terminal({
         if (window.getSelection()?.isCollapsed ?? true) field.current?.focus();
       }}
     >
-      {over && <RunOver ended={over} onNewRun={() => send('run new')} />}
-      <div className="min-h-0 flex-1 overflow-y-auto">
-        {lines.map((line, i) => (
-          <div
-            key={i}
-            className={`whitespace-pre-wrap break-words ${kindClass[line.kind ?? ''] ?? 'text-neutral-200'}`}
-          >
-            {line.text || ' '}
-          </div>
-        ))}
-        <div ref={bottom} />
+      <div className="flex h-9 shrink-0 items-center gap-2 border-b border-white/5 px-3 font-sans text-neutral-400">
+        <Icon name="terminal-2" />
+        <h2 className="text-xs font-semibold tracking-wide text-neutral-300">Terminal</h2>
       </div>
-      <form
-        className="mt-2 flex items-center gap-2 border-t border-neutral-800 pt-2"
-        onSubmit={(e) => {
-          e.preventDefault();
-          submit(input);
-        }}
-      >
-        <span aria-hidden className="text-emerald-400">
-          &gt;
-        </span>
-        {/* Never disabled while a command runs: a disabled field loses the
+      <div className="flex min-h-0 flex-1 flex-col p-3">
+        {over && <RunOver ended={over} onNewRun={() => send('run new')} />}
+        <div ref={screen} className="min-h-0 flex-1 overflow-y-auto">
+          {lines.map((line, i) => (
+            <div
+              key={i}
+              className={`whitespace-pre-wrap break-words ${kindClass[line.kind ?? ''] ?? 'text-neutral-200'}`}
+            >
+              {line.text || ' '}
+            </div>
+          ))}
+        </div>
+        <form
+          className="mt-2 flex items-center gap-2 border-t border-white/5 pt-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            submit(input);
+          }}
+        >
+          <span aria-hidden className="text-emerald-400">
+            &gt;
+          </span>
+          {/* Never disabled while a command runs: a disabled field loses the
             keyboard, and the player would have to click back into it. A line
             sent meanwhile waits its turn instead. */}
-        <input
-          ref={field}
-          autoFocus
-          aria-label="Command"
-          aria-busy={busy}
-          className={`flex-1 bg-transparent text-neutral-100 caret-emerald-400 outline-none ${busy ? 'opacity-50' : ''}`}
-          value={input}
-          spellCheck={false}
-          autoComplete="off"
-          onChange={(e) => {
-            setInput(e.target.value);
-            setOptions([]);
-          }}
-          onKeyDown={onKeyDown}
-          aria-describedby="command-hint"
-        />
-      </form>
-      <p
-        id="command-hint"
-        className="mt-1 h-4 overflow-hidden pl-4 text-xs text-ellipsis whitespace-pre text-neutral-500"
-      >
-        {options.length > 0 ? options.join('   ') : <HintText {...hint(input, commands, state)} />}
-      </p>
+          <input
+            ref={field}
+            autoFocus
+            aria-label="Command"
+            aria-busy={busy}
+            className={`flex-1 bg-transparent text-neutral-100 caret-emerald-400 outline-none ${busy ? 'opacity-50' : ''}`}
+            value={input}
+            spellCheck={false}
+            autoComplete="off"
+            onChange={(e) => {
+              setInput(e.target.value);
+              setOptions([]);
+            }}
+            onKeyDown={onKeyDown}
+            aria-describedby="command-hint"
+          />
+        </form>
+        <p
+          id="command-hint"
+          className="mt-1 h-4 overflow-hidden pl-4 text-xs text-ellipsis whitespace-pre text-neutral-500"
+        >
+          {options.length > 0 ? (
+            options.join('   ')
+          ) : (
+            <HintText {...hint(input, commands, state)} />
+          )}
+        </p>
+      </div>
     </div>
   );
 }

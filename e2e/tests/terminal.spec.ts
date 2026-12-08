@@ -57,6 +57,9 @@ test('the keyboard stays in the command line, and the screen can be copied', asy
 
   await test.step('a line of the screen can be selected with the mouse', async () => {
     const heading = page.getByText('STATUS', { exact: true });
+    // The terminal keeps the newest lines in sight; the player scrolls back
+    // to an older one before selecting it.
+    await heading.scrollIntoViewIfNeeded();
     const box = await heading.boundingBox();
     if (!box) throw new Error('the STATUS line is not on the screen');
     await page.mouse.move(box.x + 1, box.y + box.height / 2);

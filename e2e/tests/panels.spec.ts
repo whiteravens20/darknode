@@ -6,7 +6,7 @@ import { ownNetwork } from './instance';
 
 test.use(ownNetwork(7));
 
-// The panel beside the terminal is a set of shortcuts. Every click sends the
+// The panels beside the terminal are a set of shortcuts. Every click sends the
 // command a player would type: it is printed in the terminal and kept in its
 // history, and the server decides what it does exactly as for a typed line.
 test('the panel sends the commands a player would type', async ({ page }) => {
@@ -151,22 +151,17 @@ test('the panel sends the commands a player would type', async ({ page }) => {
     );
   });
 
-  await test.step('the panel can be put away and brought back', async () => {
-    await panel.getByRole('button', { name: 'Hide the panel' }).click();
-    await expect(panel).toBeHidden();
-    await page.getByRole('button', { name: 'Show the panel' }).click();
-    await expect(panel).toBeVisible();
-  });
-
   await test.step('a click in the panel that sends nothing gives the keyboard back too', async () => {
     // Picking a tab sends no command, and the next thing typed still is one.
     await panel.getByRole('tab', { name: 'Connection' }).click();
     await page.keyboard.type('whoami');
     await page.keyboard.press('Enter');
     await expect(screen(page).getByText('> whoami')).toBeVisible();
-    // So does putting the panel away and bringing it back.
-    await panel.getByRole('button', { name: 'Hide the panel' }).click();
-    await page.getByRole('button', { name: 'Show the panel' }).click();
+    // So does a click on an empty part of a panel.
+    await panel.getByRole('tab', { name: 'Bank' }).focus();
+    await expect(field).not.toBeFocused();
+    await panel.getByRole('tabpanel').click({ position: { x: 4, y: 4 } });
+    await expect(field).toBeFocused();
     await page.keyboard.type('help');
     await page.keyboard.press('Enter');
     await expect(screen(page).getByText('> help')).toBeVisible();
