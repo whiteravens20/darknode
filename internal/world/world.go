@@ -154,8 +154,11 @@ type Server struct {
 	Proxy    bool
 	Firewall bool
 	Monitor  bool
-	Location Point
-	Files    []File
+	// Encryption is an encrypted login before every other layer, on the
+	// best-defended servers: its key is as long as the server is strong.
+	Encryption bool
+	Location   Point
+	Files      []File
 	// Daily are the files the server's owner writes every day of the game's
 	// clock.
 	Daily []DailyFile
@@ -168,6 +171,9 @@ type Server struct {
 	// the administrator's key loaded as well.
 	Key *Key
 }
+
+// MinEncrypted is the least security a server with an encrypted login has.
+const MinEncrypted = 7
 
 // Key is a server's private key layer. Root there needs the key loaded after
 // the password, and no program breaks it: the key is a file on the

@@ -61,15 +61,16 @@ type orgFile struct {
 	Faction  Faction    `yaml:"faction"`
 	Location Point      `yaml:"location"`
 	Servers  []struct {
-		ID       string `yaml:"id"`
-		Name     string `yaml:"name"`
-		IP       string `yaml:"ip"`
-		Security int    `yaml:"security"`
-		Proxy    bool   `yaml:"proxy"`
-		Firewall bool   `yaml:"firewall"`
-		Monitor  bool   `yaml:"monitor"`
-		Location *Point `yaml:"location"`
-		Files    []struct {
+		ID         string `yaml:"id"`
+		Name       string `yaml:"name"`
+		IP         string `yaml:"ip"`
+		Security   int    `yaml:"security"`
+		Proxy      bool   `yaml:"proxy"`
+		Firewall   bool   `yaml:"firewall"`
+		Monitor    bool   `yaml:"monitor"`
+		Encryption bool   `yaml:"encryption"`
+		Location   *Point `yaml:"location"`
+		Files      []struct {
 			Path      string `yaml:"path"`
 			SizeMB    int    `yaml:"size_mb"`
 			Encrypted bool   `yaml:"encrypted"`
@@ -326,7 +327,12 @@ func (v *validator) org(w *World, orgIDs map[string]string, file string, of *org
 		}
 		srv := &Server{
 			ID: s.ID, Name: name, IP: ip, Org: org, Security: s.Security,
-			Proxy: s.Proxy, Firewall: s.Firewall, Monitor: s.Monitor, Location: loc,
+			Proxy: s.Proxy, Firewall: s.Firewall, Monitor: s.Monitor, Encryption: s.Encryption, Location: loc,
+		}
+		// Encryption guards only the best-defended servers: its key is as long
+		// as the server is strong, and the shortest is for security 7.
+		if s.Encryption && (s.Security < MinEncrypted || org.Type.Public()) {
+			v.add("%s: encryption is for servers of security %d and up that are not public", at, MinEncrypted)
 		}
 		paths := map[string]bool{}
 		for j, f := range s.Files {

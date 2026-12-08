@@ -185,6 +185,10 @@ func TestLoadReportsManyProblems(t *testing.T) {
 		"a limit after every server": {"software.yaml",
 			strings.Replace(string(base()["software.yaml"].Data), "size_mb: 3, cpu_mhz: 0, ram_mb: 0,", "size_mb: 3, cpu_mhz: 0, ram_mb: 0, reach: 4,", 1),
 			"reaches no further than the version before it"},
+		// An encrypted login is only for the best-defended servers.
+		"encryption below security seven": {"orgs/academy.yaml",
+			strings.Replace(string(base()["orgs/academy.yaml"].Data), "    security: 1\n", "    security: 1\n    encryption: true\n", 1),
+			"encryption is for servers of security 7 and up"},
 		// A newer version that reaches no further says what else it is for.
 		"a version that gives nothing": {"software.yaml",
 			strings.Replace(string(base()["software.yaml"].Data), ", gives: tries more at once", "", 1),
@@ -320,6 +324,21 @@ func TestLoadReportsManyProblems(t *testing.T) {
 				t.Fatalf("error does not mention %q:\n%v", tc.want, err)
 			}
 		})
+	}
+}
+
+// TestAnEncryptedServerLoads: a server of security 7 and up may have an
+// encrypted login.
+func TestAnEncryptedServerLoads(t *testing.T) {
+	fsys := base()
+	bank := strings.Replace(string(fsys["orgs/bank.yaml"].Data), "    security: 6\n", "    security: 7\n    encryption: true\n", 1)
+	fsys["orgs/bank.yaml"] = &fstest.MapFile{Data: []byte(bank)}
+	w, err := Load(fsys)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s, _ := w.ServerByID("central-bank"); !s.Encryption {
+		t.Error("the bank's encryption did not load")
 	}
 }
 
