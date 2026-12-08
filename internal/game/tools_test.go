@@ -767,12 +767,26 @@ func TestTheBrowserHearsWhenRootLapses(t *testing.T) {
 	}
 }
 
-// TestAProgramThatWorksByItselfIsNotRun: a program that opens no layer — the
-// probe, the meter, the Informant — is not set against a server, and `run`
-// says so instead of naming a layer that is not there.
-func TestAProgramThatWorksByItselfIsNotRun(t *testing.T) {
+// TestAProgramThatOpensNoLayerIsNotRun: a program that opens no layer is not
+// set against a server by `run`, which names the command that uses it
+// instead, or says it works by itself when no command does.
+func TestAProgramThatOpensNoLayerIsNotRun(t *testing.T) {
 	env, p, ctx := start(t)
-	if out := say(t, env, p, ctx, "run address_probe"); !strings.Contains(out, "AddressProbe is not run against a server: it works by itself.") {
-		t.Errorf("running the probe:\n%s", out)
+	for _, id := range []string{decrypter, informantTool} {
+		if err := env.Store.InstallSoftware(ctx, mustRun(t, env, p.AccountID).ID, id, 1); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for line, want := range map[string]string{
+		"run address_probe": "AddressProbe is not set to work with `run`: `probe <ip>` uses it.",
+		"run log_wiper":     "LogWiper is not set to work with `run`: `log wipe` uses it.",
+		"run file_copier":   "FileCopier is not set to work with `run`: `cp <path>` uses it.",
+		"run file_shredder": "FileShredder is not set to work with `run`: `rm <path>` uses it.",
+		"run decrypter":     "Decrypter is not set to work with `run`: `decrypt <path>` uses it.",
+		"run informant":     "Informant is not run against a server: it works by itself.",
+	} {
+		if out := say(t, env, p, ctx, line); !strings.Contains(out, want) {
+			t.Errorf("%s:\n%s\nwant %q", line, out, want)
+		}
 	}
 }

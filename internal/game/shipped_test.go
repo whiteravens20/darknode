@@ -5,6 +5,7 @@ package game
 import (
 	"context"
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/whiteravens20/darknode/internal/world"
@@ -41,6 +42,34 @@ func TestTheShippedFirstBoardShowsEveryKind(t *testing.T) {
 		}
 		if m := missions[3]; m.Target != "meridian-branch" || m.Person != "Edwin Marr" || m.Evidence != "cash-count.xls" {
 			t.Errorf("run %d: the frame is %s with %s on %s", run.ID, m.Person, m.Evidence, m.Target)
+		}
+	}
+}
+
+// TestEveryShippedProgramIsSetToWork: every program the shop sells opens a
+// layer, is used by a command that exists, or is one of those that work by
+// themselves — so `run` never tells a player that a program needing a
+// command works by itself.
+func TestEveryShippedProgramIsSetToWork(t *testing.T) {
+	w, err := world.Load(os.DirFS("../../data/world"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	byItself := map[string]bool{traceTool: true, informantTool: true}
+	names := map[string]bool{}
+	for _, c := range commands {
+		names[c.name] = true
+	}
+	for _, sw := range w.Software {
+		_, opens := toolLayer[sw.ID]
+		line, used := toolCommand[sw.ID]
+		switch {
+		case opens && used:
+			t.Errorf("%s both opens a layer and is used by `%s`", sw.ID, line)
+		case used && !names[strings.Fields(line)[0]]:
+			t.Errorf("%s is used by `%s`, which is no command", sw.ID, line)
+		case !opens && !used && !byItself[sw.ID]:
+			t.Errorf("%s opens no layer, no command uses it, and it is not one that works by itself", sw.ID)
 		}
 	}
 }

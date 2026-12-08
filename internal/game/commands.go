@@ -870,6 +870,9 @@ func (e *Env) runTool(ctx context.Context, c cmd) (Result, error) {
 		return e.missingTool(sw.ID), nil
 	}
 	if _, opens := toolLayer[sw.ID]; !opens {
+		if line, used := toolCommand[sw.ID]; used {
+			return errorResult(fmt.Sprintf("%s is not set to work with `run`: `%s` uses it.", sw.Name, line)), nil
+		}
 		return errorResult(fmt.Sprintf("%s is not run against a server: it works by itself.", sw.Name)), nil
 	}
 

@@ -38,6 +38,16 @@ var toolLayer = map[string]Layer{
 	"monitor_mask":    LayerMonitor,
 }
 
+// toolCommand is, for a program that opens no layer, the command that uses
+// it, for `run` to point at. A program in neither map works by itself.
+var toolCommand = map[string]string{
+	probeTool:    "probe <ip>",
+	logWiper:     "log wipe",
+	fileCopier:   "cp <path>",
+	fileShredder: "rm <path>",
+	decrypter:    "decrypt <path>",
+}
+
 // Why a program is refused. The server decides every one of these.
 var (
 	ErrToolNotInstalled = errors.New("the gateway has no such program")
