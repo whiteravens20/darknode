@@ -148,6 +148,38 @@ func (e *Env) OpenInvestigation(ctx context.Context, run *store.Run, target *wor
 	return err == nil, err
 }
 
+// followed is where the trail on a node leads, read from the lines the run
+// left there: to the node they truly came from while any of them still says
+// so — never edited, or edited so carelessly that a careful organisation sees
+// through it — and otherwise to wherever the newest of them now says. It
+// returns the walk's next position, or false where that is nowhere the run
+// went on its way here: an innocent server, an address nobody has, or back
+// along the way already walked.
+func (e *Env) followed(in *store.Investigation, careful bool, lines []store.LogEntry) (int, bool) {
+	var newest *store.LogEntry
+	for i := range lines {
+		l := &lines[i]
+		if l.Wiped() {
+			continue
+		}
+		if !l.Edited() || (careful && l.EditedWith == 1) {
+			return in.Position + 1, true
+		}
+		if newest == nil || l.ID > newest.ID {
+			newest = l
+		}
+	}
+	if newest == nil {
+		return 0, false
+	}
+	for p := in.Position + 1; p <= len(in.Route); p++ {
+		if s, ok := e.World.ServerByID(in.Route[p-1]); ok && s.IP.String() == newest.SourceIP {
+			return p, true
+		}
+	}
+	return 0, false
+}
+
 // investigationOutcome is what one step of a walk did, for the player and for
 // the loop that has to write it down.
 type investigationOutcome struct {
@@ -214,9 +246,16 @@ func (e *Env) StepInvestigation(ctx context.Context, in *store.Investigation, ru
 		return out, nil
 	}
 
-	// The trail stands here, so the walk moves on to the next node and the
-	// penalty for reaching it is weighed.
-	in.Position++
+	// The trail stands here, and leads on where the lines say they came from;
+	// the penalty for reaching that is weighed.
+	to, ok := e.followed(in, competent(origin), lines)
+	if !ok {
+		// A false trail ends where the run never was. Nothing is said: the
+		// player learns as little as from a cleared log.
+		in.State = store.InvestigationStalled
+		return out, nil
+	}
+	in.Position = to
 	reached := in.Position // 1..relays are the relays, relays+1 is the gateway
 	out.by = target.Name
 	if reached <= relays {
