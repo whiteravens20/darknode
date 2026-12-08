@@ -180,15 +180,10 @@ func probeView(s *world.Server) *ProbeView {
 	if p.Public {
 		return p
 	}
-	if s.Proxy {
-		p.Layers = append(p.Layers, string(LayerProxy))
-	}
-	if s.Firewall {
-		p.Layers = append(p.Layers, string(LayerFirewall))
-	}
-	p.Layers = append(p.Layers, string(LayerPassword))
-	if s.Monitor {
-		p.Layers = append(p.Layers, string(LayerMonitor))
+	for _, layer := range allLayers {
+		if hasLayer(s, layer) {
+			p.Layers = append(p.Layers, string(layer))
+		}
 	}
 	return p
 }

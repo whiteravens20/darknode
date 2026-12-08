@@ -74,6 +74,10 @@ const DecryptMB = 4 * time.Second
 // version decides which servers it reaches and whether the change shows.
 const EditLine = time.Second
 
+// KeyLoad is how long loading a private key takes, on the processor the
+// balance is measured at and with nothing else running.
+const KeyLoad = 2 * time.Second
+
 // WipeLine is how long the LogWiper takes over one line of a log, on the
 // processor the balance is measured at and with nothing else running. Like
 // every program it goes faster on a faster processor, and its version changes

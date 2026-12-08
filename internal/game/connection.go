@@ -47,10 +47,11 @@ type Connection struct {
 	// nearest the gateway to the one nearest the target.
 	Route []*world.Server
 	State ConnState
-	// Root says whether the password layer has been opened, which is the
-	// only thing that gives root. A public service needs no break-in to
-	// read what it publishes, but what it marks sensitive still sits behind
-	// root like anywhere else.
+	// Root says whether every layer of the way in has been opened — the
+	// password, and on a server that takes one the private key after it —
+	// which is the only thing that gives root. A public service needs no
+	// break-in to read what it publishes, but what it marks sensitive still
+	// sits behind root like anywhere else.
 	Root bool
 	// open says which of the target's layers have been opened. They belong
 	// to the connection: leaving closes them again, and coming back means
@@ -62,6 +63,9 @@ type Connection struct {
 	// transfer is the file coming down the line, or nil. Only one comes at
 	// a time, and the modem decides how long it takes.
 	transfer *transfer
+	// keyFrom, while the key layer is open, is the online time the key
+	// loaded on it was taken at.
+	keyFrom int64
 	// cpuMHz is the processor the programs share. It is taken when the
 	// connection opens: a gateway is not rebuilt mid-connection.
 	cpuMHz int
@@ -152,8 +156,14 @@ func (e *Engine) Connect(account int64, target *world.Server, run *store.Run) (*
 	if target.Type().Public() {
 		conn.State = StateConnected
 	}
+	// Root held opens the way in again: on a server with a key layer the
+	// key too, for as long as root lasts, which is as long as the key does.
 	if holdsRoot(run, target.ID) {
 		conn.open[LayerPassword] = true
+		if target.Key != nil {
+			conn.open[LayerKey] = true
+			conn.keyFrom = rootFrom(run, target.ID)
+		}
 		conn.Root = true
 	}
 	r.conn = conn
@@ -172,6 +182,17 @@ const RootLasts = 24 * GameHour
 // holdsRoot reports whether the run holds root on a server still.
 func holdsRoot(run *store.Run, server string) bool {
 	return rootLeft(run, server) > 0
+}
+
+// rootFrom is the online time the run's root on a server counts its day
+// from.
+func rootFrom(run *store.Run, server string) int64 {
+	for _, r := range run.Root {
+		if r.Server == server {
+			return r.OpenedExposure
+		}
+	}
+	return 0
 }
 
 // rootLeft is how many seconds of play root on a server has left, 0 for root

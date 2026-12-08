@@ -17,16 +17,21 @@ type Layer string
 
 // The layers, in the order they have to be opened. A monitor stands outside
 // that order: it watches rather than blocks, and masking it is worth doing
-// first because it is what makes a trace fast.
+// first because it is what makes a trace fast. A key comes after the
+// password, on the servers that take one, and no program opens it.
 const (
 	LayerProxy    Layer = "proxy"
 	LayerFirewall Layer = "firewall"
 	LayerPassword Layer = "password"
+	LayerKey      Layer = "key"
 	LayerMonitor  Layer = "monitor"
 )
 
 // entryLayers are the layers that have to be opened in this order.
-var entryLayers = []Layer{LayerProxy, LayerFirewall, LayerPassword}
+var entryLayers = []Layer{LayerProxy, LayerFirewall, LayerPassword, LayerKey}
+
+// allLayers are every layer, in the order a server's are listed.
+var allLayers = []Layer{LayerProxy, LayerFirewall, LayerPassword, LayerKey, LayerMonitor}
 
 // toolLayer says which layer each program opens. A program that is not here
 // does something else — copying a file, clearing a log — and is run the same
@@ -80,6 +85,14 @@ type running struct {
 	decrypt string
 	// edit is set for the LogEditor: the line it changes, and to what.
 	edit *editing
+	// keyFrom is set for the loading of a private key: the online time the
+	// key was taken at.
+	keyFrom int64
+	// rooted says this finishing opened the last layer of the way in, which
+	// is root; rootFrom, on a server with a key layer, is the online time
+	// root's day counts from there.
+	rooted   bool
+	rootFrom *int64
 }
 
 // editing is the LogEditor's job on a connection: one line of the server's
@@ -431,8 +444,18 @@ func hasLayer(s *world.Server, layer Layer) bool {
 		return s.Monitor
 	case LayerPassword:
 		return true
+	case LayerKey:
+		return s.Key != nil
 	}
 	return false
+}
+
+// inside reports whether the layers that give root are open: the password,
+// and on a server that takes one the key after it. The proxy and the
+// firewall only stand in front of the password: shutting them again does not
+// take root back. The caller holds the engine's lock.
+func (c *Connection) inside() bool {
+	return c.open[LayerPassword] && (!c.has(LayerKey) || c.open[LayerKey])
 }
 
 // nextLayer names the layer that has to be opened next, or empty once the way
@@ -455,7 +478,7 @@ func (c *Connection) nextLayer() Layer {
 // the engine's lock.
 func (c *Connection) closeOneLayer() Layer {
 	var open []Layer
-	for _, layer := range []Layer{LayerProxy, LayerFirewall, LayerPassword, LayerMonitor} {
+	for _, layer := range allLayers {
 		if c.has(layer) && c.open[layer] {
 			open = append(open, layer)
 		}
@@ -465,9 +488,7 @@ func (c *Connection) closeOneLayer() Layer {
 	}
 	layer := open[rand.IntN(len(open))]
 	c.open[layer] = false
-	if layer == LayerPassword {
-		c.Root = false
-	}
+	c.Root = c.inside()
 	// A program working on that layer has lost its ground.
 	kept := c.tools[:0]
 	for _, tool := range c.tools {
@@ -510,8 +531,18 @@ func (c *Connection) advanceTools(dt time.Duration, cpuMHz int) (done, cleared [
 				c.open = map[Layer]bool{}
 			}
 			c.open[t.Layer] = true
-			if t.Layer == LayerPassword {
-				c.Root = true
+			if t.Layer == LayerKey {
+				c.keyFrom = t.keyFrom
+			}
+			// The layer that completes the way in is what wins root. On a
+			// server with a key layer root lasts as long as the key: its day
+			// counts from when the key was taken.
+			if !c.Root && c.inside() {
+				c.Root, t.rooted = true, true
+				if c.Target.Key != nil {
+					from := c.keyFrom
+					t.rootFrom = &from
+				}
 			}
 		}
 		done = append(done, t)
@@ -545,7 +576,7 @@ func (c *Connection) toolViews(cpuMHz int) []ToolView {
 // layerViews describes the target's defences and what is open.
 func (c *Connection) layerViews() []LayerView {
 	var out []LayerView
-	for _, layer := range []Layer{LayerProxy, LayerFirewall, LayerPassword, LayerMonitor} {
+	for _, layer := range allLayers {
 		if !c.has(layer) {
 			continue
 		}

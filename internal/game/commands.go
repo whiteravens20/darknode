@@ -114,6 +114,7 @@ func init() {
 		{name: "ls", usage: "ls", summary: "the files on the server you are on", needConn: true, run: (*Env).ls},
 		{name: "cat", usage: "cat <path>", summary: "read a file", needConn: true, run: (*Env).cat},
 		{name: "decrypt", usage: "decrypt <path>", summary: "make an encrypted file readable", needConn: true, run: (*Env).decrypt},
+		{name: "key", usage: "key <path>", summary: "load a private key from your gateway after the password", needConn: true, run: (*Env).keyCmd},
 		{name: "cp", usage: "cp <path>", summary: "copy a file to your gateway", needConn: true, run: (*Env).cp},
 		{name: "rm", usage: "rm <path>", summary: "destroy a file", needConn: true, run: (*Env).rm},
 		{name: "edit", usage: "edit <path> <field>=<value>", summary: "change a field of a record", needConn: true, run: (*Env).edit},
@@ -732,9 +733,22 @@ func (e *Env) cat(ctx context.Context, c cmd) (Result, error) {
 		if err != nil {
 			return Result{}, err
 		}
-		// A read the server wrote down is a new line in its log, which the
-		// panel shows.
-		return Result{Changed: written, Lines: lines}, nil
+		// A file that names a machine gives its address: a staff list with
+		// where people live is how an administrator's own machine is found.
+		var noted []Line
+		for _, s := range f.Reveals {
+			if c.run.Knows(s.ID) {
+				continue
+			}
+			if err := e.Store.LearnServer(ctx, c.run.ID, s.ID); err != nil {
+				return Result{}, err
+			}
+			noted = append(noted, Line{Text: fmt.Sprintf("You note the address of %s: %s.", s.Name, s.IP), Kind: KindOK})
+			written = true
+		}
+		// A read the server wrote down is a new line in its log, and an
+		// address noted a new server in the list, which the panel shows.
+		return Result{Changed: written, Lines: append(noted, lines...)}, nil
 	}
 	return errorResult(fmt.Sprintf("No file at %q. `ls` lists what is here.", c.args[0])), nil
 }

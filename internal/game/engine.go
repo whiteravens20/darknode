@@ -222,13 +222,22 @@ func (e *Engine) tick(ctx context.Context, dt time.Duration, now time.Time) {
 			e.editDone(ctx, f)
 			continue
 		}
-		if f.tool.Layer != LayerPassword {
+		if f.tool.Layer == LayerPassword && !f.tool.rooted {
+			e.keyNeeded(ctx, f)
 			continue
 		}
-		// Root lasts a day of play, and winning it is an act the server
+		if !f.tool.rooted {
+			continue
+		}
+		// Root lasts a day of play — on a server with a key layer, counted
+		// from when the key was taken — and winning it is an act the server
 		// writes down like any other.
-		if err := e.env.Store.GrantRoot(ctx, f.runID, f.server, f.at); err != nil && ctx.Err() == nil {
-			e.log.Error("write down root", "run", f.runID, "server", f.server, "err", err)
+		grant := e.env.Store.GrantRoot(ctx, f.runID, f.server, f.at)
+		if f.tool.rootFrom != nil {
+			grant = e.env.Store.GrantRootFrom(ctx, f.runID, f.server, f.at, *f.tool.rootFrom)
+		}
+		if grant != nil && ctx.Err() == nil {
+			e.log.Error("write down root", "run", f.runID, "server", f.server, "err", grant)
 		}
 		if err := e.env.Store.AddLogs(ctx, f.runID, []store.LogEntry{{
 			Server: f.server, HopIndex: 0, WorldTime: e.env.Clock.Now(f.at),
@@ -399,6 +408,34 @@ func (e *Engine) decryptDone(ctx context.Context, f finishedTool) {
 		Kind: KindOK,
 	})
 	// The file reads plain in the panel, and the log has a new line.
+	e.publishRun(ctx, f.account)
+}
+
+// keyNeeded tells a player who has opened the password of a server with a
+// key layer that root there needs the administrator's private key as well,
+// and where the hunt for it starts: the layer names the machine that keeps
+// the staff list, whose address the player has from then on.
+func (e *Engine) keyNeeded(ctx context.Context, f finishedTool) {
+	s, ok := e.env.World.ServerByID(f.server)
+	if !ok || s.Key == nil {
+		return
+	}
+	if err := e.env.Store.LearnServer(ctx, f.runID, s.Key.Issuer.ID); err != nil {
+		if ctx.Err() == nil {
+			e.log.Error("write down the address a key layer names", "run", f.runID, "err", err)
+		}
+		return
+	}
+	e.out.Publish(f.account, DeltaAlert, AlertDelta{
+		Text: fmt.Sprintf("The password of %s is open, and root needs %s's private key as well: `key <path>` with a copy on your gateway.",
+			s.Name, s.Key.Admin),
+		Kind: KindError,
+	})
+	e.out.Publish(f.account, DeltaAlert, AlertDelta{
+		Text: fmt.Sprintf("  Lost keys go through %s at %s.", s.Key.Issuer.Name, s.Key.Issuer.IP),
+		Kind: KindDim,
+	})
+	// The list of addresses has grown.
 	e.publishRun(ctx, f.account)
 }
 
@@ -622,12 +659,13 @@ func (e *Engine) step(dt time.Duration, now time.Time) ([]finishedTool, []busted
 		case r.trace.admin && progress >= AdminClosesLayer && !r.trace.closedLayer:
 			r.trace.closedLayer = true
 			if r.conn != nil {
+				rooted := r.conn.Root
 				if layer := r.conn.closeOneLayer(); layer != "" {
 					alerts = append(alerts, alert{account,
 						fmt.Sprintf("Somebody on %s noticed and closed the %s again.",
 							r.conn.Target.Name, layer), KindError})
 					connected = append(connected, account)
-					if layer == LayerPassword {
+					if rooted && !r.conn.Root {
 						// Without root on this connection the files that
 						// needed it cannot be read, and the log is shut.
 						stale = append(stale, account)

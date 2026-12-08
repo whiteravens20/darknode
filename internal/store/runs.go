@@ -73,7 +73,9 @@ type Run struct {
 	Root []HeldRoot
 }
 
-// HeldRoot is root a run won on a server, and the online time it was won at.
+// HeldRoot is root a run won on a server, and the online time its day counts
+// from: when it was won, or, on a server with a key layer, when the key that
+// opened it was taken, so that root ends with the key.
 type HeldRoot struct {
 	Server         string
 	OpenedExposure int64
@@ -623,6 +625,17 @@ func (s *Store) GrantRoot(ctx context.Context, runID int64, server string, at ti
 	return err
 }
 
+// GrantRootFrom records root won on a server whose day counts from the given
+// online time, not from now: root opened with a private key ends when the
+// key does.
+func (s *Store) GrantRootFrom(ctx context.Context, runID int64, server string, at time.Time, from int64) error {
+	_, err := s.pool.Exec(ctx, `INSERT INTO run_root (run_id, server, opened_at, opened_exposure)
+		VALUES ($1, $2, $3, $4)
+		ON CONFLICT (run_id, server) DO UPDATE
+		SET opened_at = EXCLUDED.opened_at, opened_exposure = EXCLUDED.opened_exposure`, runID, server, at, from)
+	return err
+}
+
 // RootsLapsing returns those of the given accounts whose active run has root
 // that ran out within the last window seconds of play, lasting as it does
 // for lasts seconds of it: the ones whose list of servers has just changed.
@@ -763,24 +776,30 @@ type GatewayFile struct {
 	Path     string
 	SizeMB   int
 	CopiedAt time.Time
+	// CopiedExposure is the online time the copy was taken at, which says
+	// how long a private key still opens its server; nil for a copy taken
+	// before it was written down.
+	CopiedExposure *int64
 }
 
-// CopyToGateway writes down a copy the player took.
+// CopyToGateway writes down a copy the player took, at the online time the
+// run has played so far. A copy taken again replaces the one before.
 func (s *Store) CopyToGateway(ctx context.Context, runID int64, f GatewayFile) error {
-	_, err := s.pool.Exec(ctx, `INSERT INTO gateway_file (run_id, server, path, size_mb, copied_at)
-		VALUES ($1, $2, $3, $4, $5)
-		ON CONFLICT (run_id, server, path) DO UPDATE SET copied_at = $5`,
+	_, err := s.pool.Exec(ctx, `INSERT INTO gateway_file (run_id, server, path, size_mb, copied_at, copied_exposure)
+		SELECT id, $2, $3, $4, $5, exposure_seconds FROM run WHERE id = $1
+		ON CONFLICT (run_id, server, path) DO UPDATE
+		SET copied_at = EXCLUDED.copied_at, copied_exposure = EXCLUDED.copied_exposure`,
 		runID, f.Server, f.Path, f.SizeMB, f.CopiedAt)
 	return err
 }
 
 // GatewayFiles returns what the run has taken, oldest first.
 func (s *Store) GatewayFiles(ctx context.Context, runID int64) ([]GatewayFile, error) {
-	return collect(ctx, s, `SELECT server, path, size_mb, copied_at FROM gateway_file
+	return collect(ctx, s, `SELECT server, path, size_mb, copied_at, copied_exposure FROM gateway_file
 		WHERE run_id = $1 ORDER BY copied_at, path`, runID,
 		func(row pgx.CollectableRow) (GatewayFile, error) {
 			var f GatewayFile
-			err := row.Scan(&f.Server, &f.Path, &f.SizeMB, &f.CopiedAt)
+			err := row.Scan(&f.Server, &f.Path, &f.SizeMB, &f.CopiedAt, &f.CopiedExposure)
 			return f, err
 		})
 }
