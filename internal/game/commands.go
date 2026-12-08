@@ -109,7 +109,7 @@ func init() {
 		{name: "connect", usage: "connect <ip>", summary: "connect to a server through your route", needRun: true, run: (*Env).connect},
 		{name: "disconnect", usage: "disconnect", summary: "close the connection", needConn: true, run: (*Env).disconnect},
 		{name: "links", usage: "links [page]", summary: "read the register (connect to it first)", needConn: true, run: (*Env).links},
-		{name: "trace", usage: "trace", summary: "how far anybody has got in finding you", needRun: true, run: (*Env).traceCmd},
+		{name: "trace", usage: "trace", summary: "how far the trace on your connection has come", needRun: true, run: (*Env).traceCmd},
 		{name: "log", usage: "log [wipe]", summary: "the lines you left here, and how to clear them", needConn: true, run: (*Env).logCmd},
 		{name: "ls", usage: "ls", summary: "the files on the server you are on", needConn: true, run: (*Env).ls},
 		{name: "cat", usage: "cat <path>", summary: "read a file", needConn: true, run: (*Env).cat},
@@ -671,7 +671,13 @@ func (e *Env) traceCmd(_ context.Context, c cmd) (Result, error) {
 	}
 	tr, exact := live.Trace(c.p.AccountID)
 	if tr == nil {
-		return Result{Lines: []Line{{Text: "Nobody is working out where you are.", Kind: KindOK}}}, nil
+		// Only the trace: an investigation after the player has left is
+		// something only an Informant tells, and saying nobody is looking
+		// would be a lie while one runs.
+		return Result{Lines: []Line{
+			{Text: "No trace on your connection.", Kind: KindOK},
+			{Text: "  What an investigation does after you leave, only an Informant tells you.", Kind: KindDim},
+		}}, nil
 	}
 	return Result{Lines: tr.lines(exact)}, nil
 }

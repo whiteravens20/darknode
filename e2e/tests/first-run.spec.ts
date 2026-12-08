@@ -170,7 +170,7 @@ test('an agent signs up, starts a run, reads it, and comes back to it', async ({
     // way in left to work on.
     await command(page, 'connect 172.16.10.9');
     await command(page, 'trace');
-    await expect(page.getByText(/Nobody is working out where you are/)).toBeVisible();
+    await expect(page.getByText('No trace on your connection.')).toBeVisible();
     await expect(page.getByTitle('Trace')).toBeHidden();
 
     await command(page, 'run pass_breaker');

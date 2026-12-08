@@ -461,6 +461,33 @@ func TestAPenaltySaysWhatItIsFor(t *testing.T) {
 	}
 }
 
+// TestTheTraceCommandSpeaksOnlyOfTheTrace: `trace` knows the trace on a
+// connection and nothing else. With a walk following the player's logs and no
+// trace running, it must not say that nobody is looking: only an Informant
+// tells of an investigation, and the command says so.
+func TestTheTraceCommandSpeaksOnlyOfTheTrace(t *testing.T) {
+	env, _, accounts := engineEnv(t, "agent")
+	e := NewEngine(env, &recorder{}, quietLogger())
+	ctx := context.Background()
+	p := Player{AccountID: accounts[0], Username: "agent"}
+	e.Join(p.AccountID)
+	if _, walk := afterTheBreakIn(t, env, p.AccountID, walkSetup{
+		target: "home-bank", route: []string{"relay-1"}, severity: 2,
+	}); walk == nil {
+		t.Fatal("no walk was opened")
+	}
+	out := say(t, env, p, ctx, "trace")
+	if !strings.Contains(out, "No trace on your connection.") {
+		t.Errorf("trace with no trace running says:\n%s", out)
+	}
+	if strings.Contains(strings.ToLower(out), "nobody") {
+		t.Errorf("trace says nobody is looking while a walk follows the logs:\n%s", out)
+	}
+	if !strings.Contains(out, "only an Informant tells you") {
+		t.Errorf("trace does not say where news of an investigation comes from:\n%s", out)
+	}
+}
+
 // TestTheInformantTellsWhoAndHowFar: without the Informant nothing is said of
 // a walk until it bites; the first version says whose it is, the second also
 // how far back along the route it has come, and a walk that has lost the

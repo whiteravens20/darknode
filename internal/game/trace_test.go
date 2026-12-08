@@ -165,7 +165,7 @@ func TestOnlyAnActAgainstTheServerStartsTheTrace(t *testing.T) {
 	if tr, _ := live.Trace(p.AccountID); tr != nil {
 		t.Error("reading the public register started a trace")
 	}
-	if out := say(t, env, p, ctx, "trace"); !strings.Contains(out, "Nobody is working out") {
+	if out := say(t, env, p, ctx, "trace"); !strings.Contains(out, "No trace on your connection.") {
 		t.Errorf("trace with nothing running:\n%s", out)
 	}
 	// Breaking into a public service for what it keeps behind root is still
