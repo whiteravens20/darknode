@@ -145,14 +145,9 @@ export function ConnectionPanel({ run, onCommand }: { run: RunState; onCommand: 
   );
 }
 
-/** programFor is the newest program on the gateway that opens the layer. */
+/** programFor is the version of the program that opens the layer which `run` would set to work. */
 function programFor(software: Software[], layer: string): Software | undefined {
-  return software
-    .filter((s) => s.opens === layer)
-    .reduce<Software | undefined>(
-      (best, s) => (best && best.version >= s.version ? best : s),
-      undefined,
-    );
+  return software.find((s) => s.opens === layer && s.usable);
 }
 
 /**

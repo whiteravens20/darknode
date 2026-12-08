@@ -5,6 +5,7 @@ package game
 import (
 	"context"
 	"math"
+	"slices"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -303,11 +304,32 @@ func TestAVersionTheGatewayCannotRunLeavesTheOneBeforeIt(t *testing.T) {
 		t.Errorf("beyond the first version, with the second one not runnable:\n%s", out)
 	}
 
+	usable := func() []int {
+		t.Helper()
+		view, err := env.RunState(ctx, p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []int
+		for _, sw := range view.Software {
+			if sw.ID == "pass_breaker" && sw.Usable {
+				out = append(out, sw.Version)
+			}
+		}
+		return out
+	}
+	if got := usable(); !slices.Equal(got, []int{1}) {
+		t.Errorf("the panel is told versions %v of PassBreaker are the one `run` uses, want [1]", got)
+	}
+
 	if _, err := env.Store.BuyRAM(ctx, run.ID, 8192, 0); err != nil {
 		t.Fatal(err)
 	}
 	if out := say(t, env, p, ctx, "run pass_breaker"); !strings.Contains(out, "PassBreaker v2 running") {
 		t.Errorf("with the memory bought:\n%s", out)
+	}
+	if got := usable(); !slices.Equal(got, []int{2}) {
+		t.Errorf("with the memory bought the panel is told %v, want [2]", got)
 	}
 }
 

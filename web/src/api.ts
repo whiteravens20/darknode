@@ -130,6 +130,11 @@ export interface Software {
   opens: string;
   /** reach is the best-defended server this version works on, by security; 0 is every server. */
   reach: number;
+  /**
+   * usable marks the version `run` sets to work: the newest the gateway can
+   * run, or the newest there is when it can run none.
+   */
+  usable: boolean;
 }
 
 /** TargetState is the server the player is connected to, as `ls` and `log` show it. */

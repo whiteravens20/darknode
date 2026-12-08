@@ -315,6 +315,9 @@ type SoftwareView struct {
 	// Reach is the best-defended server this version works on, by its
 	// security level; 0 is every server.
 	Reach int `json:"reach"`
+	// Usable marks the version `run` sets to work: the newest the gateway
+	// can run, or the newest there is when it can run none.
+	Usable bool `json:"usable"`
 }
 
 // Snapshot builds the player's current state.
@@ -395,15 +398,17 @@ func (e *Env) RunState(ctx context.Context, p Player) (*RunView, error) {
 		}
 	}
 	for _, i := range r.Software {
-		name, reach := i.Software, 0
+		name, reach, usable := i.Software, 0, false
 		if sw, ok := e.World.SoftwareByID(i.Software); ok {
 			name = sw.Name
 			if v, ok := sw.Version(i.Version); ok {
 				reach = v.Reach
 			}
+			usable = usableVersion(r, sw) == i.Version
 		}
 		v.Software = append(v.Software, SoftwareView{
 			ID: i.Software, Name: name, Version: i.Version, Opens: string(toolLayer[i.Software]), Reach: reach,
+			Usable: usable,
 		})
 	}
 	// The route and the connection are live: they are the loop's, not the
