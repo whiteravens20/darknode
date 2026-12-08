@@ -86,6 +86,16 @@ servers:
           works on servers up to security four, the second up to seven, the
           third on any. Probe first, and you know which you need.
 
+          Some servers want more than the password: their administrator's
+          private key, loaded after it. No program breaks that layer. Open the
+          password and the server tells you whose key it wants and where its
+          lost keys go — a weaker machine of the same organisation, whose
+          staff list gives away where the administrator works from. The key is
+          a file there: copy it, come back, open the password again, and
+          `key <path>` loads your copy. The administrator has a new key every
+          day of play, so a copy opens the server for that long from when you
+          took it, and root won with it ends with it.
+
           A monitor is not a layer in the way. It makes the trace against you
           much faster, and MonitorMask hides you from it — run it first, and
           let it finish, before you touch anything else.
@@ -257,6 +267,12 @@ servers:
           place that counts, and finding where those are is your part of the
           work. A piece put in the wrong place is used up; another costs a
           quarter of the fee: `mission evidence <#>`.
+
+          A client may want an administrator's private key itself. The
+          contract names the administrator and the machine of their
+          organisation that keeps the staff list; where they keep the key is
+          your part of the work. A copy taken after you took the contract on,
+          that still opens its server, is what counts.
 
           Some clients want a log to tell another story. A contract to plant
           a trail names somebody else's server: a line of yours in the
