@@ -4,6 +4,7 @@ package game
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"time"
 
@@ -39,16 +40,51 @@ type FileView struct {
 	Planted bool `json:"planted"`
 }
 
-// LogLineView is one line this run left in a server's log.
+// LogLineView is one line this run left in a server's log, as the log shows
+// it now. A line the first LogWiper cleared is still there, marked deleted;
+// one the second cleared is gone, and not listed at all; one the third cleared
+// reads as an ordinary entry of the machine's own.
 type LogLineView struct {
 	// When is the world time the line was written.
 	When   time.Time `json:"when"`
 	Action string    `json:"action"`
 	// From is where the connection came from, as the log has it.
 	From string `json:"from"`
-	// Wiped is the version of the LogWiper that cleared the line, 0 while it
-	// stands.
-	Wiped int `json:"wiped"`
+	// State is LineStands, LineDeleted or LineOrdinary.
+	State string `json:"state"`
+}
+
+// What a line of the player's in a log has become.
+const (
+	// LineStands is a line as it was written.
+	LineStands = "stands"
+	// LineDeleted is a line the first LogWiper cleared: its place shows.
+	LineDeleted = "deleted"
+	// LineOrdinary is a line the third LogWiper replaced with an entry of the
+	// machine's own.
+	LineOrdinary = "ordinary"
+)
+
+// ordinaryEntries are the lines a machine writes by itself, which the third
+// LogWiper leaves in place of a player's: nothing about them says the log was
+// touched. An empty source is a member of staff, from inside.
+var ordinaryEntries = []struct{ action, from string }{
+	{"BACKUP", "localhost"},
+	{"ROTATE", "localhost"},
+	{"LOGIN", ""},
+	{"UPDATE", "localhost"},
+	{"CHECK", "localhost"},
+}
+
+// ordinaryEntry is the entry that stands in for a cleared line: chosen by the
+// line's own number, so it reads the same every time the log is shown.
+func ordinaryEntry(id int64) (action, from string) {
+	n := uint64(id)
+	e := ordinaryEntries[n%uint64(len(ordinaryEntries))]
+	if e.from == "" {
+		e.from = fmt.Sprintf("10.%d.%d.%d", 1+n%9, n/9%250, 2+n/7%250)
+	}
+	return e.action, e.from
 }
 
 // readable reports whether a file may be read on a connection to the server:
@@ -122,11 +158,21 @@ func (e *Env) logOn(ctx context.Context, run *store.Run, s *world.Server) ([]Log
 	}
 	out := []LogLineView{}
 	for _, entry := range entries {
-		from := entry.SourceIP
-		if from == "" {
-			from = "your gateway"
+		v := LogLineView{When: entry.WorldTime, Action: entry.Action, From: entry.SourceIP, State: LineStands}
+		if v.From == "" {
+			v.From = "your gateway"
 		}
-		out = append(out, LogLineView{When: entry.WorldTime, Action: entry.Action, From: from, Wiped: entry.WipedWith})
+		switch entry.WipedWith {
+		case 0:
+		case 1:
+			v.Action, v.From, v.State = "", "", LineDeleted
+		case 2:
+			continue
+		default:
+			v.Action, v.From = ordinaryEntry(entry.ID)
+			v.State = LineOrdinary
+		}
+		out = append(out, v)
 	}
 	return out, nil
 }

@@ -118,7 +118,9 @@ test('the panel sends the commands a player would type', async ({ page }) => {
     await panel.getByRole('button', { name: 'Wipe it with LogWiper v1' }).click();
     await expect(screen(page).getByText('> log wipe')).toBeVisible();
     await expect(log.getByRole('cell', { name: 'stands' })).toHaveCount(0);
-    await expect(log.getByRole('cell', { name: 'cleared with v1' }).first()).toBeVisible();
+    // The first LogWiper leaves a mark where each line was.
+    await expect(log.getByRole('cell', { name: 'entry deleted' }).first()).toBeVisible();
+    await expect(log.getByRole('cell', { name: 'ROOT', exact: true })).toHaveCount(0);
     await expect(panel.getByRole('button', { name: 'Wipe it with LogWiper v1' })).toBeHidden();
   });
 

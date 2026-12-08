@@ -6,6 +6,7 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/whiteravens20/darknode/internal/store"
 )
@@ -121,7 +122,7 @@ func TestTheLogIsReadAndClearedWithRoot(t *testing.T) {
 		!strings.Contains(out, "leaves a mark") {
 		t.Errorf("clearing the log:\n%s", out)
 	}
-	if out := say(t, env, p, ctx, "log"); !strings.Contains(out, "cleared with v1") {
+	if out := say(t, env, p, ctx, "log"); !strings.Contains(out, "entry deleted") {
 		t.Errorf("the log after clearing:\n%s", out)
 	}
 	if out := say(t, env, p, ctx, "log wipe"); !strings.Contains(out, "Nothing of yours left") {
@@ -129,6 +130,63 @@ func TestTheLogIsReadAndClearedWithRoot(t *testing.T) {
 	}
 	if out := say(t, env, p, ctx, "log sideways"); !strings.Contains(out, "Usage") {
 		t.Errorf("an invented subcommand:\n%s", out)
+	}
+}
+
+// TestAWipedLineLooksAsItsVersionLeftIt: what the player sees of a cleared
+// line is what the LogWiper that cleared it left behind — the first a line
+// marked deleted, the second nothing at all, the third an ordinary entry of
+// the machine's own — and never which version did it.
+func TestAWipedLineLooksAsItsVersionLeftIt(t *testing.T) {
+	env, _, accounts := engineEnv(t, "agent")
+	ctx := context.Background()
+	run := mustRun(t, env, accounts[0])
+	target, _ := env.World.ServerByID("practice")
+	at := env.Clock.Now(env.Now())
+	var lines []store.LogEntry
+	for i, action := range []string{ActionConnect, ActionRoot, ActionRead, ActionCopy} {
+		lines = append(lines, store.LogEntry{Server: target.ID, WorldTime: at.Add(time.Duration(i) * time.Minute), Action: action})
+	}
+	if err := env.Store.AddLogs(ctx, run.ID, lines); err != nil {
+		t.Fatal(err)
+	}
+	// The oldest first: CONNECT with the first version, ROOT with the second,
+	// READ with the third; COPY stands.
+	for version := 1; version <= 3; version++ {
+		if ok, err := env.Store.WipeOneLog(ctx, run.ID, target.ID, version); err != nil || !ok {
+			t.Fatalf("wiping a line with v%d: %v %v", version, ok, err)
+		}
+	}
+	view, err := env.logOn(ctx, run, target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(view) != 3 {
+		t.Fatalf("the log shows %d lines, want three: %+v", len(view), view)
+	}
+	if v := view[0]; v.State != LineDeleted || v.Action != "" || v.From != "" {
+		t.Errorf("the line the first version cleared shows as %+v", v)
+	}
+	if v := view[1]; v.State != LineOrdinary || v.Action == ActionRead || v.Action == "" {
+		t.Errorf("the line the third version cleared shows as %+v", v)
+	}
+	if v := view[2]; v.State != LineStands || v.Action != ActionCopy {
+		t.Errorf("the line still standing shows as %+v", v)
+	}
+	for range 10 {
+		again, err := env.logOn(ctx, run, target)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if again[1] != view[1] {
+			t.Fatalf("the ordinary entry changed between two looks: %+v, then %+v", view[1], again[1])
+		}
+	}
+	if ok, err := env.Store.WipeOneLog(ctx, run.ID, target.ID, 1); err != nil || !ok {
+		t.Fatalf("wiping the last line: %v %v", ok, err)
+	}
+	if ok, err := env.Store.WipeOneLog(ctx, run.ID, target.ID, 1); err != nil || ok {
+		t.Errorf("a wipe with nothing standing reported %v %v", ok, err)
 	}
 }
 

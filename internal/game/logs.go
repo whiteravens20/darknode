@@ -102,11 +102,14 @@ func (e *Env) logCmd(ctx context.Context, c cmd) (Result, error) {
 	}
 	var rows [][]string
 	for _, entry := range entries {
-		state := "stands"
-		if entry.Wiped > 0 {
-			state = fmt.Sprintf("cleared with v%d", entry.Wiped)
+		what, from, state := entry.Action, entry.From, entry.State
+		switch entry.State {
+		case LineDeleted:
+			what, from, state = "—", "—", "entry deleted"
+		case LineOrdinary:
+			state = "looks ordinary"
 		}
-		rows = append(rows, []string{FormatWorldTime(entry.When), entry.Action, entry.From, state})
+		rows = append(rows, []string{FormatWorldTime(entry.When), what, from, state})
 	}
 	out := Result{Lines: tableLines([]string{"WHEN", "WHAT", "FROM", "STATE"}, KindHead, rows)}
 	out.Lines = append(out.Lines, Line{

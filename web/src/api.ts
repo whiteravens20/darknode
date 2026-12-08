@@ -149,8 +149,12 @@ export interface LogLine {
   when: string;
   action: string;
   from: string;
-  /** wiped is the LogWiper version that cleared it, 0 while it stands. */
-  wiped: number;
+  /**
+   * state is what the line has become: 'stands' as written, 'deleted' where a
+   * first LogWiper left its mark, 'ordinary' where a third left an entry of
+   * the machine's own. A line the second cleared is not listed at all.
+   */
+  state: 'stands' | 'deleted' | 'ordinary';
 }
 
 /** Transfer is a copy on its way to the gateway. */

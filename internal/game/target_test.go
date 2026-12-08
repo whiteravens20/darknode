@@ -126,7 +126,7 @@ func TestThePanelIsToldTheServerItIsOn(t *testing.T) {
 
 	// Clearing the log and leaving are both news to the panel.
 	changed("log wipe")
-	if v, _ := env.RunState(ctx, p); slices.ContainsFunc(v.Target.Log, func(l LogLineView) bool { return l.Wiped == 0 }) {
+	if v, _ := env.RunState(ctx, p); slices.ContainsFunc(v.Target.Log, func(l LogLineView) bool { return l.State == LineStands }) {
 		t.Errorf("a line still stands after the wipe: %+v", v.Target.Log)
 	}
 	changed("disconnect")

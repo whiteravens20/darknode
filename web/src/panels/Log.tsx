@@ -20,7 +20,7 @@ export function LogPanel({ run, onCommand }: { run: RunState; onCommand: Command
     return <Note>Not without root here. The log is not yours to read yet.</Note>;
 
   const wiper = newest(run.software, 'log_wiper');
-  const standing = target.log.some((line) => line.wiped === 0);
+  const standing = target.log.some((line) => line.state === 'stands');
   return (
     <section aria-labelledby="log-heading" className="space-y-2">
       <Heading id="log-heading">Your lines in the log of {connection.target.name}</Heading>
@@ -44,10 +44,24 @@ export function LogPanel({ run, onCommand }: { run: RunState; onCommand: Command
                 <td className="pr-2 text-neutral-500" title={formatWorldTime(line.when)}>
                   {formatWorldTime(line.when).slice(5)}
                 </td>
-                <td className="pr-2">{line.action}</td>
-                <td className="pr-2 text-neutral-400">{line.from}</td>
-                <td className={line.wiped > 0 ? 'text-emerald-400' : 'text-amber-300'}>
-                  {line.wiped > 0 ? `cleared with v${line.wiped}` : 'stands'}
+                <td className="pr-2">{line.state === 'deleted' ? '—' : line.action}</td>
+                <td className="pr-2 text-neutral-400">
+                  {line.state === 'deleted' ? '—' : line.from}
+                </td>
+                <td
+                  className={
+                    line.state === 'stands'
+                      ? 'text-amber-300'
+                      : line.state === 'deleted'
+                        ? 'text-neutral-400'
+                        : 'text-emerald-400'
+                  }
+                >
+                  {line.state === 'stands'
+                    ? 'stands'
+                    : line.state === 'deleted'
+                      ? 'entry deleted'
+                      : 'looks ordinary'}
                 </td>
               </tr>
             ))}

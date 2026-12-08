@@ -270,6 +270,18 @@ func (s *Store) WipeLogs(ctx context.Context, runID int64, server string, versio
 	return tag.RowsAffected(), nil
 }
 
+// WipeOneLog clears the oldest of the run's lines still standing on a server,
+// with the version of the LogWiper given, and reports whether there was one.
+func (s *Store) WipeOneLog(ctx context.Context, runID int64, server string, version int) (bool, error) {
+	tag, err := s.pool.Exec(ctx, `UPDATE run_log SET wiped_with = $3 WHERE id = (
+		SELECT id FROM run_log WHERE run_id = $1 AND server = $2 AND wiped_with = 0
+		ORDER BY world_time, id LIMIT 1 FOR UPDATE)`, runID, server, version)
+	if err != nil {
+		return false, err
+	}
+	return tag.RowsAffected() == 1, nil
+}
+
 // The states an investigation can be in.
 const (
 	// InvestigationRunning is a walk still coming.
