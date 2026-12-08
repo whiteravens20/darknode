@@ -16,6 +16,7 @@ software:
     versions:
       - { version: 1, price: 1500, size_mb: 2, cpu_mhz: 0, ram_mb: 0 }
       - { version: 2, price: 4000, size_mb: 3, cpu_mhz: 0, ram_mb: 0 }
+      - { version: 3, price: 10000, size_mb: 4, cpu_mhz: 0, ram_mb: 0 }
 
   - id: proxy_bypass
     name: ProxyBypass
@@ -23,6 +24,7 @@ software:
     versions:
       - { version: 1, price: 2000, size_mb: 2, cpu_mhz: 0, ram_mb: 0 }
       - { version: 2, price: 5000, size_mb: 3, cpu_mhz: 0, ram_mb: 0 }
+      - { version: 3, price: 12000, size_mb: 4, cpu_mhz: 0, ram_mb: 0 }
 
   - id: monitor_mask
     name: MonitorMask
@@ -56,6 +58,7 @@ software:
     versions:
       - { version: 1, price: 3000, size_mb: 3, cpu_mhz: 3000, ram_mb: 8192 }
       - { version: 2, price: 7000, size_mb: 4, cpu_mhz: 3000, ram_mb: 8192 }
+      - { version: 3, price: 16000, size_mb: 5, cpu_mhz: 3000, ram_mb: 8192 }
 
   - id: address_probe
     name: AddressProbe
