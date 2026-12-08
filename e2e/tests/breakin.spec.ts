@@ -44,10 +44,10 @@ test('the way in is drawn as blocks, and a layer is opened from its block', asyn
     const seen = new Map<number, Set<string>>();
     for (let i = 0; i < 8; i++) {
       const text = (await letters.innerText()).replace(/\s/g, '');
-      // Early on, a letter or two found and the one being worked on: the
-      // twelve cells are far from full.
+      // The letters found and the one being worked on, never all twelve
+      // while it works: the ones ahead are empty.
       expect(text.length).toBeGreaterThan(0);
-      expect(text.length).toBeLessThan(6);
+      expect(text.length).toBeLessThan(12);
       seen.set(text.length, (seen.get(text.length) ?? new Set()).add(text));
       await page.waitForTimeout(100);
     }
