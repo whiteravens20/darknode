@@ -50,7 +50,7 @@ software:
 
   - id: file_shredder
     name: FileShredder
-    description: Removes a sensitive file from a server for good.
+    description: Destroys a sensitive file on a server, until its owner puts it back.
     versions:
       - { version: 1, price: 1200, size_mb: 1, cpu_mhz: 0, ram_mb: 0 }
 

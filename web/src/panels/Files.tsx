@@ -279,7 +279,7 @@ function FileRow({
         {root && (
           <AskFirst
             label="Destroy"
-            question="Destroy it for good?"
+            question="Destroy it? Its owner has it back a day of play later."
             confirm="Destroy"
             onConfirm={() => onCommand(`rm ${file.path}`)}
           />
