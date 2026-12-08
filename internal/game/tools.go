@@ -347,13 +347,18 @@ func (c *Connection) layerReady(layer Layer) error {
 // has reports whether the target has the layer at all. Every server has a
 // password; the rest it has or it has not.
 func (c *Connection) has(layer Layer) bool {
+	return hasLayer(c.Target, layer)
+}
+
+// hasLayer reports whether a server has a layer. Every server has a password.
+func hasLayer(s *world.Server, layer Layer) bool {
 	switch layer {
 	case LayerProxy:
-		return c.Target.Proxy
+		return s.Proxy
 	case LayerFirewall:
-		return c.Target.Firewall
+		return s.Firewall
 	case LayerMonitor:
-		return c.Target.Monitor
+		return s.Monitor
 	case LayerPassword:
 		return true
 	}

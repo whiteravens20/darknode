@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"math/rand/v2"
 	"slices"
 	"strconv"
@@ -59,6 +60,91 @@ type boardState struct {
 	// day is the day of the game's clock whose daily files may be offered,
 	// zero for the first board, which a new agent and the handbook count on.
 	day time.Time
+	// kit, when set, keeps the draw to work the player's programs can do.
+	kit *kit
+}
+
+// kit is what a run's programs can do, as far as the board is concerned: how
+// far each layer in the way opens, and whether what somebody marked
+// sensitive can be taken and destroyed. A version the gateway cannot run
+// opens nothing.
+type kit struct {
+	reach            map[Layer]int
+	copier, shredder bool
+}
+
+// kitOf is what the run's programs can do on its gateway.
+func (e *Env) kitOf(run *store.Run) kit {
+	k := kit{reach: map[Layer]int{}}
+	for _, i := range run.Software {
+		sw, ok := e.World.SoftwareByID(i.Software)
+		if !ok {
+			continue
+		}
+		v, ok := sw.Version(i.Version)
+		if !ok || v.CPUMHz > run.Gateway.CPUMHz || v.RAMMB > run.Gateway.RAMMB {
+			continue
+		}
+		switch sw.ID {
+		case fileCopier:
+			k.copier = true
+		case fileShredder:
+			k.shredder = true
+		}
+		if layer, opens := toolLayer[sw.ID]; opens {
+			reach := v.Reach
+			if reach == 0 {
+				reach = math.MaxInt // every server
+			}
+			k.reach[layer] = max(k.reach[layer], reach)
+		}
+	}
+	return k
+}
+
+// opens reports whether the kit opens every layer in the way into a server.
+// A monitor is not in the way.
+func (k kit) opens(s *world.Server) bool {
+	for _, layer := range entryLayers {
+		if hasLayer(s, layer) && k.reach[layer] < s.Security {
+			return false
+		}
+	}
+	return true
+}
+
+// does reports whether the kit can do a contract's work on its file, as `cp`
+// and `rm` decide it.
+func (k kit) does(kind string, f world.File) bool {
+	switch kind {
+	case MissionSteal:
+		return k.copier || !(f.Sensitive || f.Encrypted)
+	case MissionDestroy:
+		return k.shredder || !f.Sensitive
+	}
+	return true
+}
+
+// workable reports whether an offer is work the player can take on and do:
+// their name is enough for it, and their programs open the way in and do
+// what it asks. How fast the trace would be does not enter it.
+func (e *Env) workable(run *store.Run, k kit, m store.Mission) bool {
+	if m.State != store.MissionAvailable || m.ReputationRequired > run.Reputation {
+		return false
+	}
+	s, ok := e.World.ServerByID(m.Target)
+	if !ok || !k.opens(s) {
+		return false
+	}
+	if m.Kind != MissionSteal && m.Kind != MissionDestroy {
+		return true
+	}
+	for _, f := range e.worldFiles(s) {
+		if f.Path == m.File {
+			return k.does(m.Kind, f)
+		}
+	}
+	return false
 }
 
 // difficulty is a band of contract: what it pays, what it asks of the
@@ -178,7 +264,7 @@ func (e *Env) fillBoard(ctx context.Context, run *store.Run) ([]store.Mission, b
 		// One stream of numbers per run, per draw: the same run drawing its
 		// fourth contract always draws the same one.
 		dice := rand.New(rand.NewPCG(uint64(run.ID), uint64(i)))
-		m, ok := e.drawMission(run, dice, st, false)
+		m, ok := e.drawMission(run, dice, st)
 		if !ok {
 			break // the catalogue has nothing left this player could take on
 		}
@@ -187,13 +273,23 @@ func (e *Env) fillBoard(ctx context.Context, run *store.Run) ([]store.Mission, b
 		standing++
 	}
 
-	// A board a player cannot take anything from is not a board. The draw
-	// reaches a band above their name on purpose, and a run of those can fill
-	// the board with work that is only something to aim at; when that
-	// happens, one contract is drawn that they can actually take.
-	if !withinReach(missions, fresh, run.Reputation) {
+	// A board a player can do nothing from is not a board. The draw reaches a
+	// band above their name on purpose, and the work it offers may want
+	// programs they do not have; when nothing on it is work they can take on
+	// and do, one contract is drawn that is.
+	k := e.kitOf(run)
+	if !slices.ContainsFunc(append(slices.Clone(missions), fresh...), func(m store.Mission) bool { return e.workable(run, k, m) }) {
+		// Work the player holds keeps its target; an offer they cannot do
+		// does not keep it from one they can.
+		safe := st
+		safe.taken = map[string]bool{}
+		for _, m := range missions {
+			if m.State == store.MissionAccepted && !e.lapsed(m) {
+				safe.taken[m.Target] = true
+			}
+		}
 		dice := rand.New(rand.NewPCG(uint64(run.ID), uint64(len(missions)+len(fresh)+1)))
-		if m, ok := e.drawMission(run, dice, st, true); ok {
+		if m, ok := e.drawWorkable(run, dice, safe, k); ok {
 			fresh = append(fresh, m)
 		}
 	}
@@ -299,22 +395,22 @@ func (e *Env) contractViews(ctx context.Context, run *store.Run, missions []stor
 	return append(append([]ContractView{}, offered...), yours...), nil
 }
 
-// withinReach reports whether anything on the board can be taken on by a
-// player of this reputation.
-func withinReach(standing, fresh []store.Mission, reputation int) bool {
-	for _, group := range [][]store.Mission{standing, fresh} {
-		for _, m := range group {
-			if m.State == store.MissionAvailable && m.ReputationRequired <= reputation {
-				return true
+// drawWorkable makes one contract the player can take on and do with the
+// programs they have, in the hardest band their name carries that has any.
+func (e *Env) drawWorkable(run *store.Run, dice *rand.Rand, st boardState, k kit) (store.Mission, bool) {
+	st.kit = &k
+	for i := len(difficulties) - 1; i >= 0; i-- {
+		if band := difficulties[i]; band.reputationRequired <= run.Reputation {
+			if m, ok := e.drawIn(run, dice, st, band, ""); ok {
+				return m, true
 			}
 		}
 	}
-	return false
+	return store.Mission{}, false
 }
 
-// drawMission makes one contract for the run. With reach set, it stays inside
-// what the player's name can take instead of reaching a band above it.
-func (e *Env) drawMission(run *store.Run, dice *rand.Rand, st boardState, reach bool) (store.Mission, bool) {
+// drawMission makes one contract for the run.
+func (e *Env) drawMission(run *store.Run, dice *rand.Rand, st boardState) (store.Mission, bool) {
 	// A band the player's name can carry, with a chance of one above it: a
 	// board of nothing but easy work is no board at all.
 	var bands []difficulty
@@ -327,10 +423,16 @@ func (e *Env) drawMission(run *store.Run, dice *rand.Rand, st boardState, reach 
 		bands = difficulties[:1]
 	}
 	band := bands[dice.IntN(len(bands))]
-	if !reach && len(bands) < len(difficulties) && dice.IntN(4) == 0 {
+	if len(bands) < len(difficulties) && dice.IntN(4) == 0 {
 		band = difficulties[len(bands)]
 	}
 	return e.drawIn(run, dice, st, band, "")
+}
+
+// takes reports whether a file can be the work of a draw: always, unless the
+// draw is kept to the programs, which then have to take or destroy it.
+func (st boardState) takes(f world.File) bool {
+	return st.kit == nil || st.kit.does(MissionSteal, f) || st.kit.does(MissionDestroy, f)
 }
 
 // drawIn makes one contract in a band: of the kind given, or with none given,
@@ -360,7 +462,8 @@ func (e *Env) drawIn(run *store.Run, dice *rand.Rand, st boardState, band diffic
 	var frames []frame
 	for _, s := range e.World.Servers {
 		if s.Type().Public() || st.taken[s.ID] ||
-			s.Security < band.minSecurity || s.Security > band.maxSecurity {
+			s.Security < band.minSecurity || s.Security > band.maxSecurity ||
+			(st.kit != nil && !st.kit.opens(s)) {
 			continue
 		}
 		for _, person := range s.People {
@@ -374,7 +477,7 @@ func (e *Env) drawIn(run *store.Run, dice *rand.Rand, st boardState, band diffic
 			if st.gone[s.ID+"\x00"+f.Path] {
 				continue
 			}
-			if f.Sensitive && !f.Encrypted {
+			if f.Sensitive && !f.Encrypted && st.takes(f) {
 				pool = append(pool, candidate{server: s, file: f})
 			}
 			for _, field := range f.Fields {
@@ -392,7 +495,7 @@ func (e *Env) drawIn(run *store.Run, dice *rand.Rand, st boardState, band diffic
 		// What the owner wrote today is work for the week it is kept.
 		if !st.day.IsZero() {
 			for _, d := range s.Daily {
-				if f := d.On(st.day); f.Sensitive && !st.gone[s.ID+"\x00"+f.Path] {
+				if f := d.On(st.day); f.Sensitive && !st.gone[s.ID+"\x00"+f.Path] && st.takes(f) {
 					pool = append(pool, candidate{server: s, file: f})
 				}
 			}
@@ -423,6 +526,10 @@ func (e *Env) drawIn(run *store.Run, dice *rand.Rand, st boardState, band diffic
 			pick = pool[dice.IntN(len(pool))]
 			if dice.IntN(2) == 0 {
 				kind = MissionDestroy
+			}
+			// Kept to what the programs can do, it is the other one.
+			if st.kit != nil && !st.kit.does(kind, pick.file) {
+				kind = map[string]string{MissionSteal: MissionDestroy, MissionDestroy: MissionSteal}[kind]
 			}
 		}
 	case MissionFrame:

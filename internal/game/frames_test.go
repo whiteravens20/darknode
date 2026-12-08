@@ -261,7 +261,7 @@ func TestTheBoardFramesOnlyWithEvidenceUnused(t *testing.T) {
 		var drawn []store.Mission
 		for seed := range uint64(400) {
 			st := boardState{taken: map[string]bool{}, gone: map[string]bool{}, holds: map[string]string{}, framed: framed}
-			if m, ok := env.drawMission(run, rand.New(rand.NewPCG(seed, 1)), st, false); ok && m.Kind == MissionFrame {
+			if m, ok := env.drawMission(run, rand.New(rand.NewPCG(seed, 1)), st); ok && m.Kind == MissionFrame {
 				drawn = append(drawn, m)
 			}
 		}
