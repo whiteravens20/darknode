@@ -79,6 +79,8 @@ type File struct {
 	// Fields are the record's fields, for a file that is a record: what
 	// `cat` shows after its content, and what `edit` changes.
 	Fields []Field
+	// Reveals are the servers whose addresses reading the file gives.
+	Reveals []*Server
 }
 
 // Field is one field of a record: its name, the value it holds, and the
@@ -162,6 +164,25 @@ type Server struct {
 	Log []LogLine
 	// People are the people who keep files of their own on the server.
 	People []Person
+	// Key, when set, is a private key layer after the password: root needs
+	// the administrator's key loaded as well.
+	Key *Key
+}
+
+// Key is a server's private key layer. Root there needs the key loaded after
+// the password, and no program breaks it: the key is a file on the
+// administrator's own machine, and the layer names the machine of the same
+// organisation where the hunt for it starts.
+type Key struct {
+	// Admin is the administrator whose key it is, as a contract names them.
+	Admin string
+	// Holder is the machine the key file is kept on, and Path where.
+	Holder *Server
+	Path   string
+	// Issuer is the machine the layer names when the key is missing: one of
+	// the organisation's, weaker than the server, with a file that reveals
+	// the holder.
+	Issuer *Server
 }
 
 // DailyFile is a file a server's owner writes every day of the game's clock,

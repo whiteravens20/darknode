@@ -461,3 +461,84 @@ func TestARecordLoadsWithItsFields(t *testing.T) {
 		t.Errorf("the record loaded as %+v", record)
 	}
 }
+
+// keyed is the base world with a key layer on the Central Bank: the key is
+// kept on Ada Byrne's own computer, and the staff list on the bank's weaker
+// Staff Office reveals where that is. change edits the files' text first.
+func keyed(change func(string) string) fstest.MapFS {
+	fsys := base()
+	bank := strings.Replace(string(fsys["orgs/bank.yaml"].Data), "    monitor: true\n", `    monitor: true
+    key: { admin: Ada Byrne, holder: home-1, path: /keys/bank.key, issuer: bank-staff }
+  - id: bank-staff
+    name: Central Bank, Staff Office
+    ip: 172.16.1.2
+    security: 3
+    location: { x: 70, y: 40 }
+    files:
+      - { path: /staff/list.txt, size_mb: 1, content: "Who works here, and where.", reveals: [home-1] }
+`, 1)
+	home := `
+id: home
+name: Ada Byrne
+type: LAN_HOST
+faction: ""
+location: { x: 20, y: 70 }
+servers:
+  - id: home-1
+    name: Ada Byrne's computer
+    ip: 192.168.7.2
+    security: 3
+    files:
+      - { path: /keys/bank.key, size_mb: 1, sensitive: true, content: "A private key." }
+`
+	fsys["orgs/bank.yaml"] = &fstest.MapFile{Data: []byte(change(bank))}
+	fsys["orgs/home.yaml"] = &fstest.MapFile{Data: []byte(change(home))}
+	return fsys
+}
+
+// TestAKeyLayerNamesWhereItsKeyIs: a key layer names the administrator, the
+// machine their key is kept on and the file, and the organisation's weaker
+// machine where the staff list reveals that machine.
+func TestAKeyLayerNamesWhereItsKeyIs(t *testing.T) {
+	w, err := Load(keyed(func(s string) string { return s }))
+	if err != nil {
+		t.Fatal(err)
+	}
+	bank, _ := w.ServerByID("central-bank")
+	k := bank.Key
+	if k == nil || k.Admin != "Ada Byrne" || k.Holder.ID != "home-1" || k.Path != "/keys/bank.key" || k.Issuer.ID != "bank-staff" {
+		t.Fatalf("the bank's key layer loaded as %+v", k)
+	}
+	staff, _ := w.ServerByID("bank-staff")
+	if staff.Key != nil {
+		t.Error("the Staff Office has a key layer of its own")
+	}
+	if f := staff.Files[0]; len(f.Reveals) != 1 || f.Reveals[0].ID != "home-1" {
+		t.Errorf("the staff list reveals %v", f.Reveals)
+	}
+}
+
+// TestAKeyLayerIsRefusedWhenTheHuntCannotEnd: a key layer whose machines are
+// not there, or that no file leads to, is refused, and so is a file that
+// reveals what is not there.
+func TestAKeyLayerIsRefusedWhenTheHuntCannotEnd(t *testing.T) {
+	for name, c := range map[string]struct{ from, to, want string }{
+		"no admin":            {"admin: Ada Byrne", "admin: ''", "admin is empty"},
+		"no such holder":      {"holder: home-1", "holder: nowhere", `holder "nowhere" is no server`},
+		"kept on itself":      {"holder: home-1", "holder: central-bank", "cannot be kept on the server it opens"},
+		"no key file":         {"path: /keys/bank.key, issuer", "path: /keys/other.key, issuer", "keeps no file at"},
+		"no such issuer":      {"issuer: bank-staff", "issuer: nowhere", `issuer "nowhere" is no server`},
+		"issuer elsewhere":    {"issuer: bank-staff", "issuer: home-1", "must be a weaker machine of the same organisation"},
+		"issuer no weaker":    {"    security: 3\n    location: { x: 70", "    security: 6\n    location: { x: 70", "must be a weaker machine of the same organisation"},
+		"nothing leads there": {", reveals: [home-1]", "", "nothing on bank-staff reveals home-1"},
+		"reveals nothing":     {"reveals: [home-1]", "reveals: [nowhere]", `reveals unknown server "nowhere"`},
+		"reveals itself":      {"reveals: [home-1]", "reveals: [bank-staff]", "reveals the server it is on"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := Load(keyed(func(s string) string { return strings.Replace(s, c.from, c.to, 1) }))
+			if err == nil || !strings.Contains(err.Error(), c.want) {
+				t.Errorf("got %v, want %q", err, c.want)
+			}
+		})
+	}
+}

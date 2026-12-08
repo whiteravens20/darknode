@@ -80,6 +80,7 @@ type orgFile struct {
 				Value  string   `yaml:"value"`
 				Wanted []string `yaml:"wanted"`
 			} `yaml:"fields"`
+			Reveals []string `yaml:"reveals"`
 		} `yaml:"files"`
 		Daily []struct {
 			Path      string `yaml:"path"`
@@ -102,6 +103,12 @@ type orgFile struct {
 				Content string `yaml:"content"`
 			} `yaml:"evidence"`
 		} `yaml:"people"`
+		Key *struct {
+			Admin  string `yaml:"admin"`
+			Holder string `yaml:"holder"`
+			Path   string `yaml:"path"`
+			Issuer string `yaml:"issuer"`
+		} `yaml:"key"`
 	} `yaml:"servers"`
 }
 
@@ -163,6 +170,8 @@ func Load(fsys fs.FS) (*World, error) {
 		v.org(w, orgIDs, p, &of)
 	}
 
+	v.references(w)
+
 	var sf softwareFile
 	if err := decode(fsys, "software.yaml", &sf); err != nil {
 		v.add("%v", err)
@@ -223,7 +232,28 @@ func decode(fsys fs.FS, name string, out any) error {
 	return nil
 }
 
-type validator struct{ problems []string }
+type validator struct {
+	problems []string
+	// keys and reveals name other servers, which may be in organisations
+	// not loaded yet: they are resolved once every organisation is.
+	keys    []pendingKey
+	reveals []pendingReveal
+}
+
+// pendingKey is a server's key layer as the catalogue names it.
+type pendingKey struct {
+	at                          string
+	server                      *Server
+	admin, holder, path, issuer string
+}
+
+// pendingReveal is a file that names the servers reading it reveals.
+type pendingReveal struct {
+	at     string
+	server *Server
+	path   string
+	ids    []string
+}
 
 func (v *validator) add(format string, args ...any) {
 	v.problems = append(v.problems, fmt.Sprintf(format, args...))
@@ -342,8 +372,15 @@ func (v *validator) org(w *World, orgIDs map[string]string, file string, of *org
 				file.Fields = append(file.Fields, Field{Name: fd.Name, Value: fd.Value, Wanted: fd.Wanted})
 			}
 			srv.Files = append(srv.Files, file)
+			if len(f.Reveals) > 0 {
+				v.reveals = append(v.reveals, pendingReveal{at: fat, server: srv, path: f.Path, ids: f.Reveals})
+			}
 		}
 		sort.Slice(srv.Files, func(a, b int) bool { return srv.Files[a].Path < srv.Files[b].Path })
+		if k := s.Key; k != nil {
+			v.keys = append(v.keys, pendingKey{at: at + ".key", server: srv,
+				admin: k.Admin, holder: k.Holder, path: k.Path, issuer: k.Issuer})
+		}
 		for j, d := range s.Daily {
 			dat := fmt.Sprintf("%s.daily[%d]", at, j)
 			if !strings.Contains(d.Path, DateMark) {
@@ -459,6 +496,56 @@ const MinSpacing = 6.0
 // spacing keeps every two servers at least MinSpacing apart on the map. A
 // server with no place of its own stands where its organisation does, so an
 // organisation of several servers places each of them.
+// references resolves what the servers' key layers and files name, once every
+// organisation is loaded.
+func (v *validator) references(w *World) {
+	for _, r := range v.reveals {
+		var revealed []*Server
+		for _, id := range r.ids {
+			s, ok := w.serverByID[id]
+			switch {
+			case !ok:
+				v.add("%s: reveals unknown server %q", r.at, id)
+			case s == r.server:
+				v.add("%s: reveals the server it is on", r.at)
+			default:
+				revealed = append(revealed, s)
+			}
+		}
+		for i := range r.server.Files {
+			if r.server.Files[i].Path == r.path {
+				r.server.Files[i].Reveals = revealed
+			}
+		}
+	}
+	for _, k := range v.keys {
+		if strings.TrimSpace(k.admin) == "" {
+			v.add("%s: admin is empty", k.at)
+		}
+		holder, ok := w.serverByID[k.holder]
+		switch {
+		case !ok:
+			v.add("%s: holder %q is no server", k.at, k.holder)
+		case holder == k.server:
+			v.add("%s: the key cannot be kept on the server it opens", k.at)
+		case !slices.ContainsFunc(holder.Files, func(f File) bool { return f.Path == k.path }):
+			v.add("%s: %s keeps no file at %q", k.at, k.holder, k.path)
+		}
+		issuer, ok := w.serverByID[k.issuer]
+		switch {
+		case !ok:
+			v.add("%s: issuer %q is no server", k.at, k.issuer)
+		case issuer.Org != k.server.Org || issuer.Security >= k.server.Security:
+			v.add("%s: issuer %q must be a weaker machine of the same organisation", k.at, k.issuer)
+		case holder != nil && !slices.ContainsFunc(issuer.Files, func(f File) bool { return slices.Contains(f.Reveals, holder) }):
+			v.add("%s: nothing on %s reveals %s, where the key is kept", k.at, k.issuer, k.holder)
+		}
+		if holder != nil && issuer != nil {
+			k.server.Key = &Key{Admin: k.admin, Holder: holder, Path: k.path, Issuer: issuer}
+		}
+	}
+}
+
 func (v *validator) spacing(w *World) {
 	for i, a := range w.Servers {
 		for _, b := range w.Servers[i+1:] {
