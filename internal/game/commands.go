@@ -110,7 +110,7 @@ func init() {
 		{name: "disconnect", usage: "disconnect", summary: "close the connection", needConn: true, run: (*Env).disconnect},
 		{name: "links", usage: "links [page]", summary: "read the register (connect to it first)", needConn: true, run: (*Env).links},
 		{name: "trace", usage: "trace", summary: "how far the trace on your connection has come", needRun: true, run: (*Env).traceCmd},
-		{name: "log", usage: "log [wipe]", summary: "the lines you left here, and how to clear them", needConn: true, run: (*Env).logCmd},
+		{name: "log", usage: "log [wipe|edit <#> <ip>]", summary: "the log here: clear your lines, or change where one says it came from", needConn: true, run: (*Env).logCmd},
 		{name: "ls", usage: "ls", summary: "the files on the server you are on", needConn: true, run: (*Env).ls},
 		{name: "cat", usage: "cat <path>", summary: "read a file", needConn: true, run: (*Env).cat},
 		{name: "decrypt", usage: "decrypt <path>", summary: "make an encrypted file readable", needConn: true, run: (*Env).decrypt},
