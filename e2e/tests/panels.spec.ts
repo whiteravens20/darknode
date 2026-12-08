@@ -157,7 +157,9 @@ test('the panel sends the commands a player would type', async ({ page }) => {
     await page.keyboard.type('whoami');
     await page.keyboard.press('Enter');
     await expect(screen(page).getByText('> whoami')).toBeVisible();
-    // So does a click on an empty part of a panel.
+    // So does a click on an empty part of a panel. The answer to a command
+    // gives the keyboard back to the line too, so it is waited for first.
+    await expect(field).toHaveAttribute('aria-busy', 'false');
     await panel.getByRole('tab', { name: 'Bank' }).focus();
     await expect(field).not.toBeFocused();
     await panel.getByRole('tabpanel').click({ position: { x: 4, y: 4 } });
