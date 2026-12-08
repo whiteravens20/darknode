@@ -1,7 +1,8 @@
 // Copyright (C) 2026 White Ravens. AGPL-3.0-only with an additional term; see LICENSE and NOTICE.
 
-import { useEffect, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { ApiError, api, solve, type Registration } from './api';
+import { Icon, type IconName } from './icons/Icon';
 
 type Mode = 'login' | 'register' | 'recover';
 
@@ -135,119 +136,224 @@ export function SignIn({
   const closed = mode === 'register' && registration === 'closed';
 
   return (
-    <div className="mx-auto flex min-h-screen max-w-md flex-col justify-center p-6">
-      <h1 className="flex items-center gap-3 font-mono text-3xl font-semibold text-emerald-400">
-        <img src="/favicon.svg" alt="" width={36} height={36} className="rounded-lg" />
-        DarkNode
-      </h1>
-      <p className="mt-1 mb-6 text-sm text-neutral-400">
-        A self-hosted hacking simulator. Break in, cover your tracks, outrun the trace.
-      </p>
+    <Backdrop>
+      <div className="mx-auto grid min-h-screen max-w-6xl items-center gap-x-16 gap-y-10 px-6 py-12 lg:grid-cols-[1.15fr_1fr]">
+        <section>
+          <h1 className="flex items-center gap-3 text-2xl font-semibold tracking-tight text-neutral-50">
+            <img src="/favicon.svg" alt="" width={40} height={40} className="rounded-xl" />
+            DarkNode
+          </h1>
+          <p className="mt-8 max-w-xl text-4xl/tight font-semibold tracking-tight text-neutral-100 sm:text-5xl/tight">
+            Break in, cover your tracks, <span className="text-emerald-300">outrun the trace.</span>
+          </p>
+          <p className="mt-4 max-w-lg text-base text-neutral-400">
+            A self-hosted hacking simulator for the browser.
+          </p>
+          <ul className="mt-10 grid max-w-xl gap-x-8 gap-y-5 sm:grid-cols-2">
+            {POINTS.map((point) => (
+              <li key={point.title} className="flex gap-3">
+                <span className="flex size-9 shrink-0 items-center justify-center rounded-lg border border-emerald-400/20 bg-emerald-400/10 text-emerald-300">
+                  <Icon name={point.icon} className="size-[18px]" />
+                </span>
+                <span>
+                  <span className="block text-sm font-medium text-neutral-200">{point.title}</span>
+                  <span className="block text-sm/snug text-neutral-500">{point.text}</span>
+                </span>
+              </li>
+            ))}
+          </ul>
+          <p className="mt-10 text-xs text-neutral-600">Everything you break into is fiction.</p>
+        </section>
 
-      <nav className="mb-4 flex gap-2 text-sm">
-        {(['login', 'register', 'recover'] as Mode[]).map((m) => (
-          <button
-            key={m}
-            type="button"
-            onClick={() => {
-              setMode(m);
-              setError('');
-            }}
-            className={`rounded px-3 py-1 ${
-              mode === m
-                ? 'bg-emerald-500/15 text-emerald-300'
-                : 'text-neutral-400 hover:text-neutral-200'
-            }`}
-          >
-            {m === 'login' ? 'Sign in' : m === 'register' ? 'New agent' : 'Lost password'}
-          </button>
-        ))}
-      </nav>
+        <section className="w-full max-w-md justify-self-center rounded-2xl border border-white/10 bg-neutral-900/70 p-6 shadow-2xl shadow-black/50 backdrop-blur-xl sm:p-8 lg:justify-self-end">
+          <nav className="mb-6 grid grid-cols-3 gap-1 rounded-lg border border-white/5 bg-black/40 p-1 text-sm">
+            {(['login', 'register', 'recover'] as Mode[]).map((m) => (
+              <button
+                key={m}
+                type="button"
+                onClick={() => {
+                  setMode(m);
+                  setError('');
+                }}
+                className={`rounded-md px-2 py-1.5 font-medium transition-colors ${
+                  mode === m
+                    ? 'bg-emerald-500/15 text-emerald-200 shadow-sm'
+                    : 'text-neutral-400 hover:text-neutral-200'
+                }`}
+              >
+                {m === 'login' ? 'Sign in' : m === 'register' ? 'New agent' : 'Lost password'}
+              </button>
+            ))}
+          </nav>
 
-      {!window.isSecureContext && (
-        <p className="mb-4 rounded border border-amber-700/60 bg-amber-950/40 p-3 text-sm text-amber-200">
-          This instance is served over plain HTTP, and the browser will not let a page like that do
-          the work a sign-up needs. Reach it over HTTPS, or through <code>http://localhost</code>.
-        </p>
-      )}
-
-      {closed ? (
-        <p className="rounded border border-neutral-800 bg-neutral-900 p-4 text-sm text-neutral-300">
-          This instance is not taking new agents. Ask whoever runs it for an account.
-        </p>
-      ) : (
-        <form onSubmit={submit} className="flex flex-col gap-3">
-          <Field
-            label="Agent name"
-            value={username}
-            onChange={setUsername}
-            autoComplete="username"
-          />
-          {mode === 'recover' && (
-            <Field
-              label="Recovery code"
-              value={code}
-              onChange={setCode}
-              placeholder="XXXX-XXXX-XXXX"
-            />
-          )}
-          <Field
-            label={mode === 'login' ? 'Password' : 'New password'}
-            value={password}
-            onChange={setPassword}
-            type="password"
-            autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
-          />
-          {mode === 'register' && registration === 'invite' && (
-            <Field
-              label="Invite code"
-              value={invite}
-              onChange={setInvite}
-              placeholder="XXXX-XXXX-XXXX"
-            />
-          )}
-          {mode === 'register' && (
-            // The trap: nobody sees it, so only a bot fills it in. Its name
-            // means nothing to a browser's autofill, and the data attributes
-            // tell the common password managers to leave it alone, so that a
-            // person's sign-up is never refused for what their tools typed.
-            <input
-              aria-hidden
-              tabIndex={-1}
-              autoComplete="off"
-              name="dn-extra"
-              data-1p-ignore=""
-              data-lpignore="true"
-              data-bwignore="true"
-              data-form-type="other"
-              value={trap}
-              onChange={(e) => setTrap(e.target.value)}
-              className="absolute left-[-9999px] h-0 w-0"
-            />
-          )}
-
-          {error && <p className="text-sm text-rose-400">{error}</p>}
-
-          <button
-            type="submit"
-            disabled={busy !== null}
-            className="mt-2 rounded bg-emerald-500/15 px-4 py-2 text-emerald-300 hover:bg-emerald-500/25 disabled:opacity-50"
-          >
-            {busy ??
-              (mode === 'login'
-                ? 'Sign in'
-                : mode === 'recover'
-                  ? 'Set a new password'
-                  : 'Create the account')}
-          </button>
-          {mode === 'register' && (
-            <p className="text-xs text-neutral-500">
-              No e-mail is asked for. You get recovery codes instead: keep them, they are the only
-              way back in.
+          {!window.isSecureContext && (
+            <p className="mb-5 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-sm text-amber-200">
+              This instance is served over plain HTTP, and the browser will not let a page like that
+              do the work a sign-up needs. Reach it over HTTPS, or through{' '}
+              <code>http://localhost</code>.
             </p>
           )}
-        </form>
-      )}
+
+          {closed ? (
+            <p className="rounded-lg border border-white/10 bg-black/30 p-4 text-sm text-neutral-300">
+              This instance is not taking new agents. Ask whoever runs it for an account.
+            </p>
+          ) : (
+            <form onSubmit={submit} className="flex flex-col gap-4">
+              <Field
+                label="Agent name"
+                value={username}
+                onChange={setUsername}
+                autoComplete="username"
+              />
+              {mode === 'recover' && (
+                <Field
+                  label="Recovery code"
+                  value={code}
+                  onChange={setCode}
+                  placeholder="XXXX-XXXX-XXXX"
+                />
+              )}
+              <Field
+                label={mode === 'login' ? 'Password' : 'New password'}
+                value={password}
+                onChange={setPassword}
+                type="password"
+                autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
+              />
+              {mode === 'register' && registration === 'invite' && (
+                <Field
+                  label="Invite code"
+                  value={invite}
+                  onChange={setInvite}
+                  placeholder="XXXX-XXXX-XXXX"
+                />
+              )}
+              {mode === 'register' && (
+                // The trap: nobody sees it, so only a bot fills it in. Its name
+                // means nothing to a browser's autofill, and the data attributes
+                // tell the common password managers to leave it alone, so that a
+                // person's sign-up is never refused for what their tools typed.
+                <input
+                  aria-hidden
+                  tabIndex={-1}
+                  autoComplete="off"
+                  name="dn-extra"
+                  data-1p-ignore=""
+                  data-lpignore="true"
+                  data-bwignore="true"
+                  data-form-type="other"
+                  value={trap}
+                  onChange={(e) => setTrap(e.target.value)}
+                  className="absolute left-[-9999px] h-0 w-0"
+                />
+              )}
+
+              {error && <p className="text-sm text-rose-400">{error}</p>}
+
+              <button
+                type="submit"
+                disabled={busy !== null}
+                className="mt-1 rounded-lg bg-emerald-400 px-4 py-2.5 text-sm font-semibold text-neutral-950 shadow-[0_0_24px_rgb(52_211_153/0.25)] transition-colors hover:bg-emerald-300 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-300 disabled:opacity-50"
+              >
+                {busy ??
+                  (mode === 'login'
+                    ? 'Sign in'
+                    : mode === 'recover'
+                      ? 'Set a new password'
+                      : 'Create the account')}
+              </button>
+              {mode === 'register' && (
+                <p className="text-xs/relaxed text-neutral-500">
+                  No e-mail is asked for. You get recovery codes instead: keep them, they are the
+                  only way back in.
+                </p>
+              )}
+            </form>
+          )}
+        </section>
+      </div>
+    </Backdrop>
+  );
+}
+
+/** What the game is about, in a few words each, beside the form. */
+const POINTS: { icon: IconName; title: string; text: string }[] = [
+  {
+    icon: 'briefcase',
+    title: 'Contracts',
+    text: 'Take, change or destroy what you were paid to, or plant what a client hands you.',
+  },
+  {
+    icon: 'route',
+    title: 'A route through relays',
+    text: 'And a trace that comes down it while you work.',
+  },
+  {
+    icon: 'lock-open',
+    title: 'Layers to open',
+    text: 'One by one, with the programs you buy.',
+  },
+  {
+    icon: 'eraser',
+    title: 'Logs on every hop',
+    text: 'Clear them, before an investigation follows what you left behind.',
+  },
+];
+
+/**
+ * Backdrop is the dark of the page before the game: a faint grid, a route
+ * across it and a gateway at its end, drawn for the look alone.
+ */
+function Backdrop({ children }: { children: ReactNode }) {
+  return (
+    <div className="relative min-h-screen overflow-hidden">
+      <div
+        aria-hidden
+        className="pointer-events-none absolute inset-0 bg-[radial-gradient(60rem_40rem_at_15%_-10%,rgb(16_185_129/0.14),transparent_60%),radial-gradient(50rem_40rem_at_100%_110%,rgb(245_158_11/0.06),transparent_60%)]"
+      />
+      <svg
+        aria-hidden
+        viewBox="0 0 160 90"
+        preserveAspectRatio="xMidYMid slice"
+        className="pointer-events-none absolute inset-0 size-full opacity-50"
+      >
+        {Array.from({ length: 33 }, (_, i) => i * 5).map((at) => (
+          <g key={at} className="stroke-white/[0.035]" strokeWidth={0.1}>
+            <line x1={at} y1={0} x2={at} y2={90} />
+            <line x1={0} y1={at} x2={160} y2={at} />
+          </g>
+        ))}
+        <polyline
+          points="12,82 36,76 58,84 85,73 113,80 146,66"
+          fill="none"
+          className="stroke-amber-300/30"
+          strokeWidth={0.3}
+          strokeDasharray="1.2 0.8"
+        />
+        {[
+          [36, 76],
+          [58, 84],
+          [85, 73],
+          [113, 80],
+          [146, 66],
+          [140, 12],
+          [118, 30],
+          [150, 40],
+          [96, 88],
+          [24, 88],
+        ].map(([x, y]) => (
+          <circle key={`${x},${y}`} cx={x} cy={y} r={0.7} className="fill-neutral-500/60" />
+        ))}
+        <circle
+          cx={12}
+          cy={82}
+          r={2.6}
+          className="fill-emerald-400/20 [transform-box:fill-box] origin-center motion-safe:animate-ping"
+        />
+        <rect x={11} y={81} width={2} height={2} rx={0.4} className="fill-emerald-400" />
+      </svg>
+      <div className="relative">{children}</div>
     </div>
   );
 }
@@ -255,37 +361,43 @@ export function SignIn({
 function RecoveryCodes({ codes, onDone }: { codes: string[]; onDone: () => void }) {
   const [kept, setKept] = useState(false);
   return (
-    <div className="mx-auto flex min-h-screen max-w-md flex-col justify-center p-6">
-      <h2 className="font-mono text-xl text-emerald-400">Your recovery codes</h2>
-      <p className="mt-2 text-sm text-neutral-300">
-        Each code works once and sets a new password. They are shown now and never again, so write
-        them down or save them somewhere safe.
-      </p>
-      <ul className="my-4 grid grid-cols-2 gap-2 rounded border border-neutral-800 bg-neutral-900 p-4 font-mono text-sm text-neutral-100">
-        {codes.map((c) => (
-          <li key={c}>{c}</li>
-        ))}
-      </ul>
-      <button
-        type="button"
-        onClick={() => navigator.clipboard?.writeText(codes.join('\n'))}
-        className="mb-3 rounded border border-neutral-700 px-3 py-1.5 text-sm text-neutral-300 hover:bg-neutral-800"
-      >
-        Copy them
-      </button>
-      <label className="mb-3 flex items-center gap-2 text-sm text-neutral-300">
-        <input type="checkbox" checked={kept} onChange={(e) => setKept(e.target.checked)} />I have
-        saved these codes.
-      </label>
-      <button
-        type="button"
-        disabled={!kept}
-        onClick={onDone}
-        className="rounded bg-emerald-500/15 px-4 py-2 text-emerald-300 hover:bg-emerald-500/25 disabled:opacity-40"
-      >
-        Start playing
-      </button>
-    </div>
+    <Backdrop>
+      <div className="mx-auto flex min-h-screen max-w-md flex-col justify-center p-6">
+        <div className="rounded-2xl border border-white/10 bg-neutral-900/70 p-6 shadow-2xl shadow-black/50 backdrop-blur-xl sm:p-8">
+          <h2 className="text-xl font-semibold tracking-tight text-neutral-50">
+            Your recovery codes
+          </h2>
+          <p className="mt-2 text-sm/relaxed text-neutral-400">
+            Each code works once and sets a new password. They are shown now and never again, so
+            write them down or save them somewhere safe.
+          </p>
+          <ul className="my-5 grid grid-cols-2 gap-2 rounded-lg border border-white/10 bg-black/40 p-4 font-mono text-sm text-emerald-100">
+            {codes.map((c) => (
+              <li key={c}>{c}</li>
+            ))}
+          </ul>
+          <button
+            type="button"
+            onClick={() => navigator.clipboard?.writeText(codes.join('\n'))}
+            className="mb-4 w-full rounded-lg border border-white/10 px-3 py-2 text-sm font-medium text-neutral-200 transition-colors hover:bg-white/5"
+          >
+            Copy them
+          </button>
+          <label className="mb-4 flex items-center gap-2 text-sm text-neutral-300">
+            <input type="checkbox" checked={kept} onChange={(e) => setKept(e.target.checked)} />I
+            have saved these codes.
+          </label>
+          <button
+            type="button"
+            disabled={!kept}
+            onClick={onDone}
+            className="w-full rounded-lg bg-emerald-400 px-4 py-2.5 text-sm font-semibold text-neutral-950 transition-colors hover:bg-emerald-300 disabled:opacity-40"
+          >
+            Start playing
+          </button>
+        </div>
+      </div>
+    </Backdrop>
   );
 }
 
@@ -311,7 +423,7 @@ function Field({
   placeholder?: string;
 }) {
   return (
-    <label className="flex flex-col gap-1 text-sm text-neutral-300">
+    <label className="flex flex-col gap-1.5 text-xs font-medium text-neutral-400">
       {label}
       <input
         required
@@ -320,7 +432,7 @@ function Field({
         placeholder={placeholder}
         autoComplete={autoComplete}
         onChange={(e) => onChange(e.target.value)}
-        className="rounded border border-neutral-700 bg-neutral-900 px-3 py-2 font-mono text-neutral-100 outline-none focus:border-emerald-600"
+        className="rounded-lg border border-white/10 bg-black/40 px-3 py-2.5 font-mono text-sm text-neutral-100 transition-colors outline-none placeholder:text-neutral-600 focus:border-emerald-500/60 focus:ring-2 focus:ring-emerald-500/20"
       />
     </label>
   );
