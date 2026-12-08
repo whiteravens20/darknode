@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"slices"
 	"sync"
 	"time"
 
@@ -64,6 +65,9 @@ type Engine struct {
 
 	mu   sync.Mutex
 	live map[int64]*liveRun
+	// worldDay is the day of the game's clock the loop last saw, so a new one
+	// is noticed: it changes the files of the day and the boards with them.
+	worldDay time.Time
 	// worldMinute is the world minute last broadcast, so the clock is sent
 	// when it changes and not a dozen times a second.
 	worldMinute time.Time
@@ -154,6 +158,7 @@ func (e *Engine) Online() int {
 func (e *Engine) Run(ctx context.Context) {
 	e.mu.Lock()
 	e.worldMinute = e.env.Clock.Now(e.env.Now()).Truncate(time.Minute)
+	e.worldDay = gameDay(e.env.Clock.Now(e.env.Now()))
 	e.mu.Unlock()
 
 	ticker := time.NewTicker(Tick)
@@ -176,6 +181,7 @@ func (e *Engine) Run(ctx context.Context) {
 			counted := e.flush(ctx)
 			e.refreshDeadlines(ctx, counted)
 			e.refreshRoots(ctx, counted)
+			e.refreshBackups(ctx, counted)
 			// The walks after a break-in and the windows on a debt are both
 			// measured in online time, which has just been written down.
 			e.advanceInvestigations(ctx)
@@ -274,6 +280,12 @@ func (e *Engine) tick(ctx context.Context, dt time.Duration, now time.Time) {
 	// The log the panel shows moved by a line or more.
 	for account := range cleaned {
 		e.publishRun(ctx, account)
+	}
+	// A new day of the game's clock brings every owner's file of the day and
+	// takes the oldest away, so the files and the boards of everybody online
+	// have moved.
+	for _, account := range e.dayTurned(now) {
+		e.refresh(ctx, account)
 	}
 	for _, b := range busted {
 		if err := e.env.Store.EndRun(ctx, b.runID, b.at, store.OutcomeBusted); err != nil && ctx.Err() == nil {
@@ -742,6 +754,57 @@ func (e *Engine) refreshDeadlines(ctx context.Context, accounts []int64) {
 	for _, account := range holding {
 		e.publishRun(ctx, account)
 	}
+}
+
+// refreshBackups deals the board again and sends the run state to the players
+// whose online time was just written down and brought back a file they
+// destroyed: it is in their files again, and work may be offered on it. A
+// file counts as just back for a few flushes, so a slow one does not miss it.
+func (e *Engine) refreshBackups(ctx context.Context, accounts []int64) {
+	back, err := e.env.Store.FilesComingBack(ctx, accounts, BackupAfter, int64(3*exposureFlush/time.Second))
+	if err != nil {
+		if ctx.Err() == nil {
+			e.log.Error("read whose files came back", "err", err)
+		}
+		return
+	}
+	for _, account := range back {
+		e.refresh(ctx, account)
+	}
+}
+
+// dayTurned reports the players online when a new day of the game's clock has
+// begun since the loop last looked, and nobody otherwise. The first look only
+// takes note of the day.
+func (e *Engine) dayTurned(now time.Time) []int64 {
+	day := gameDay(e.env.Clock.Now(now))
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if day.Equal(e.worldDay) {
+		return nil
+	}
+	first := e.worldDay.IsZero()
+	e.worldDay = day
+	if first {
+		return nil
+	}
+	var online []int64
+	for account, r := range e.live {
+		if r.streams > 0 {
+			online = append(online, account)
+		}
+	}
+	slices.Sort(online)
+	return online
+}
+
+// refresh deals the player's board again and sends them their run, for a
+// change that time made rather than a command.
+func (e *Engine) refresh(ctx context.Context, account int64) {
+	if err := e.env.RefreshBoard(ctx, account); err != nil && ctx.Err() == nil {
+		e.log.Error("deal the board again", "account", account, "err", err)
+	}
+	e.publishRun(ctx, account)
 }
 
 // refreshRoots sends the run state again to the players whose online time was

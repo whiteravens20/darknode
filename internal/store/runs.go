@@ -571,6 +571,24 @@ func (s *Store) RootsLapsing(ctx context.Context, accountIDs []int64, lasts, win
 	return pgx.CollectRows(rows, pgx.RowTo[int64])
 }
 
+// FilesComingBack returns those of the given accounts whose active run had a
+// file it destroyed put back by its owner within the last window seconds of
+// play, backupAfter seconds of it after it was destroyed.
+func (s *Store) FilesComingBack(ctx context.Context, accountIDs []int64, backupAfter, window int64) ([]int64, error) {
+	if len(accountIDs) == 0 {
+		return nil, nil
+	}
+	rows, err := s.pool.Query(ctx, `SELECT DISTINCT r.account_id FROM run_file f JOIN run r ON r.id = f.run_id
+		WHERE r.active AND r.account_id = ANY($1) AND f.deleted
+		  AND f.deleted_exposure + $2 <= r.exposure_seconds
+		  AND f.deleted_exposure + $2 > r.exposure_seconds - $3
+		ORDER BY r.account_id`, accountIDs, backupAfter, window)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[int64])
+}
+
 // Why a run ended.
 const (
 	// OutcomeBusted is a live trace that reached the gateway.

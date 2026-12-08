@@ -148,6 +148,11 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request, sc sessionContex
 
 	// The snapshot is number one of this stream's sequence; everything the
 	// hub queued while it was being built comes after it.
+	// A player coming back finds the board as time has left it: an offer on
+	// a file gone while they were away withdrawn, the board dealt again.
+	if err := s.Game.RefreshBoard(r.Context(), sc.player.AccountID); err != nil {
+		s.Logger.Error("deal the board again", "account", sc.player.AccountID, "err", err)
+	}
 	snap, err := s.Game.Snapshot(r.Context(), sc.player)
 	if err != nil {
 		s.Logger.Error("build snapshot", "account", sc.player.AccountID, "err", err)

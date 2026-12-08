@@ -554,6 +554,43 @@ func TestTheStreamOpensWithASnapshotAndThenSendsDeltas(t *testing.T) {
 	}
 }
 
+// TestAStreamOpensOnTheBoardAsTimeLeftIt: a player who comes back finds the
+// board dealt again before the first snapshot — an offer on a file its owner
+// no longer keeps withdrawn while they were away.
+func TestAStreamOpensOnTheBoardAsTimeLeftIt(t *testing.T) {
+	ts := newTestServer(t)
+	ts.registerPlayer("zero_cool", "a-decent-password")
+	ts.command("run new")
+	ctx := context.Background()
+	account, err := ts.db.AccountByUsername(ctx, "zero_cool")
+	if err != nil {
+		t.Fatal(err)
+	}
+	run, err := ts.db.ActiveRun(ctx, account.ID)
+	if err != nil || run == nil {
+		t.Fatalf("no run: %v", err)
+	}
+	if err := ts.db.AddMissions(ctx, []store.Mission{{
+		RunID: run.ID, Kind: game.MissionSteal, Target: "practice", File: "/gone.txt",
+		Client: "Somebody", Difficulty: "TRIVIAL", Reward: 500, ReputationGain: 1,
+		State: store.MissionAvailable, CreatedAt: ts.now,
+	}}); err != nil {
+		t.Fatal(err)
+	}
+
+	stream := ts.openStream()
+	if kind, _ := stream.next(); kind != game.DeltaSnapshot {
+		t.Fatalf("the stream opened with a %q event", kind)
+	}
+	missions, err := ts.db.MissionsOfRun(ctx, run.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if missions[0].State != store.MissionWithdrawn {
+		t.Errorf("the offer on a file gone is %s once the player is back, want withdrawn", missions[0].State)
+	}
+}
+
 // TestACommandRunsOnceHoweverOftenItIsSent is what the command id is for. The
 // stream is one-way, so a browser whose answer never arrived cannot know
 // whether the command ran; sending it again must not run it twice.

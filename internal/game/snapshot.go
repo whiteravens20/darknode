@@ -374,7 +374,8 @@ func (e *Env) RunState(ctx context.Context, p Player) (*RunView, error) {
 		return nil, err
 	}
 	// The board is only read here, never dealt: dealing writes, and it is
-	// done when the run starts and whenever a contract moves.
+	// done when the run starts, whenever a contract moves, and whenever time
+	// changes what it may hold.
 	missions, err := e.Store.MissionsOfRun(ctx, r.ID)
 	if err != nil {
 		return nil, err

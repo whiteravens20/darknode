@@ -182,8 +182,9 @@ var difficulties = []difficulty{
 //
 // The board is dealt the first time the player looks at it, and filled again
 // after every move of a contract, which is when a contract leaves it or its
-// target is free again, so that the panel, which only reads it, shows what
-// `missions` would.
+// target is free again, and whenever time changes what it may hold — the
+// player coming back, a new day of the game's clock, a destroyed file back —
+// so that the panel, which only reads it, shows what `missions` would.
 func (e *Env) fillBoard(ctx context.Context, run *store.Run) ([]store.Mission, bool, error) {
 	missions, err := e.Store.MissionsOfRun(ctx, run.ID)
 	if err != nil {
@@ -301,6 +302,23 @@ func (e *Env) fillBoard(ctx context.Context, run *store.Run) ([]store.Mission, b
 	}
 	missions, err = e.Store.MissionsOfRun(ctx, run.ID)
 	return missions, true, err
+}
+
+// RefreshBoard deals the board of the player's active run again, for when
+// time rather than a move of a contract has changed what it may hold: a file
+// its owner no longer keeps, one back from a backup, a new day's work. A
+// board nobody has looked at yet is left to be dealt when they do.
+func (e *Env) RefreshBoard(ctx context.Context, account int64) error {
+	run, err := e.Store.ActiveRun(ctx, account)
+	if err != nil || run == nil {
+		return err
+	}
+	missions, err := e.Store.MissionsOfRun(ctx, run.ID)
+	if err != nil || len(missions) == 0 {
+		return err
+	}
+	_, _, err = e.fillBoard(ctx, run)
+	return err
 }
 
 // refillBoard fills the board of the player's active run after a contract
