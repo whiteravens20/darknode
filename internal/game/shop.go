@@ -78,16 +78,14 @@ func (e *Env) shopBuy(ctx context.Context, c cmd) (Result, error) {
 		}
 	}
 
-	paid, err := e.Store.Spend(ctx, c.run.ID, int64(v.Price))
-	if err != nil {
+	switch got, err := e.Store.BuySoftware(ctx, c.run.ID, sw.ID, version, int64(v.Price)); {
+	case err != nil:
 		return Result{}, err
-	}
-	if !paid {
+	case got == store.AlreadyOwned:
+		return errorResult(fmt.Sprintf("You already have %s v%d.", sw.Name, version)), nil
+	case got == store.TooDear:
 		return errorResult(fmt.Sprintf("%s v%d costs $%s and you have %s.",
 			sw.Name, version, money(int64(v.Price)), dollars(balance(c.run)))), nil
-	}
-	if err := e.Store.InstallSoftware(ctx, c.run.ID, sw.ID, version); err != nil {
-		return Result{}, err
 	}
 	return Result{Changed: true, Lines: []Line{
 		{Text: fmt.Sprintf("%s v%d installed. $%s left.", sw.Name, version,

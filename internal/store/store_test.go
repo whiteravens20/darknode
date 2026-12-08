@@ -5,6 +5,7 @@ package store_test
 import (
 	"context"
 	"errors"
+	"sync"
 	"testing"
 	"time"
 
@@ -719,5 +720,76 @@ func TestRootIsWonAtTheTimePlayed(t *testing.T) {
 		if got := len(lapsed) == 1; got != step.want {
 			t.Errorf("after %d more seconds, lapsing %v, want %v", step.played, lapsed, step.want)
 		}
+	}
+}
+
+// TestAPurchaseMadeManyTimesAtOnceIsPaidForOnce calls the store's purchase
+// from sixteen goroutines at once, with nothing above them taking turns: each
+// is charged once and delivered once, and the rest find it owned.
+func TestAPurchaseMadeManyTimesAtOnceIsPaidForOnce(t *testing.T) {
+	s := storetest.Open(t)
+	ctx := context.Background()
+	a, err := s.CreateAccount(ctx, newAccount("player"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	run, err := s.CreateRun(ctx, store.NewRun{
+		AccountID: a.ID,
+		Gateway:   store.Gateway{CPUMHz: 2000, RAMMB: 4096, ModemMbps: 100, StorageMB: 256000, NICCount: 2, Security: 1},
+		Bank:      "home-bank",
+		Balance:   50000,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Many rounds, as a missing lock shows only when two buyers meet inside
+	// the same few milliseconds.
+	type round struct {
+		what string
+		buy  func() (store.Purchase, error)
+	}
+	var rounds []round
+	for _, p := range []struct {
+		id      string
+		version int
+	}{{"log_wiper", 2}, {"log_wiper", 3}, {"pass_breaker", 2}, {"informant", 1}, {"informant", 2}} {
+		rounds = append(rounds, round{p.id, func() (store.Purchase, error) { return s.BuySoftware(ctx, run, p.id, p.version, 1000) }})
+	}
+	for _, c := range rounds {
+		got := make([]store.Purchase, 16)
+		errs := make([]error, 16)
+		var wg sync.WaitGroup
+		begin := make(chan struct{})
+		for i := range got {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				<-begin
+				got[i], errs[i] = c.buy()
+			}()
+		}
+		close(begin)
+		wg.Wait()
+		bought := 0
+		for i := range got {
+			if errs[i] != nil {
+				t.Fatalf("%s: %v", c.what, errs[i])
+			}
+			if got[i] == store.Bought {
+				bought++
+			} else if got[i] != store.AlreadyOwned {
+				t.Errorf("%s: a purchase came out %d", c.what, got[i])
+			}
+		}
+		if bought != 1 {
+			t.Errorf("%s was bought %d times", c.what, bought)
+		}
+	}
+	r, err := s.ActiveRun(ctx, a.ID)
+	if err != nil || r == nil {
+		t.Fatalf("no run (%v)", err)
+	}
+	if r.Accounts[0].Clean != 50000-5*1000 {
+		t.Errorf("after five purchases of $1,000: $%d", r.Accounts[0].Clean)
 	}
 }

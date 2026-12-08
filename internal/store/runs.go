@@ -409,16 +409,54 @@ func (s *Store) SaveDebt(ctx context.Context, runID int64, since *int64, charged
 	return err
 }
 
-// Spend takes clean money from the run's primary account and reports whether
-// there was enough. A purchase never makes a player poorer than nothing; an
-// obligation can, which is why a fine is not a purchase.
-func (s *Store) Spend(ctx context.Context, runID int64, amount int64) (bool, error) {
-	tag, err := s.pool.Exec(ctx, `UPDATE bank_account SET balance_clean = balance_clean - $2
-		WHERE run_id = $1 AND is_primary AND balance_clean >= $2`, runID, amount)
-	if err != nil {
-		return false, err
-	}
-	return tag.RowsAffected() == 1, nil
+// Purchase is how a purchase in the shop came out. A purchase never makes a
+// player poorer than nothing; an obligation can, which is why a fine is not a
+// purchase.
+type Purchase int
+
+const (
+	// Bought is a purchase paid for and delivered.
+	Bought Purchase = iota
+	// TooDear is one the clean balance could not pay for. Nothing changed.
+	TooDear
+	// AlreadyOwned is one of something the run has already, or better.
+	// Nothing changed.
+	AlreadyOwned
+)
+
+// BuySoftware installs a version of a program and pays for it, in one step.
+// The run's account is held while it happens, so two purchases of the same
+// version made at once charge for it once.
+func (s *Store) BuySoftware(ctx context.Context, runID int64, id string, version int, price int64) (Purchase, error) {
+	out := Bought
+	err := s.tx(ctx, func(tx pgx.Tx) error {
+		var balance int64
+		if err := tx.QueryRow(ctx, `SELECT balance_clean FROM bank_account
+			WHERE run_id = $1 AND is_primary FOR UPDATE`, runID).Scan(&balance); err != nil {
+			return err
+		}
+		var owned bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM run_software
+			WHERE run_id = $1 AND software = $2 AND version = $3)`, runID, id, version).Scan(&owned); err != nil {
+			return err
+		}
+		switch {
+		case owned:
+			out = AlreadyOwned
+			return nil
+		case balance < price:
+			out = TooDear
+			return nil
+		}
+		if _, err := tx.Exec(ctx, `UPDATE bank_account SET balance_clean = balance_clean - $2
+			WHERE run_id = $1 AND is_primary`, runID, price); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `INSERT INTO run_software (run_id, software, version) VALUES ($1, $2, $3)`,
+			runID, id, version)
+		return err
+	})
+	return out, err
 }
 
 // Credit pays money into the run's primary account. Clean money is what work
