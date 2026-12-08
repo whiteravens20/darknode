@@ -4,6 +4,7 @@ package game
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -119,10 +120,12 @@ func (e *Env) logCmd(ctx context.Context, c cmd) (Result, error) {
 	return out, nil
 }
 
-// wipeLog clears this run's lines on the server the player is on. Clearing
-// the log of a hop the trace has not reached yet breaks the trail it is
-// following, which is the one way out once an administrator has cut the
-// player off the target.
+// wipeLog sets the LogWiper to work on this run's lines on the server the
+// player is on. It clears them one at a time, as the processor allows, and
+// leaving before it is done leaves the rest standing. Clearing the log of a
+// hop the trace has not reached yet breaks the trail it is following, which
+// is the one way out once an administrator has cut the player off the target:
+// the loop sees to that when the last line goes.
 func (e *Env) wipeLog(ctx context.Context, c cmd) (Result, error) {
 	version := 0
 	for _, i := range c.run.Software {
@@ -133,41 +136,49 @@ func (e *Env) wipeLog(ctx context.Context, c cmd) (Result, error) {
 	if version == 0 {
 		return e.missingTool(logWiper), nil
 	}
-	cleared, err := e.Store.WipeLogs(ctx, c.run.ID, c.conn.Target.ID, version)
+	entries, err := e.Store.LogsOn(ctx, c.run.ID, c.conn.Target.ID)
 	if err != nil {
 		return Result{}, err
 	}
-	if cleared == 0 {
+	lines := 0
+	for _, entry := range entries {
+		if !entry.Wiped() {
+			lines++
+		}
+	}
+	if lines == 0 {
 		return Result{Lines: []Line{
 			{Text: "Nothing of yours left in this log.", Kind: KindOK},
 		}}, nil
-	}
-
-	lines := []Line{{
-		Text: fmt.Sprintf("%d line(s) cleared with LogWiper v%d.", cleared, version),
-		Kind: KindOK,
-	}}
-	switch version {
-	case 1:
-		lines = append(lines, Line{
-			Text: "  It leaves a mark. Somebody competent and patient could still read it.",
-			Kind: KindDim,
-		})
-	case 3:
-		lines = append(lines, Line{
-			Text: "  Nothing left, and nothing to say the log was touched at all.",
-			Kind: KindDim,
-		})
 	}
 
 	live, err := e.live()
 	if err != nil {
 		return Result{}, err
 	}
-	if live.BreakTrail(c.p.AccountID, c.conn.Target.ID) {
-		lines = append(lines,
-			Line{Text: "The trace was following that hop. The trail ends here.", Kind: KindOK},
-			Line{Text: "  It has nothing left to follow, and it has stopped.", Kind: KindDim})
+	sw, ok := e.World.SoftwareByID(logWiper)
+	if !ok {
+		return e.missingTool(logWiper), nil
 	}
-	return Result{Changed: true, Lines: lines}, nil
+	switch _, err := live.StartWipe(c.p.AccountID, c.run, sw, version, lines); {
+	case errors.Is(err, ErrToolRunning):
+		return errorResult("LogWiper is already at work here."), nil
+	case errors.Is(err, ErrTooManyTools):
+		return errorResult(fmt.Sprintf("Only %d program(s) fit in this gateway's memory at once.",
+			maxParallel(c.run.Gateway))), nil
+	case errors.Is(err, ErrNoConnection):
+		return errorResult("You are not connected to anything. Type `connect <ip>`."), nil
+	case err != nil:
+		return Result{}, err
+	}
+	running := 1
+	if conn := live.Connection(c.p.AccountID); conn != nil {
+		running = len(conn.tools)
+	}
+	seconds := float64(lines) * wipeLineWork() / (float64(c.conn.cpuMHz) / float64(running))
+	return Result{Changed: true, Lines: []Line{{
+		Text: fmt.Sprintf("LogWiper v%d set to work on %d line(s) of yours here — about %s.",
+			version, lines, roundSeconds(time.Duration(seconds*float64(time.Second)))),
+		Kind: KindOK,
+	}}}, nil
 }

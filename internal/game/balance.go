@@ -49,6 +49,12 @@ const (
 	RAMPerSlot = 2048
 )
 
+// WipeLine is how long the LogWiper takes over one line of a log, on the
+// processor the balance is measured at and with nothing else running. Like
+// every program it goes faster on a faster processor, and its version changes
+// only what it leaves behind.
+const WipeLine = time.Second
+
 // Handshake is how long a connection takes to come up. It is short on
 // purpose: the wait is a beat before the work, not an obstacle.
 const Handshake = 500 * time.Millisecond

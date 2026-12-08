@@ -73,8 +73,10 @@ test('a contract is taken, done cleanly, and paid', async ({ page }) => {
   });
 
   await test.step('the lines are cleared on the target and on the relay', async () => {
+    // The LogWiper clears a line at a time; leaving before it is done would
+    // leave the rest standing.
     await command(page, 'log wipe');
-    await expect(page.getByText(/cleared with LogWiper v1/)).toBeVisible();
+    await expect(page.getByText(/LogWiper v1 finished/)).toBeVisible({ timeout: 30_000 });
     await command(page, 'disconnect');
 
     // A route has to be cleaned hop by hop, and that means root on the hop.
@@ -82,7 +84,7 @@ test('a contract is taken, done cleanly, and paid', async ({ page }) => {
     await command(page, 'connect 10.0.0.1');
     await breakIn(page);
     await command(page, 'log wipe');
-    await expect(page.getByText(/cleared with LogWiper v1/).last()).toBeVisible();
+    await expect(page.getByText(/LogWiper v1 finished/)).toHaveCount(2, { timeout: 30_000 });
     await command(page, 'disconnect');
   });
 

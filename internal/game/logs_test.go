@@ -4,6 +4,7 @@ package game
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -118,11 +119,11 @@ func TestTheLogIsReadAndClearedWithRoot(t *testing.T) {
 		}
 	}
 
-	if out := say(t, env, p, ctx, "log wipe"); !strings.Contains(out, "cleared with LogWiper v1") ||
-		!strings.Contains(out, "leaves a mark") {
+	if out := say(t, env, p, ctx, "log wipe"); !strings.Contains(out, "LogWiper v1 set to work on 3 line(s)") {
 		t.Errorf("clearing the log:\n%s", out)
 	}
-	if out := say(t, env, p, ctx, "log"); !strings.Contains(out, "entry deleted") {
+	tickFor(env, e, now, 4*time.Second)
+	if out := say(t, env, p, ctx, "log"); !strings.Contains(out, "entry deleted") || strings.Contains(out, "stands") {
 		t.Errorf("the log after clearing:\n%s", out)
 	}
 	if out := say(t, env, p, ctx, "log wipe"); !strings.Contains(out, "Nothing of yours left") {
@@ -257,7 +258,147 @@ func TestClearingAHopTheTraceHasNotReachedBreaksTheTrail(t *testing.T) {
 	}
 	*now = now.Add(Handshake)
 	e.tick(ctx, Tick, env.Now())
-	if out := say(t, env, p, ctx, "log wipe"); !strings.Contains(out, "cleared with LogWiper v1") {
+	if out := say(t, env, p, ctx, "log wipe"); !strings.Contains(out, "LogWiper v1 set to work on") {
 		t.Errorf("clearing the relay's log as a player:\n%s", out)
 	}
+}
+
+// wipeSetup is a run on the practice machine with root and lines of its own
+// in the log, the oldest first, and a recorder for what the loop says.
+func wipeSetup(t *testing.T, lines int) (*Env, *Engine, *time.Time, Player, *store.Run, *recorder) {
+	t.Helper()
+	env, now, accounts := engineEnv(t, "agent")
+	rec := &recorder{}
+	e := NewEngine(env, rec, quietLogger())
+	ctx := context.Background()
+	p := Player{AccountID: accounts[0], Username: "agent"}
+	run := mustRun(t, env, p.AccountID)
+	if err := env.Store.GrantRoot(ctx, run.ID, "practice", env.Now()); err != nil {
+		t.Fatal(err)
+	}
+	var entries []store.LogEntry
+	for i := range lines {
+		entries = append(entries, store.LogEntry{Server: "practice", WorldTime: env.Clock.Now(env.Now()).Add(time.Duration(i) * time.Minute), Action: ActionRead})
+	}
+	if err := env.Store.AddLogs(ctx, run.ID, entries); err != nil {
+		t.Fatal(err)
+	}
+	e.Join(p.AccountID)
+	say(t, env, p, ctx, "connect 10.0.0.1")
+	*now = now.Add(Handshake)
+	e.tick(ctx, Tick, env.Now())
+	return env, e, now, p, mustRun(t, env, p.AccountID), rec
+}
+
+// standing counts the run's lines still standing on the practice machine.
+func standing(t *testing.T, env *Env, run *store.Run) int {
+	t.Helper()
+	entries, err := env.Store.LogsOn(context.Background(), run.ID, "practice")
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := 0
+	for _, entry := range entries {
+		if !entry.Wiped() {
+			n++
+		}
+	}
+	return n
+}
+
+// TestLogWiperClearsALineASecond: the LogWiper clears the run's lines one at
+// a time, a second each on the starting gateway, half as fast beside another
+// program, and no faster in a newer version; leaving before it is done
+// leaves what it cleared cleared and the rest standing.
+func TestLogWiperClearsALineASecond(t *testing.T) {
+	env, e, now, p, run, rec := wipeSetup(t, 2)
+	ctx := context.Background()
+	lines := standing(t, env, run) // the two, and the connection itself
+	if out := say(t, env, p, ctx, "log wipe"); !strings.Contains(out, fmt.Sprintf("set to work on %d line(s) of yours here — about %d.0 s.", lines, lines)) {
+		t.Errorf("setting the LogWiper to work:\n%s", out)
+	}
+	if out := say(t, env, p, ctx, "log wipe"); !strings.Contains(out, "already at work") {
+		t.Errorf("setting it to work twice:\n%s", out)
+	}
+	for second := 1; second <= lines; second++ {
+		tickFor(env, e, now, time.Second)
+		if got, want := standing(t, env, run), lines-second; got != want {
+			t.Fatalf("after %d s, %d line(s) stand, want %d", second, got, want)
+		}
+	}
+	if !alerted(rec, p.AccountID, fmt.Sprintf("LogWiper v1 finished: %d line(s) of yours cleared from the log of Practice Machine.", lines)) {
+		t.Error("the LogWiper finished without saying so")
+	}
+	if !alerted(rec, p.AccountID, "leaves a mark where it was") {
+		t.Error("the first version did not say what it leaves behind")
+	}
+
+	// Beside another program at work it takes twice as long, and the second
+	// version is no faster.
+	env, e, now, p, run, rec = wipeSetup(t, 3)
+	if err := env.Store.InstallSoftware(ctx, run.ID, logWiper, 2); err != nil {
+		t.Fatal(err)
+	}
+	lines = standing(t, env, run)
+	e.mu.Lock()
+	e.live[p.AccountID].conn.tools = append(e.live[p.AccountID].conn.tools, &running{Software: "pass_breaker", Name: "PassBreaker", Version: 1, work: 1e9})
+	e.mu.Unlock()
+	if out := say(t, env, p, ctx, "log wipe"); !strings.Contains(out, fmt.Sprintf("LogWiper v2 set to work on %d line(s) of yours here — about %d.0 s.", lines, 2*lines)) {
+		t.Errorf("setting the second version to work beside another program:\n%s", out)
+	}
+	tickFor(env, e, now, 2*time.Second)
+	if got, want := standing(t, env, run), lines-1; got != want {
+		t.Errorf("after 2 s beside another program, %d line(s) stand, want %d", got, want)
+	}
+	// A second before the last line is due, it still stands.
+	tickFor(env, e, now, time.Duration(2*lines-3)*time.Second)
+	if got := standing(t, env, run); got != 1 {
+		t.Errorf("a second before the end, %d line(s) stand, want the last one", got)
+	}
+	// Cut short, it leaves the rest standing and says nothing of finishing.
+	say(t, env, p, ctx, "disconnect")
+	tickFor(env, e, now, 10*time.Second)
+	if got := standing(t, env, run); got != 1 {
+		t.Errorf("after leaving, %d line(s) stand, want the one left standing", got)
+	}
+	if alerted(rec, p.AccountID, "finished") {
+		t.Error("a LogWiper cut short by leaving said it finished")
+	}
+}
+
+// TestTheTrailBreaksWhenTheLastLineGoes: the LogWiper breaks a trail it is
+// clearing ahead of only once the hop's log holds nothing of the run's.
+func TestTheTrailBreaksWhenTheLastLineGoes(t *testing.T) {
+	env, e, now, p, run, _ := wipeSetup(t, 2)
+	ctx := context.Background()
+	// A trace stands on the gateway's side of the practice machine: the
+	// machine is a hop it has not reached.
+	e.mu.Lock()
+	e.live[p.AccountID].trace = &trace{
+		hops:  []hop{{id: "elsewhere", name: "Elsewhere", cost: 100}, {id: "practice", name: "Practice Machine", cost: 100}},
+		total: 200, rate: 0.001, admin: false,
+	}
+	e.mu.Unlock()
+	lines := standing(t, env, run)
+	say(t, env, p, ctx, "log wipe")
+	tickFor(env, e, now, time.Duration(lines-1)*time.Second)
+	if tr, _ := e.Trace(p.AccountID); tr == nil {
+		t.Fatal("the trail broke with a line still standing")
+	}
+	tickFor(env, e, now, time.Second+Tick)
+	if tr, _ := e.Trace(p.AccountID); tr != nil {
+		t.Error("the last line went and the trail did not break")
+	}
+}
+
+// alerted reports whether the loop told the player something with this in it.
+func alerted(rec *recorder, account int64, text string) bool {
+	rec.mu.Lock()
+	defer rec.mu.Unlock()
+	for _, s := range rec.sent {
+		if a, ok := s.delta.(AlertDelta); ok && s.account == account && strings.Contains(a.Text, text) {
+			return true
+		}
+	}
+	return false
 }

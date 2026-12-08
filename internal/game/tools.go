@@ -63,6 +63,67 @@ type running struct {
 	// work is the processor time it needs, in MHz·seconds, and done is how
 	// much of it the gateway has given it.
 	work, done float64
+	// wipe is set for the LogWiper, which clears lines as it goes.
+	wipe *wiping
+}
+
+// wiping is the LogWiper's job on a connection: the run's lines on the server,
+// the oldest first, a line's worth of processor time each. lines is how many
+// it set out to clear, cleared how many it has.
+type wiping struct {
+	lines, cleared int
+}
+
+// wipeLineWork is the processor time one line takes, in MHz·seconds.
+func wipeLineWork() float64 {
+	return WipeLine.Seconds() * CPURef
+}
+
+// StartWipe sets the LogWiper to work on the server the player is connected
+// to, to clear the given number of the run's lines there. It takes a share of
+// the processor and a place in memory like any program, and starts no trace:
+// cleaning up is not an act against the server.
+func (e *Engine) StartWipe(account int64, run *store.Run, sw *world.Software, version, lines int) (*running, error) {
+	v, ok := sw.Version(version)
+	if !ok {
+		return nil, ErrToolNotInstalled
+	}
+	g := run.Gateway
+	if v.CPUMHz > g.CPUMHz {
+		return nil, ErrNotEnoughCPU
+	}
+	if v.RAMMB > g.RAMMB {
+		return nil, ErrNotEnoughRAM
+	}
+	e.mu.Lock()
+	r := e.live[account]
+	if r == nil || r.conn == nil {
+		e.mu.Unlock()
+		return nil, ErrNoConnection
+	}
+	conn := r.conn
+	for _, t := range conn.tools {
+		if t.Software == sw.ID {
+			e.mu.Unlock()
+			return nil, ErrToolRunning
+		}
+	}
+	if len(conn.tools) >= maxParallel(g) {
+		e.mu.Unlock()
+		return nil, ErrTooManyTools
+	}
+	tool := &running{
+		Software: sw.ID, Version: version, Name: sw.Name,
+		work: float64(lines) * wipeLineWork(), wipe: &wiping{lines: lines},
+	}
+	conn.tools = append(conn.tools, tool)
+	conn.reported = e.env.Now()
+	view := conn.viewWithCPU(conn.cpuMHz)
+	started := *tool
+	e.mu.Unlock()
+
+	e.out.Publish(account, DeltaConnection, ConnectionDelta{Connection: view})
+	return &started, nil
 }
 
 // ToolTime is how long a program takes: the work of one level of security for
@@ -277,16 +338,26 @@ func (c *Connection) closeOneLayer() Layer {
 }
 
 // advanceTools gives every running program its share of the processor for dt
-// and reports what finished. The caller holds the engine's lock.
-func (c *Connection) advanceTools(dt time.Duration, cpuMHz int) []*running {
+// and reports what finished, and the lines a LogWiper cleared on the way: one
+// entry of cleared for each line, the oldest first. The caller holds the
+// engine's lock.
+func (c *Connection) advanceTools(dt time.Duration, cpuMHz int) (done, cleared []*running) {
 	if len(c.tools) == 0 || c.State != StateConnected {
-		return nil
+		return nil, nil
 	}
 	share := float64(cpuMHz) / float64(len(c.tools)) * dt.Seconds()
-	var done []*running
 	kept := make([]*running, 0, len(c.tools))
 	for _, t := range c.tools {
 		t.done += share
+		if w := t.wipe; w != nil {
+			due := min(int(t.done/wipeLineWork()), w.lines)
+			if t.done >= t.work {
+				due = w.lines
+			}
+			for ; w.cleared < due; w.cleared++ {
+				cleared = append(cleared, t)
+			}
+		}
 		if t.done < t.work {
 			kept = append(kept, t)
 			continue
@@ -303,7 +374,7 @@ func (c *Connection) advanceTools(dt time.Duration, cpuMHz int) []*running {
 		done = append(done, t)
 	}
 	c.tools = kept
-	return done
+	return done, cleared
 }
 
 // toolViews describes the running programs to the browser.

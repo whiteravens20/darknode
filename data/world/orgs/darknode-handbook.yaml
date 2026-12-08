@@ -139,9 +139,12 @@ servers:
           were there.
 
           `log` shows your lines on the machine you are on; it needs root.
-          `log wipe` clears them and needs LogWiper. Version one leaves a mark
-          somebody competent could still read, version two leaves nothing, and
-          version three leaves nothing and no sign that the log was touched at
+          `log wipe` sets LogWiper to clear them, a line at a time — about a
+          second each, less on a faster processor — so leave before it is
+          done and the rest still stand. Version one leaves a mark where each
+          line was, which somebody competent could still read; version two
+          leaves nothing; version three puts an ordinary entry of the
+          machine's own in its place, so nothing says the log was touched at
           all.
 
           To end the trail you have to clear it on the target and on every

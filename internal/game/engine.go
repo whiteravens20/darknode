@@ -187,8 +187,22 @@ func (e *Engine) Run(ctx context.Context) {
 // run the trace caught. The advancing itself is step, which touches no
 // database at all.
 func (e *Engine) tick(ctx context.Context, dt time.Duration, now time.Time) {
-	finished, busted, dropped, copied, stale := e.step(dt, now)
+	finished, busted, dropped, copied, stale, wiped := e.step(dt, now)
+	// The lines a LogWiper cleared go first, in their order, so that one
+	// that finished in the same step finds its log as it left it.
+	cleaned := map[int64]bool{}
+	for _, w := range wiped {
+		if _, err := e.env.Store.WipeOneLog(ctx, w.runID, w.server, w.version); err != nil && ctx.Err() == nil {
+			e.log.Error("clear a line of a log", "run", w.runID, "server", w.server, "err", err)
+		}
+		cleaned[w.account] = true
+	}
 	for _, f := range finished {
+		if f.tool.wipe != nil {
+			e.wipeDone(ctx, f)
+			delete(cleaned, f.account)
+			continue
+		}
 		if f.tool.Layer != LayerPassword {
 			continue
 		}
@@ -248,6 +262,10 @@ func (e *Engine) tick(ctx context.Context, dt time.Duration, now time.Time) {
 	for _, account := range stale {
 		e.publishRun(ctx, account)
 	}
+	// The log the panel shows moved by a line or more.
+	for account := range cleaned {
+		e.publishRun(ctx, account)
+	}
 	for _, b := range busted {
 		if err := e.env.Store.EndRun(ctx, b.runID, b.at, store.OutcomeBusted); err != nil && ctx.Err() == nil {
 			e.log.Error("end a run the trace caught", "run", b.runID, "err", err)
@@ -258,6 +276,55 @@ func (e *Engine) tick(ctx context.Context, dt time.Duration, now time.Time) {
 		// database, so the browser is asked to take a fresh snapshot.
 		e.out.Publish(b.account, DeltaResync, ResyncDelta{})
 	}
+}
+
+// wipedLine is a line of a log a LogWiper cleared in a step.
+type wipedLine struct {
+	account, runID int64
+	server         string
+	version        int
+}
+
+// wipeDone tells the player the LogWiper has finished, and what it left. With
+// nothing of the run's left standing in that log, a trace that has not reached
+// the hop yet loses the trail there.
+func (e *Engine) wipeDone(ctx context.Context, f finishedTool) {
+	name := f.server
+	if s, ok := e.env.World.ServerByID(f.server); ok {
+		name = s.Name
+	}
+	e.out.Publish(f.account, DeltaAlert, AlertDelta{
+		Text: fmt.Sprintf("LogWiper v%d finished: %d line(s) of yours cleared from the log of %s.",
+			f.tool.Version, f.tool.wipe.lines, name),
+		Kind: KindOK,
+	})
+	switch f.tool.Version {
+	case 1:
+		e.out.Publish(f.account, DeltaAlert, AlertDelta{
+			Text: "  Each one leaves a mark where it was. Somebody competent and patient could still read it.",
+			Kind: KindDim,
+		})
+	case 3:
+		e.out.Publish(f.account, DeltaAlert, AlertDelta{
+			Text: "  Nothing left, and nothing to say the log was touched at all.",
+			Kind: KindDim,
+		})
+	}
+	entries, err := e.env.Store.LogsOn(ctx, f.runID, f.server)
+	if err != nil {
+		if ctx.Err() == nil {
+			e.log.Error("read a log a LogWiper finished", "run", f.runID, "server", f.server, "err", err)
+		}
+		return
+	}
+	standing := false
+	for _, entry := range entries {
+		standing = standing || !entry.Wiped()
+	}
+	if !standing {
+		e.BreakTrail(f.account, f.server)
+	}
+	e.publishRun(ctx, f.account)
 }
 
 // bustedRun is a run the trace reached the gateway of.
@@ -290,7 +357,7 @@ type droppedConnection struct {
 // programs that finished and the runs the trace caught. It touches the
 // database never and the clock once, so a tick costs the same whether one
 // player is online or a hundred.
-func (e *Engine) step(dt time.Duration, now time.Time) ([]finishedTool, []bustedRun, []droppedConnection, []copiedFile, []int64) {
+func (e *Engine) step(dt time.Duration, now time.Time) ([]finishedTool, []bustedRun, []droppedConnection, []copiedFile, []int64, []wipedLine) {
 	minute := e.env.Clock.Now(now).Truncate(time.Minute)
 
 	// Deltas go out after the lock is given up: the hub takes a lock of its
@@ -303,6 +370,7 @@ func (e *Engine) step(dt time.Duration, now time.Time) ([]finishedTool, []busted
 	var busted []bustedRun
 	var dropped []droppedConnection
 	var copied []copiedFile
+	var wiped []wipedLine
 	var alerts []alert
 
 	e.mu.Lock()
@@ -352,7 +420,13 @@ func (e *Engine) step(dt time.Duration, now time.Time) ([]finishedTool, []busted
 			// The programs at work share the gateway's processor. A browser
 			// is told how far they have got a few times a second, and at
 			// once when one of them finishes.
-			if finished := r.conn.advanceTools(dt, r.conn.cpuMHz); len(finished) > 0 {
+			finished, cleared := r.conn.advanceTools(dt, r.conn.cpuMHz)
+			for _, tool := range cleared {
+				wiped = append(wiped, wipedLine{
+					account: account, runID: r.conn.runID, server: r.conn.Target.ID, version: tool.Version,
+				})
+			}
+			if len(finished) > 0 || len(cleared) > 0 {
 				r.conn.reported = now
 				connected = append(connected, account)
 				for _, tool := range finished {
@@ -454,7 +528,7 @@ func (e *Engine) step(dt time.Duration, now time.Time) ([]finishedTool, []busted
 	if moved && watching > 0 {
 		e.out.Broadcast(DeltaWorld, WorldDelta{WorldTime: minute.UTC()})
 	}
-	return done, busted, dropped, copied, stale
+	return done, busted, dropped, copied, stale, wiped
 }
 
 // alert is a line the game says of its own accord, queued until the lock is

@@ -152,7 +152,11 @@ test('an agent signs up, starts a run, reads it, and comes back to it', async ({
     await expect(page.getByText(/CONNECT\s+your gateway\s+stands/)).toBeVisible();
     await expect(page.getByText(/READ\s+your gateway\s+stands/)).toBeVisible();
     await command(page, 'log wipe');
-    await expect(page.getByText(/line\(s\) cleared with LogWiper v1/)).toBeVisible();
+    await expect(
+      page.getByText(/LogWiper v1 finished: \d+ line\(s\) of yours cleared/),
+    ).toBeVisible({
+      timeout: 30_000,
+    });
 
     await command(page, 'disconnect');
   });
