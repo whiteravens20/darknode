@@ -40,7 +40,19 @@ const (
 	// MissionFrame asks for evidence the client sends planted among
 	// somebody's own files.
 	MissionFrame = "FRAME_SOMEONE"
+	// MissionPlantTrail asks for a line of the player's in a server's log
+	// that says it came from another server's address: the client wants
+	// that server blamed. The address is the contract's value.
+	MissionPlantTrail = "PLANT_TRAIL"
+	// MissionClearTrail asks that the lines somebody else left in a
+	// server's log stop pointing back to them. Their address is the
+	// contract's value.
+	MissionClearTrail = "CLEAR_TRAIL"
 )
+
+// trailSecurity is the least security of the servers trail contracts are
+// drawn on: the band from MEDIUM up, where a LogEditor is worth buying.
+const trailSecurity = 5
 
 // firstDeal is where the numbers of the first board's draws of each kind
 // start, far from the board's own, which count its contracts.
@@ -62,6 +74,34 @@ type boardState struct {
 	day time.Time
 	// kit, when set, keeps the draw to work the player's programs can do.
 	kit *kit
+	// cleared are the trails the run has already turned away, as
+	// server\x00address: somebody's lines there no longer point back to them.
+	cleared map[string]bool
+}
+
+// turnedAway are the trails the run has turned away, as server\x00address:
+// none of the lines from that address in the server's log points back to it
+// any more.
+func (e *Env) turnedAway(ctx context.Context, runID int64) (map[string]bool, error) {
+	edits, err := e.Store.WorldLogEdits(ctx, runID)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]bool{}
+	for _, s := range e.World.Servers {
+		pointing := map[string]bool{}
+		for _, l := range s.Log {
+			if ed, edited := edits[s.ID][l.When.Unix()]; !edited || ed.Source == l.From.String() {
+				pointing[l.From.String()] = true
+			}
+		}
+		for _, l := range s.Log {
+			if !pointing[l.From.String()] {
+				out[s.ID+"\x00"+l.From.String()] = true
+			}
+		}
+	}
+	return out, nil
 }
 
 // kit is what a run's programs can do, as far as the board is concerned: how
@@ -71,6 +111,8 @@ type boardState struct {
 type kit struct {
 	reach            map[Layer]int
 	copier, shredder bool
+	// editor is the best security the LogEditor works on, 0 without one.
+	editor int
 }
 
 // kitOf is what the run's programs can do on its gateway.
@@ -90,6 +132,12 @@ func (e *Env) kitOf(run *store.Run) kit {
 			k.copier = true
 		case fileShredder:
 			k.shredder = true
+		case logEditor:
+			reach := v.Reach
+			if reach == 0 {
+				reach = math.MaxInt // every server
+			}
+			k.editor = max(k.editor, reach)
 		}
 		if layer, opens := toolLayer[sw.ID]; opens {
 			reach := v.Reach
@@ -135,6 +183,9 @@ func (e *Env) workable(run *store.Run, k kit, m store.Mission) bool {
 	s, ok := e.World.ServerByID(m.Target)
 	if !ok || !k.opens(s) {
 		return false
+	}
+	if m.Kind == MissionPlantTrail || m.Kind == MissionClearTrail {
+		return k.editor >= s.Security
 	}
 	if m.Kind != MissionSteal && m.Kind != MissionDestroy {
 		return true
@@ -226,6 +277,10 @@ func (e *Env) fillBoard(ctx context.Context, run *store.Run) ([]store.Mission, b
 	}
 	for _, ed := range edits {
 		st.holds[ed.Server+"\x00"+ed.Path+"\x00"+ed.Field] = ed.Value
+	}
+	// Nor a trail the run has turned away already.
+	if st.cleared, err = e.turnedAway(ctx, run.ID); err != nil {
+		return nil, false, err
 	}
 	// Nor evidence the run has planted already: it has been used.
 	planted, err := e.Store.PlantedEvidence(ctx, run.ID)
@@ -396,8 +451,9 @@ func (e *Env) contractViews(ctx context.Context, run *store.Run, missions []stor
 				v.Address = s.IP.String()
 			}
 			v.Left = e.missionLeft(m, run)
-			// Its file gone, a contract not done by then is withdrawn as soon
-			// as the player comes to it; one done in time is still paid.
+			// Its file or its trail gone, a contract not done by then is
+			// withdrawn as soon as the player comes to it; one done in time
+			// is still paid.
 			if lapsed {
 				done, _, err := e.missionDone(ctx, run, m, i+1)
 				if err != nil {
@@ -478,6 +534,17 @@ func (e *Env) drawIn(run *store.Run, dice *rand.Rand, st boardState, band diffic
 		evidence world.Evidence
 	}
 	var frames []frame
+	// A trail is laid in a server's log, to another organisation's server,
+	// or one somebody else left there is turned away from them: in a world
+	// whose shop sells a LogEditor, from the MEDIUM band up, where one is
+	// worth buying, and only where the programs reach.
+	type trail struct {
+		server  *world.Server
+		kind    string
+		address string
+	}
+	var plants, clears []trail
+	_, editorSold := e.World.SoftwareByID(logEditor)
 	for _, s := range e.World.Servers {
 		if s.Type().Public() || st.taken[s.ID] ||
 			s.Security < band.minSecurity || s.Security > band.maxSecurity ||
@@ -518,13 +585,31 @@ func (e *Env) drawIn(run *store.Run, dice *rand.Rand, st boardState, band diffic
 				}
 			}
 		}
+		if editorSold && s.Security >= trailSecurity && (st.kit == nil || st.kit.editor >= s.Security) {
+			// Not to a public service, nor to the practice machine: nobody
+			// believes a trail that ends where anybody may go.
+			for _, y := range e.World.Servers {
+				if y.Org != s.Org && !y.Type().Public() && y.Type() != world.TypeDarkNodeTest {
+					plants = append(plants, trail{server: s, kind: MissionPlantTrail, address: y.IP.String()})
+				}
+			}
+			listed := map[string]bool{}
+			for _, l := range s.Log {
+				from := l.From.String()
+				if !listed[from] && !st.cleared[s.ID+"\x00"+from] {
+					listed[from] = true
+					clears = append(clears, trail{server: s, kind: MissionClearTrail, address: from})
+				}
+			}
+		}
 	}
-	if len(pool) == 0 && len(changes) == 0 && len(frames) == 0 {
+	if len(pool) == 0 && len(changes) == 0 && len(frames) == 0 && len(plants) == 0 && len(clears) == 0 {
 		return store.Mission{}, false
 	}
 	var pick candidate
 	var wanted change
 	var framed frame
+	var laid trail
 	switch kind {
 	case "":
 		// The dice are only asked about a kind of work when there is some of
@@ -532,6 +617,15 @@ func (e *Env) drawIn(run *store.Run, dice *rand.Rand, st boardState, band diffic
 		// the work it drew before.
 		kind = MissionSteal
 		switch {
+		case len(plants)+len(clears) > 0 &&
+			((len(pool) == 0 && len(changes) == 0 && len(frames) == 0) || dice.IntN(4) == 0):
+			trails := plants
+			if len(clears) > 0 && (len(plants) == 0 || dice.IntN(2) == 0) {
+				trails = clears
+			}
+			laid = trails[dice.IntN(len(trails))]
+			kind = laid.kind
+			pick = candidate{server: laid.server}
 		case len(frames) > 0 && ((len(pool) == 0 && len(changes) == 0) || dice.IntN(4) == 0):
 			kind = MissionFrame
 			framed = frames[dice.IntN(len(frames))]
@@ -569,9 +663,13 @@ func (e *Env) drawIn(run *store.Run, dice *rand.Rand, st boardState, band diffic
 		pick = pool[dice.IntN(len(pool))]
 	}
 	reward := band.minReward + int64(dice.IntN(int(band.maxReward-band.minReward+1)))
+	value := wanted.value
+	if laid.kind != "" {
+		value = laid.address
+	}
 	return store.Mission{
 		RunID: run.ID, Kind: kind, Target: pick.server.ID, File: pick.file.Path,
-		Field: wanted.field, Value: wanted.value,
+		Field: wanted.field, Value: value,
 		Person: framed.person.Name, Evidence: framed.evidence.Name,
 		Client: e.client(dice, pick.server), Difficulty: band.name, Reward: reward,
 		ReputationRequired: band.reputationRequired, ReputationGain: band.reputationGain,
@@ -717,8 +815,23 @@ func (e *Env) missionWork(m store.Mission) string {
 		return fmt.Sprintf("set %s to %s in %s", m.Field, m.Value, m.File)
 	case MissionFrame:
 		return "frame " + m.Person
+	case MissionPlantTrail:
+		return "plant a trail to " + e.nameAt(m.Value)
+	case MissionClearTrail:
+		return "clear the trail of " + m.Value
 	}
 	return "steal " + m.File
+}
+
+// nameAt is an address for the player, with the name of the server there:
+// the client who wants a server blamed says which, and where it is.
+func (e *Env) nameAt(address string) string {
+	if ip, ok := addr(address); ok {
+		if s, found := e.World.ServerByIP(ip); found {
+			return address + " (" + s.Name + ")"
+		}
+	}
+	return address
 }
 
 // missionLeft says how much online time a contract has left.
@@ -758,9 +871,9 @@ func (e *Env) missionCmd(ctx context.Context, c cmd) (Result, error) {
 	}
 	m := missions[number-1]
 
-	// A contract on a file its owner no longer keeps is withdrawn, whatever
-	// the player came to do with it — unless it was done in time and they
-	// came to hand it in.
+	// A contract that lapsed, on a file its owner no longer keeps or a trail
+	// gone from the log, is withdrawn, whatever the player came to do with
+	// it — unless it was done in time and they came to hand it in.
 	if e.lapsed(m) {
 		done := false
 		if strings.ToLower(c.args[0]) == "submit" && m.State == store.MissionAccepted && !outOfTime(m, c.run) {
@@ -954,6 +1067,51 @@ func (e *Env) missionDone(ctx context.Context, run *store.Run, m store.Mission, 
 		return false, fmt.Sprintf("%s in %s does not read %q yet. `edit %s %s=...` on %s, with root.",
 			m.Field, m.File, m.Value, m.File, m.Field, e.serverName(m.Target)), nil
 
+	case MissionPlantTrail:
+		lines, err := e.Store.LogsOn(ctx, run.ID, m.Target)
+		if err != nil {
+			return false, "", err
+		}
+		for _, l := range lines {
+			if !l.Wiped() && l.Edited() && l.SourceIP == m.Value &&
+				(m.AcceptedAt == nil || !l.EditedAt.Before(*m.AcceptedAt)) {
+				return true, "", nil
+			}
+		}
+		return false, fmt.Sprintf("No line of yours in the log of %s says it came from %s yet. `log edit <#> %s` there, with root.",
+			e.serverName(m.Target), m.Value, m.Value), nil
+
+	case MissionClearTrail:
+		s, ok := e.World.ServerByID(m.Target)
+		if !ok {
+			return false, "Nobody knows what that contract wanted.", nil
+		}
+		edits, err := e.Store.WorldLogEdits(ctx, run.ID)
+		if err != nil {
+			return false, "", err
+		}
+		left, lines := 0, 0
+		for _, l := range s.Log {
+			if l.From.String() != m.Value {
+				continue
+			}
+			lines++
+			ed, edited := edits[s.ID][l.When.Unix()]
+			if !edited || ed.Source == m.Value || (m.AcceptedAt != nil && ed.EditedAt.Before(*m.AcceptedAt)) {
+				left++
+			}
+		}
+		// With none of their lines left in the log the trail went by itself:
+		// nothing the player did turned it away.
+		if lines == 0 {
+			return false, fmt.Sprintf("Nothing in the log of %s leads back to %s any more.", s.Name, m.Value), nil
+		}
+		if left > 0 {
+			return false, fmt.Sprintf("%d line(s) in the log of %s still lead back to %s. `log edit <#> <ip>` there, with root.",
+				left, s.Name, m.Value), nil
+		}
+		return true, "", nil
+
 	case MissionFrame:
 		s, ok := e.World.ServerByID(m.Target)
 		if !ok {
@@ -995,21 +1153,28 @@ func (e *Env) missionDone(ctx context.Context, run *store.Run, m store.Mission, 
 }
 
 // lapsed reports whether a contract still open names a file its owner no
-// longer keeps: a daily file older than a week of the game's clock.
+// longer keeps — a daily file older than a week of the game's clock — or a
+// trail no line of the server's log leads back to any more.
 func (e *Env) lapsed(m store.Mission) bool {
-	if (m.State != store.MissionAvailable && m.State != store.MissionAccepted) ||
-		(m.Kind != MissionSteal && m.Kind != MissionDestroy) {
+	if m.State != store.MissionAvailable && m.State != store.MissionAccepted {
 		return false
 	}
 	s, ok := e.World.ServerByID(m.Target)
 	if !ok {
 		return false
 	}
-	return !slices.ContainsFunc(e.worldFiles(s), func(f world.File) bool { return f.Path == m.File })
+	switch m.Kind {
+	case MissionSteal, MissionDestroy:
+		return !slices.ContainsFunc(e.worldFiles(s), func(f world.File) bool { return f.Path == m.File })
+	case MissionClearTrail:
+		return !slices.ContainsFunc(s.Log, func(l world.LogLine) bool { return l.From.String() == m.Value })
+	}
+	return false
 }
 
-// withdraw closes a contract on a file its owner no longer keeps: its client
-// takes it back, and nothing is held against the player.
+// withdraw closes a contract that lapsed, on a file its owner no longer keeps
+// or a trail gone from the log: its client takes it back, and nothing is held
+// against the player.
 func (e *Env) withdraw(ctx context.Context, c cmd, m store.Mission) (Result, error) {
 	err := e.Store.WithdrawMission(ctx, c.run.ID, m.ID)
 	if errors.Is(err, store.ErrMissionMoved) {
@@ -1021,9 +1186,12 @@ func (e *Env) withdraw(ctx context.Context, c cmd, m store.Mission) (Result, err
 	if err := e.refillBoard(ctx, c.p.AccountID); err != nil {
 		return Result{}, err
 	}
+	gone := fmt.Sprintf("%s is not on %s any more", m.File, e.serverName(m.Target))
+	if m.Kind == MissionClearTrail {
+		gone = fmt.Sprintf("nothing in the log of %s leads back to %s any more", e.serverName(m.Target), m.Value)
+	}
 	return Result{Changed: true, Lines: []Line{{
-		Text: fmt.Sprintf("The client withdrew it: %s is not on %s any more. Nothing is held against you.",
-			m.File, e.serverName(m.Target)),
+		Text: fmt.Sprintf("The client withdrew it: %s. Nothing is held against you.", gone),
 		Kind: KindError,
 	}}}, nil
 }
