@@ -9,9 +9,10 @@ test.use(ownNetwork(16));
 // The Connection tab draws the way in as blocks, from the gateway through the
 // relays of the route to the target with its layers in it. A layer's block is
 // the button that sets its program to work; it shows the program at work, and
-// is lit once the layer is open, when the target says root. Below it, each
-// program at work has an animation of its own — PassBreaker's letters jump
-// into place — unless the player asked for less motion: then it is a bar.
+// is lit once the layer is open, when the target says root. The links of the
+// route are lit once the connection is up. Below it, each program at work has
+// an animation of its own — PassBreaker's letters jump into place — unless
+// the player asked for less motion: then it is a bar.
 test('the way in is drawn as blocks, and a layer is opened from its block', async ({ page }) => {
   await signUp(page);
   const panel = page.getByRole('complementary', { name: 'Panel' });
@@ -26,6 +27,8 @@ test('the way in is drawn as blocks, and a layer is opened from its block', asyn
     await expect(way.getByRole('img', { name: 'Gateway: your gateway' })).toBeVisible();
     await expect(way.getByRole('img', { name: 'DarkNode Practice Machine: relay' })).toBeVisible();
     await expect(target).toContainText('connected, no root', { timeout: 15_000 });
+    // From the gateway to the relay, and from the relay to the target.
+    await expect(way.locator('[data-link="open"]')).toHaveCount(2);
   });
 
   await test.step("a layer's block sets its program to work", async () => {

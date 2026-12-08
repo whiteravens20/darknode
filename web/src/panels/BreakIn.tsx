@@ -22,9 +22,12 @@ const LAYER_ICON: Record<string, [IconName, IconName]> = {
  * the monitor first, since masking it is the thing to do first, then the
  * layers in the order they have to be opened. A layer with a program for it
  * is the button that sets the program to work; one being worked on fills a
- * bar and pulses, an open one is lit. A trace reddens the links back from the
- * target as far as it has come: to the machine it stands on, which the server
- * tells with a TraceMeter, or as far as the quarters it rounds to without one.
+ * bar and pulses, an open one is lit. The links between the blocks are dashed
+ * until the way past them is open — the connection up, the layer above them
+ * opened — and solid and lit once it is. A trace reddens the links back from
+ * the target as far as it has come: to the machine it stands on, which the
+ * server tells with a TraceMeter, or as far as the quarters it rounds to
+ * without one.
  */
 export function BreakInDiagram({
   run,
@@ -49,10 +52,19 @@ export function BreakInDiagram({
   const worthOpening =
     !connection.public || (run.target?.files.some((file) => !file.readable) ?? false);
   const monitor = connection.layers.find((l) => l.name === 'monitor');
-  const layers = [
-    ...(monitor ? [monitor] : []),
-    ...ENTRY.flatMap((name) => connection.layers.filter((l) => l.name === name)),
-  ];
+  const entry = ENTRY.flatMap((name) => connection.layers.filter((l) => l.name === name));
+  const connecting = connection.state === 'CONNECTING';
+  // The route is open once the connection is up.
+  const routeLink = (traced: boolean) => (traced ? 'traced' : connecting ? 'shut' : 'open');
+  const block = (layer: Layer) => (
+    <LayerBlock
+      layer={layer}
+      program={programFor(run.software, layer.name)}
+      tool={connection.tools.find((t) => toolLayer(t) === layer.name)}
+      beyond={beyondReach(run, connection, layer.name)}
+      onCommand={onCommand}
+    />
+  );
   return (
     <div role="group" aria-label="The way in" className="flex flex-col items-stretch">
       <Machine
@@ -63,11 +75,11 @@ export function BreakInDiagram({
       />
       {route.map((relay, i) => (
         <div key={`${relay.ip}-${i}`} className="flex flex-col items-stretch">
-          <Link traced={walked >= up(i)} />
+          <Link state={routeLink(walked >= up(i))} />
           <Machine icon="router" name={relay.name} note="relay" traced={standsOn === up(i + 1)} />
         </div>
       ))}
-      <Link traced={walked >= 1} />
+      <Link state={routeLink(walked >= 1)} />
       <section
         aria-label={connection.target.name}
         className={`rounded-xl border p-2.5 ${
@@ -84,7 +96,7 @@ export function BreakInDiagram({
           <span
             className={`shrink-0 text-xs ${connection.root ? 'text-emerald-400' : 'text-amber-300'}`}
           >
-            {connection.state === 'CONNECTING'
+            {connecting
               ? 'connecting…'
               : connection.root
                 ? 'root'
@@ -93,17 +105,16 @@ export function BreakInDiagram({
                   : 'connected, no root'}
           </span>
         </div>
-        {layers.length > 0 && worthOpening && (
-          <ol aria-label="Layers" className="mt-2.5 flex flex-col gap-1.5">
-            {layers.map((layer) => (
-              <LayerBlock
-                key={layer.name}
-                layer={layer}
-                program={programFor(run.software, layer.name)}
-                tool={connection.tools.find((t) => toolLayer(t) === layer.name)}
-                beyond={beyondReach(run, connection, layer.name)}
-                onCommand={onCommand}
-              />
+        {(monitor || entry.length > 0) && worthOpening && (
+          <ol aria-label="Layers" className="mt-2.5 flex flex-col">
+            {/* The monitor watches the way in rather than stands in it, so
+                it has no place on the line. */}
+            {monitor && <li className="mb-2.5">{block(monitor)}</li>}
+            {entry.map((layer, i) => (
+              <li key={layer.name}>
+                {block(layer)}
+                {i < entry.length - 1 && <Link state={layer.open ? 'open' : 'shut'} />}
+              </li>
             ))}
           </ol>
         )}
@@ -197,17 +208,19 @@ function Machine({
   );
 }
 
-/** Link is the line between two blocks, red where the trace has come back along it. */
-function Link({ traced }: { traced: boolean }) {
+/**
+ * Link is the line between two blocks: dashed while the way past it is shut,
+ * solid and lit once it is open, red where the trace has come back along it.
+ */
+function Link({ state }: { state: 'shut' | 'open' | 'traced' }) {
+  const line = {
+    shut: 'w-px bg-[repeating-linear-gradient(180deg,rgb(255_255_255/0.35)_0_3px,transparent_3px_6px)]',
+    open: 'w-[2px] rounded-full bg-emerald-400 shadow-[0_0_8px_rgb(52_211_153/0.7)]',
+    traced: 'w-[3px] rounded-full bg-rose-500 shadow-[0_0_8px_rgb(244_63_94/0.7)]',
+  }[state];
   return (
-    <div aria-hidden className="flex h-4 justify-center">
-      <span
-        className={
-          traced
-            ? 'w-[3px] rounded-full bg-rose-500 shadow-[0_0_8px_rgb(244_63_94/0.7)]'
-            : 'w-px bg-white/20'
-        }
-      />
+    <div aria-hidden data-link={state} className="flex h-4 justify-center">
+      <span className={line} />
     </div>
   );
 }
@@ -273,7 +286,7 @@ function LayerBlock({
   );
   const runnable = !layer.open && !tool && program !== undefined && !beyond;
   return (
-    <li
+    <div
       className={`relative overflow-hidden rounded-lg border ${
         layer.open
           ? monitor
@@ -301,6 +314,6 @@ function LayerBlock({
           style={{ width: `${Math.round(tool.progress * 100)}%` }}
         />
       )}
-    </li>
+    </div>
   );
 }
