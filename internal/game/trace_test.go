@@ -150,6 +150,31 @@ func TestWithoutTheMeterTheTraceIsOnlyRoughlyKnown(t *testing.T) {
 	}
 }
 
+// TestTheTraceSaysHowFarBackItHasWalked: how many links back from the target
+// the trace has come, for the diagram of the way in — to the machine it stands
+// on with the meter, and only the share its quarters show without it. Through
+// two ISP relays the hops cost 6, 20, 20 and 15: 61 in all.
+func TestTheTraceSaysHowFarBackItHasWalked(t *testing.T) {
+	tr := traceAgainst(server("ARC", world.TypeCorporate, 4, false, true, true), 2, 1, false)
+	for _, c := range []struct {
+		done         float64
+		exact, rough int
+	}{
+		{3, 0, 0},  // on the target
+		{10, 1, 0}, // on the relay nearest it, under a quarter of the way
+		{35, 2, 1}, // on the other relay, past half the way
+		{50, 3, 2}, // on the gateway, past three quarters
+	} {
+		tr.done = c.done
+		if got := tr.view(true).Walked; got != c.exact {
+			t.Errorf("%.0f of 61 burned, with the meter: %d link(s) walked, want %d", c.done, got, c.exact)
+		}
+		if got := tr.view(false).Walked; got != c.rough {
+			t.Errorf("%.0f of 61 burned, without the meter: %d link(s) walked, want %d", c.done, got, c.rough)
+		}
+	}
+}
+
 // TestOnlyAnActAgainstTheServerStartsTheTrace is the rule that keeps
 // reconnaissance safe and makes every way in cost the same: looking around
 // starts nothing, masking the monitor starts nothing, and working on a layer

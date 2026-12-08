@@ -201,13 +201,16 @@ func (t *trace) pace() float64 {
 // the hop it stands on are what the program buys.
 func (t *trace) view(exact bool) *TraceView {
 	v := &TraceView{Exact: exact, Progress: t.progress()}
+	links := len(t.hops) - 1
 	if !exact {
 		// Rounded down to quarters, so the bar is honest but coarse.
 		v.Progress = math.Floor(v.Progress*4) / 4
+		v.Walked = int(math.Floor(v.Progress * float64(links)))
 		return v
 	}
 	v.Hop = t.at()
 	v.HopName = t.hops[v.Hop].name
+	v.Walked = v.Hop
 	if pace := t.pace(); pace > 0 {
 		v.Left = math.Max((t.total-t.done)/pace, 0)
 	}

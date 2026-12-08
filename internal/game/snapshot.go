@@ -256,6 +256,10 @@ type TraceView struct {
 	Hop      int     `json:"hop"`
 	HopName  string  `json:"hop_name"`
 	Left     float64 `json:"left_seconds"`
+	// Walked is how many links back from the target the trace has come, as
+	// far as the player may know: to the machine it stands on with the
+	// TraceMeter, or the share of the way its quarters show without it.
+	Walked int `json:"walked"`
 }
 
 // LayerView is one of a server's defences.
