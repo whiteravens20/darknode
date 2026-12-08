@@ -204,6 +204,7 @@ func TestTheLogEditorIsRefused(t *testing.T) {
 		refused(t, env, e, p, "log edit 4 nowhere", `"nowhere" is not an address.`)
 		refused(t, env, e, p, "log edit 1 203.0.113.77", "Line 1 says it came from 203.0.113.77 already.")
 		refused(t, env, e, p, "log edit 4", "Usage: log edit <#> <ip>")
+		refused(t, env, e, p, "run log_editor", "LogEditor is not set to work with `run`: `log edit <#> <ip>` uses it.")
 	})
 	t.Run("a cleared line", func(t *testing.T) {
 		env, e, _, p, _ := editorSetup(t, 1)

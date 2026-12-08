@@ -43,6 +43,7 @@ var toolLayer = map[string]Layer{
 var toolCommand = map[string]string{
 	probeTool:    "probe <ip>",
 	logWiper:     "log wipe",
+	logEditor:    "log edit <#> <ip>",
 	fileCopier:   "cp <path>",
 	fileShredder: "rm <path>",
 	decrypter:    "decrypt <path>",
