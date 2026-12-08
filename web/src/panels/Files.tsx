@@ -77,9 +77,22 @@ export function FilesPanel({
 
   const read = (path: string) => {
     const ip = here.ip;
-    void onAsk(`cat ${path}`).then((lines) =>
-      setOpen({ ip, path, lines, said: [], seen: changedAt(path), saving: false }),
-    );
+    void onAsk(`cat ${path}`).then((lines) => {
+      // What the server says before the file — an address the file gives —
+      // is said above it, not shown as part of it.
+      const head = Math.max(
+        lines.findIndex((l) => l.kind === 'head'),
+        0,
+      );
+      setOpen({
+        ip,
+        path,
+        lines: lines.slice(head),
+        said: lines.slice(0, head),
+        seen: changedAt(path),
+        saving: false,
+      });
+    });
   };
 
   /**
