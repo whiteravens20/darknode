@@ -292,7 +292,7 @@ const POINTS: { icon: IconName; title: string; text: string }[] = [
   {
     icon: 'lock-open',
     title: 'Layers to open',
-    text: 'One by one, with the programs you buy.',
+    text: 'One by one, with the software you buy.',
   },
   {
     icon: 'eraser',

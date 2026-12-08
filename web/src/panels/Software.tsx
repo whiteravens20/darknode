@@ -4,17 +4,17 @@ import type { RunState, ShopItem } from '../api';
 import { AskFirst, type Command, dollars, Heading, Note } from './ui';
 
 /**
- * ProgramsPanel is the programs on the gateway and the ones the shop sells,
- * as `tools` and `shop` list them. Spending money asks first.
+ * SoftwarePanel is the software on the gateway and what the shop sells, as
+ * `tools` and `shop` list them. Spending money asks first.
  */
-export function ProgramsPanel({ run, onCommand }: { run: RunState; onCommand: Command }) {
+export function SoftwarePanel({ run, onCommand }: { run: RunState; onCommand: Command }) {
   const clean = run.accounts.find((a) => a.primary)?.clean ?? 0;
   const yours = run.shop.filter((item) => item.owned > 0);
   const others = run.shop.filter((item) => item.owned === 0);
   return (
     <div className="space-y-4">
-      <section aria-labelledby="yours-programs-heading">
-        <Heading id="yours-programs-heading">On your gateway</Heading>
+      <section aria-labelledby="yours-software-heading">
+        <Heading id="yours-software-heading">On your gateway</Heading>
         {yours.length === 0 ? (
           <Note>Nothing.</Note>
         ) : (

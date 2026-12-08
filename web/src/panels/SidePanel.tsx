@@ -9,7 +9,7 @@ import { ContractsPanel } from './Contracts';
 import { FilesPanel } from './Files';
 import { GatewayPanel } from './Gateway';
 import { LogPanel } from './Log';
-import { ProgramsPanel } from './Programs';
+import { SoftwarePanel } from './Software';
 import { ServersPanel } from './Servers';
 import type { Ask, Command } from './ui';
 
@@ -20,7 +20,7 @@ export const TABS = [
   { id: 'log', label: 'Log', icon: 'list-details' },
   { id: 'contracts', label: 'Contracts', icon: 'briefcase' },
   { id: 'bank', label: 'Bank', icon: 'building-bank' },
-  { id: 'programs', label: 'Software', icon: 'apps' },
+  { id: 'software', label: 'Software', icon: 'apps' },
   { id: 'gateway', label: 'Gateway', icon: 'device-desktop' },
 ] as const satisfies readonly { id: string; label: string; icon: IconName }[];
 
@@ -117,7 +117,7 @@ export function SidePanel({
           {tab === 'log' && <LogPanel run={run} onCommand={onCommand} />}
           {tab === 'contracts' && <ContractsPanel run={run} onCommand={onCommand} />}
           {tab === 'bank' && <BankPanel run={run} />}
-          {tab === 'programs' && <ProgramsPanel run={run} onCommand={onCommand} />}
+          {tab === 'software' && <SoftwarePanel run={run} onCommand={onCommand} />}
           {tab === 'gateway' && <GatewayPanel run={run} onCommand={onCommand} />}
         </div>
       </div>

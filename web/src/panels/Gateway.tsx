@@ -57,7 +57,7 @@ function Contents({ run, onCommand }: { run: RunState; onCommand: Command }) {
   const files = run.gateway_files;
   const evidence = (run.contracts ?? []).filter((c) => c.yours && c.evidence?.held);
   if (files.length === 0 && evidence.length === 0) {
-    return <Note>Nothing on your gateway but its programs.</Note>;
+    return <Note>Nothing on your gateway but its software.</Note>;
   }
   // A path taken from two servers is deleted by the address of the one meant.
   const twice = (path: string) => files.filter((f) => f.path === path).length > 1;

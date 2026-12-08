@@ -61,5 +61,5 @@ test('what is taken stays on the gateway until it is deleted', async ({ page }) 
   await copy.getByRole('button', { name: 'Delete', exact: true }).click();
   await expect(screen(page).getByText('> gateway rm /data/daybook.db')).toBeVisible();
   await expect(copy).toBeHidden();
-  await expect(panel).toContainText('Nothing on your gateway but its programs.');
+  await expect(panel).toContainText('Nothing on your gateway but its software.');
 });
