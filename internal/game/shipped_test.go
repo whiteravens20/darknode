@@ -108,6 +108,31 @@ func TestEveryShippedOwnerWithSecretsWritesADailyFile(t *testing.T) {
 	}
 }
 
+// TestTheShippedThirdPassBreakerBoughtEarlyLeavesTheFirstWorking: in the
+// world that ships, the third PassBreaker needs more memory than a new
+// gateway has, and buying it first does not stop the first from opening a
+// password it reaches.
+func TestTheShippedThirdPassBreakerBoughtEarlyLeavesTheFirstWorking(t *testing.T) {
+	w, err := world.Load(os.DirFS("../../data/world"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	env, now, accounts := engineEnvIn(t, w, "agent")
+	e := NewEngine(env, &recorder{}, quietLogger())
+	ctx := context.Background()
+	p := Player{AccountID: accounts[0], Username: "agent"}
+	if err := env.Store.InstallSoftware(ctx, mustRun(t, env, p.AccountID).ID, "pass_breaker", 3); err != nil {
+		t.Fatal(err)
+	}
+	e.Join(p.AccountID)
+	say(t, env, p, ctx, "connect 172.16.10.9")
+	*now = now.Add(Handshake)
+	e.step(Tick, env.Now())
+	if out := say(t, env, p, ctx, "run pass_breaker"); !strings.Contains(out, "PassBreaker v1 running against Meridian Savings, Branch Terminal") {
+		t.Errorf("with the third PassBreaker bought on a new gateway:\n%s", out)
+	}
+}
+
 // TestEveryShippedLayerHasAProgramThatReachesIt: in the world that ships,
 // every layer of every server is opened by some version the shop sells, so no
 // server is out of reach for good; and every server of the first two bands —

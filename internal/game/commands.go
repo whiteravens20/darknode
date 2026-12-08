@@ -345,6 +345,36 @@ func hasTool(run *store.Run, id string) bool {
 	return false
 }
 
+// usableVersion is the newest version of a program the run has that its
+// gateway can run: a version bought ahead of the processor or the memory it
+// needs does not stop the one before it from working. When the gateway can
+// run none, it is the newest the run has, for the refusal to name; 0 for a
+// program the run does not have.
+func usableVersion(run *store.Run, sw *world.Software) int {
+	usable := 0
+	for _, i := range run.Software {
+		if i.Software != sw.ID || i.Version <= usable {
+			continue
+		}
+		if v, ok := sw.Version(i.Version); ok && v.CPUMHz <= run.Gateway.CPUMHz && v.RAMMB <= run.Gateway.RAMMB {
+			usable = i.Version
+		}
+	}
+	if usable == 0 {
+		return toolVersion(run, sw.ID)
+	}
+	return usable
+}
+
+// cannotRun says what a version of a program needs that the gateway lacks.
+func cannotRun(g store.Gateway, sw *world.Software, version int) string {
+	v, _ := sw.Version(version)
+	if v.CPUMHz > g.CPUMHz {
+		return fmt.Sprintf("it needs a %s processor.", ghz(v.CPUMHz))
+	}
+	return fmt.Sprintf("it needs %s of memory.", gb(v.RAMMB))
+}
+
 // missingTool is the one wording for a command whose program the player does
 // not have.
 func (e *Env) missingTool(id string) Result {
@@ -860,12 +890,7 @@ func (e *Env) runTool(ctx context.Context, c cmd) (Result, error) {
 	if !ok {
 		return errorResult(fmt.Sprintf("No program is called %q. `tools` lists yours.", c.args[0])), nil
 	}
-	version := 0
-	for _, i := range run.Software {
-		if i.Software == sw.ID && i.Version > version {
-			version = i.Version
-		}
-	}
+	version := usableVersion(run, sw)
 	if version == 0 {
 		return e.missingTool(sw.ID), nil
 	}
@@ -903,8 +928,15 @@ func (e *Env) runTool(ctx context.Context, c cmd) (Result, error) {
 		// Beyond the reach, without saying by how much: the security level
 		// is what a probe tells, not a refusal.
 		v, _ := sw.Version(version)
-		return errorResult(fmt.Sprintf("%s v%d works on servers up to security %d, and this one is beyond it. `shop` sells versions that reach further.",
-			sw.Name, version, v.Reach)), nil
+		out := errorResult(fmt.Sprintf("%s v%d works on servers up to security %d, and this one is beyond it. `shop` sells versions that reach further.",
+			sw.Name, version, v.Reach))
+		if newer := toolVersion(run, sw.ID); newer > version {
+			out.Lines = append(out.Lines, Line{
+				Text: fmt.Sprintf("  You have v%d, but this gateway cannot run it: %s", newer, cannotRun(run.Gateway, sw, newer)),
+				Kind: KindDim,
+			})
+		}
+		return out, nil
 	case errors.Is(err, ErrToolNotInstalled):
 		return e.missingTool(sw.ID), nil
 	case err != nil:

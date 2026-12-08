@@ -143,6 +143,18 @@ func TestANewerVersionIsNoFaster(t *testing.T) {
 	}
 }
 
+// cappedWorldVaults are two vaults with nothing in the way but a password:
+// one at the first version's limit, one beyond it.
+var cappedWorldVaults = &fstest.MapFile{Data: []byte(`
+id: vaults
+name: Vaults
+type: CORPORATE
+location: { x: 70, y: 70 }
+servers:
+  - { id: edge, name: Edge Vault, ip: 172.16.9.4, security: 4 }
+  - { id: deep, name: Deep Vault, ip: 172.16.9.6, security: 6, location: { x: 80, y: 80 } }
+`)}
+
 // cappedWorld is the test world with the reach of the shipped catalogue:
 // PassBreaker v1 works on servers up to security 4, v2 up to 7, v3 on any;
 // with a server at the first version's limit and one beyond it.
@@ -160,15 +172,7 @@ func cappedWorld(t *testing.T) *world.World {
 		text = strings.Replace(text, c[0], c[1], 1)
 	}
 	files["software.yaml"] = &fstest.MapFile{Data: []byte(text)}
-	files["orgs/vaults.yaml"] = &fstest.MapFile{Data: []byte(`
-id: vaults
-name: Vaults
-type: CORPORATE
-location: { x: 70, y: 70 }
-servers:
-  - { id: edge, name: Edge Vault, ip: 172.16.9.4, security: 4 }
-  - { id: deep, name: Deep Vault, ip: 172.16.9.6, security: 6, location: { x: 80, y: 80 } }
-`)}
+	files["orgs/vaults.yaml"] = cappedWorldVaults
 	w, err := world.Load(files)
 	if err != nil {
 		t.Fatal(err)
@@ -243,6 +247,83 @@ func TestAVersionReachesOnlySoFar(t *testing.T) {
 	}
 	if out := say(t, env, p, ctx, "run pass_breaker"); !strings.Contains(out, "PassBreaker v2 running") {
 		t.Errorf("v2 against security 6:\n%s", out)
+	}
+}
+
+// TestAVersionTheGatewayCannotRunLeavesTheOneBeforeIt: a version bought before
+// the memory it needs does not stop the version before it from working, and
+// where only the newer one would reach, the refusal says what it lacks; with
+// the memory bought, the newer version is the one that runs.
+func TestAVersionTheGatewayCannotRunLeavesTheOneBeforeIt(t *testing.T) {
+	files := testCatalogue()
+	text := string(files["software.yaml"].Data)
+	old := "      - { version: 1, price: 1000, size_mb: 2, cpu_mhz: 0, ram_mb: 0 }\n      - { version: 2, price: 3000, size_mb: 3, cpu_mhz: 0, ram_mb: 0 }\n"
+	if !strings.Contains(text, old) {
+		t.Fatal("the test catalogue's PassBreaker is not as this test expects")
+	}
+	files["software.yaml"] = &fstest.MapFile{Data: []byte(strings.Replace(text, old,
+		"      - { version: 1, price: 1000, size_mb: 2, cpu_mhz: 0, ram_mb: 0, reach: 4 }\n      - { version: 2, price: 3000, size_mb: 3, cpu_mhz: 0, ram_mb: 8192 }\n", 1))}
+	files["orgs/vaults.yaml"] = cappedWorldVaults
+	w, err := world.Load(files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	env, now, accounts := engineEnvIn(t, w, "agent")
+	e := NewEngine(env, &recorder{}, quietLogger())
+	ctx := context.Background()
+	p := Player{AccountID: accounts[0], Username: "agent"}
+	e.Join(p.AccountID)
+	run := mustRun(t, env, p.AccountID)
+	for _, id := range []string{"edge", "deep"} {
+		if err := env.Store.LearnServer(ctx, run.ID, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := env.Store.InstallSoftware(ctx, run.ID, "pass_breaker", 2); err != nil {
+		t.Fatal(err)
+	}
+	connect := func(ip string) {
+		t.Helper()
+		say(t, env, p, ctx, "disconnect")
+		say(t, env, p, ctx, "connect "+ip)
+		*now = now.Add(Handshake)
+		e.step(Tick, env.Now())
+	}
+
+	connect("172.16.9.4")
+	if out := say(t, env, p, ctx, "run pass_breaker"); !strings.Contains(out, "PassBreaker v1 running") {
+		t.Errorf("with the second version bought before its memory:\n%s", out)
+	}
+	say(t, env, p, ctx, "stop pass_breaker")
+
+	connect("172.16.9.6")
+	out := say(t, env, p, ctx, "run pass_breaker")
+	if !strings.Contains(out, "PassBreaker v1 works on servers up to security 4") ||
+		!strings.Contains(out, "You have v2, but this gateway cannot run it: it needs 8 GB of memory.") {
+		t.Errorf("beyond the first version, with the second one not runnable:\n%s", out)
+	}
+
+	if _, err := env.Store.BuyRAM(ctx, run.ID, 8192, 0); err != nil {
+		t.Fatal(err)
+	}
+	if out := say(t, env, p, ctx, "run pass_breaker"); !strings.Contains(out, "PassBreaker v2 running") {
+		t.Errorf("with the memory bought:\n%s", out)
+	}
+}
+
+// TestWhatAGatewayLacksIsNamed: a version the gateway cannot run is refused
+// for the processor first, then for the memory.
+func TestWhatAGatewayLacksIsNamed(t *testing.T) {
+	sw := &world.Software{ID: "heavy", Name: "Heavy", Versions: []world.SoftwareVersion{
+		{Version: 1, CPUMHz: 3000, RAMMB: 8192},
+		{Version: 2, CPUMHz: 0, RAMMB: 16384},
+	}}
+	g := store.Gateway{CPUMHz: 2000, RAMMB: 4096}
+	if got := cannotRun(g, sw, 1); got != "it needs a 3.0 GHz processor." {
+		t.Errorf("a version too heavy for the processor: %q", got)
+	}
+	if got := cannotRun(g, sw, 2); got != "it needs 16 GB of memory." {
+		t.Errorf("a version too heavy for the memory: %q", got)
 	}
 }
 
