@@ -215,6 +215,12 @@ export interface Trace {
   hop: number;
   hop_name: string;
   left_seconds: number;
+  /**
+   * walked is how many links back from the target the trace has come, as far
+   * as the player may know: to the machine it stands on with the TraceMeter,
+   * or the share of the way its quarters show without it.
+   */
+  walked: number;
 }
 
 /** Connection is the live connection, as the server reports it. */

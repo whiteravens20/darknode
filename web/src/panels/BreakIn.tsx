@@ -1,0 +1,306 @@
+// Copyright (C) 2026 White Ravens. AGPL-3.0-only with an additional term; see LICENSE and NOTICE.
+
+import type { ReactNode } from 'react';
+import { Icon, type IconName } from '../icons/Icon';
+import type { Connection, Layer, RunState, Software, Tool } from '../api';
+import type { Command } from './ui';
+
+/** The layers in the way, in the order the server has them opened. */
+const ENTRY = ['proxy', 'firewall', 'password'];
+
+/** What each layer is drawn with, shut and open. */
+const LAYER_ICON: Record<string, [IconName, IconName]> = {
+  proxy: ['arrows-exchange', 'arrows-exchange'],
+  firewall: ['wall', 'wall'],
+  password: ['lock', 'lock-open'],
+  monitor: ['eye', 'eye-off'],
+};
+
+/**
+ * BreakInDiagram is the way in, drawn as blocks from the top down: the
+ * gateway, the relays of the route, and the target with its defences in it —
+ * the monitor first, since masking it is the thing to do first, then the
+ * layers in the order they have to be opened. A layer with a program for it
+ * is the button that sets the program to work; one being worked on fills a
+ * bar and pulses, an open one is lit. A trace reddens the links back from the
+ * target as far as it has come: to the machine it stands on, which the server
+ * tells with a TraceMeter, or as far as the quarters it rounds to without one.
+ */
+export function BreakInDiagram({
+  run,
+  connection,
+  onCommand,
+}: {
+  run: RunState;
+  connection: Connection;
+  onCommand: Command;
+}) {
+  const route = connection.route;
+  // How many links up from the target the trace has walked, as the server
+  // lets the player know: the one from the target to the relay nearest it
+  // is the first.
+  const walked = run.trace?.walked ?? 0;
+  const standsOn = run.trace?.exact ? run.trace.hop : -1;
+  // Links and machines counted from the target up: the target is 0, the
+  // relay nearest it 1, the gateway the last.
+  const up = (fromTop: number) => route.length + 1 - fromTop;
+  // On a public service the layers guard only what it keeps to itself, so
+  // they are worth opening only where a file needs root.
+  const worthOpening =
+    !connection.public || (run.target?.files.some((file) => !file.readable) ?? false);
+  const monitor = connection.layers.find((l) => l.name === 'monitor');
+  const layers = [
+    ...(monitor ? [monitor] : []),
+    ...ENTRY.flatMap((name) => connection.layers.filter((l) => l.name === name)),
+  ];
+  return (
+    <div role="group" aria-label="The way in" className="flex flex-col items-stretch">
+      <Machine
+        icon="device-desktop"
+        name="Gateway"
+        note="your gateway"
+        traced={standsOn === up(0)}
+      />
+      {route.map((relay, i) => (
+        <div key={`${relay.ip}-${i}`} className="flex flex-col items-stretch">
+          <Link traced={walked >= up(i)} />
+          <Machine icon="router" name={relay.name} note="relay" traced={standsOn === up(i + 1)} />
+        </div>
+      ))}
+      <Link traced={walked >= 1} />
+      <section
+        aria-label={connection.target.name}
+        className={`rounded-xl border p-2.5 ${
+          standsOn === 0
+            ? 'border-rose-500/70 shadow-[0_0_12px_rgb(244_63_94/0.35)]'
+            : connection.root
+              ? 'border-emerald-400/50 bg-emerald-400/[0.04]'
+              : 'border-white/10 bg-white/[0.02]'
+        }`}
+      >
+        <div className="flex items-center gap-2">
+          <Tile icon="server" tone={connection.root ? 'lit' : 'plain'} />
+          <span className="min-w-0 flex-1 truncate text-neutral-100">{connection.target.name}</span>
+          <span
+            className={`shrink-0 text-xs ${connection.root ? 'text-emerald-400' : 'text-amber-300'}`}
+          >
+            {connection.state === 'CONNECTING'
+              ? 'connecting…'
+              : connection.root
+                ? 'root'
+                : connection.public
+                  ? 'a public service'
+                  : 'connected, no root'}
+          </span>
+        </div>
+        {layers.length > 0 && worthOpening && (
+          <ol aria-label="Layers" className="mt-2.5 flex flex-col gap-1.5">
+            {layers.map((layer) => (
+              <LayerBlock
+                key={layer.name}
+                layer={layer}
+                program={programFor(run.software, layer.name)}
+                tool={connection.tools.find((t) => toolLayer(t) === layer.name)}
+                beyond={beyondReach(run, connection, layer.name)}
+                onCommand={onCommand}
+              />
+            ))}
+          </ol>
+        )}
+      </section>
+    </div>
+  );
+}
+
+/** beyondReach says whether the program for a layer is known not to reach the target. */
+function beyondReach(run: RunState, connection: Connection, layer: string): boolean {
+  const program = programFor(run.software, layer);
+  // Only where a probe has told the player the server's security; elsewhere
+  // the server says so if the program is set against it.
+  const security = run.known.find((k) => k.ip === connection.target.ip)?.probe?.security;
+  return (
+    program !== undefined && program.reach > 0 && security !== undefined && security > program.reach
+  );
+}
+
+/** programFor is the version of the program that opens the layer which `run` would set to work. */
+function programFor(software: Software[], layer: string): Software | undefined {
+  return software.find((s) => s.opens === layer && s.usable);
+}
+
+/** toolLayer is the layer a program at work opens, by its id. */
+function toolLayer(tool: Tool): string {
+  return (
+    (
+      {
+        proxy_bypass: 'proxy',
+        firewall_bypass: 'firewall',
+        pass_breaker: 'password',
+        monitor_mask: 'monitor',
+      } as Record<string, string>
+    )[tool.id] ?? ''
+  );
+}
+
+/** Tile is the icon of a block, in a square of its own. */
+function Tile({
+  icon,
+  tone,
+  pulse = false,
+}: {
+  icon: IconName;
+  tone: 'plain' | 'lit' | 'sky' | 'work' | 'traced';
+  pulse?: boolean;
+}) {
+  const colour = {
+    plain: 'border-white/10 bg-white/[0.03] text-neutral-300',
+    lit: 'border-emerald-400/50 bg-emerald-400/15 text-emerald-300',
+    sky: 'border-sky-400/50 bg-sky-400/15 text-sky-300',
+    work: 'border-emerald-400/40 bg-emerald-400/10 text-emerald-300',
+    traced: 'border-rose-500/60 bg-rose-500/15 text-rose-300',
+  }[tone];
+  return (
+    <span
+      className={`grid size-7 shrink-0 place-items-center rounded-lg border ${colour} ${
+        pulse ? 'motion-safe:animate-pulse' : ''
+      }`}
+    >
+      <Icon name={icon} />
+    </span>
+  );
+}
+
+/** Machine is the gateway or a relay: a block on the route. */
+function Machine({
+  icon,
+  name,
+  note,
+  traced,
+}: {
+  icon: IconName;
+  name: string;
+  note: string;
+  traced: boolean;
+}) {
+  return (
+    <div
+      role="img"
+      aria-label={traced ? `${name}: the trace stands here` : `${name}: ${note}`}
+      className={`flex items-center gap-2 rounded-xl border px-2.5 py-1.5 ${
+        traced ? 'border-rose-500/70 shadow-[0_0_12px_rgb(244_63_94/0.35)]' : 'border-white/10'
+      }`}
+    >
+      <Tile icon={icon} tone={traced ? 'traced' : 'plain'} pulse={traced} />
+      <span className="min-w-0 flex-1 truncate text-neutral-200">{name}</span>
+      <span className="shrink-0 text-xs text-neutral-500">{note}</span>
+    </div>
+  );
+}
+
+/** Link is the line between two blocks, red where the trace has come back along it. */
+function Link({ traced }: { traced: boolean }) {
+  return (
+    <div aria-hidden className="flex h-4 justify-center">
+      <span
+        className={
+          traced
+            ? 'w-[3px] rounded-full bg-rose-500 shadow-[0_0_8px_rgb(244_63_94/0.7)]'
+            : 'w-px bg-white/20'
+        }
+      />
+    </div>
+  );
+}
+
+/**
+ * LayerBlock is one defence: shut, with the button that sets its program to
+ * work; being worked on, with how far the program has got; or open.
+ */
+function LayerBlock({
+  layer,
+  program,
+  tool,
+  beyond,
+  onCommand,
+}: {
+  layer: Layer;
+  program: Software | undefined;
+  tool: Tool | undefined;
+  beyond: boolean;
+  onCommand: Command;
+}) {
+  const monitor = layer.name === 'monitor';
+  const [shut, open] = LAYER_ICON[layer.name] ?? ['lock', 'lock-open'];
+  let tone: 'plain' | 'lit' | 'sky' | 'work' = 'plain';
+  let status: ReactNode;
+  if (layer.open) {
+    tone = monitor ? 'sky' : 'lit';
+    status = (
+      <span className={monitor ? 'text-sky-300' : 'text-emerald-400'}>
+        {monitor ? 'masked' : 'open'}
+      </span>
+    );
+  } else if (tool) {
+    tone = 'work';
+    status = (
+      <span className="text-neutral-300">
+        {tool.name} at work · {Math.round(tool.progress * 100)}%
+      </span>
+    );
+  } else if (program === undefined) {
+    status = <span className="text-neutral-500">no program for it</span>;
+  } else if (beyond) {
+    status = (
+      <span className="text-amber-300">
+        {program.name} v{program.version} does not reach this server
+      </span>
+    );
+  } else {
+    status = (
+      <span className="text-emerald-300">
+        Run {program.name} v{program.version}
+      </span>
+    );
+  }
+  const body = (
+    <>
+      <Tile icon={layer.open ? open : shut} tone={tone} pulse={tone === 'work'} />
+      <span className="min-w-0 flex-1 text-left">
+        <span className="block text-neutral-100">{layer.name}</span>
+        <span className="block truncate text-xs">{status}</span>
+      </span>
+    </>
+  );
+  const runnable = !layer.open && !tool && program !== undefined && !beyond;
+  return (
+    <li
+      className={`relative overflow-hidden rounded-lg border ${
+        layer.open
+          ? monitor
+            ? 'border-sky-400/40 bg-sky-400/[0.05]'
+            : 'border-emerald-400/40 bg-emerald-400/[0.05]'
+          : 'border-white/10 bg-neutral-950/60'
+      }`}
+    >
+      {runnable ? (
+        <button
+          type="button"
+          aria-label={`Run ${program.name} v${program.version}`}
+          onClick={() => onCommand(`run ${program.id}`)}
+          className="flex w-full items-center gap-2.5 px-2.5 py-2 transition-colors hover:bg-emerald-400/[0.06] focus-visible:outline focus-visible:outline-1 focus-visible:outline-emerald-400"
+        >
+          {body}
+        </button>
+      ) : (
+        <div className="flex items-center gap-2.5 px-2.5 py-2">{body}</div>
+      )}
+      {tool && !layer.open && (
+        <span
+          aria-hidden
+          className="absolute bottom-0 left-0 h-[2px] bg-linear-to-r from-emerald-600 to-emerald-300"
+          style={{ width: `${Math.round(tool.progress * 100)}%` }}
+        />
+      )}
+    </li>
+  );
+}

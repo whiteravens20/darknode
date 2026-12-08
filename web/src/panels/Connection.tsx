@@ -1,12 +1,14 @@
 // Copyright (C) 2026 White Ravens. AGPL-3.0-only with an additional term; see LICENSE and NOTICE.
 
-import type { RunState, Software, Trace } from '../api';
+import type { RunState, Trace } from '../api';
+import { BreakInDiagram } from './BreakIn';
 import { Bar, type Command, Heading, PanelButton } from './ui';
 
 /**
- * ConnectionPanel is the live connection: the layers in front of the target
- * and the program that opens each, the programs at work, a copy coming down
- * the line, and the trace. Every button sends the command a player would type.
+ * ConnectionPanel is the live connection: the way in as a diagram, whose
+ * layers are the buttons that set their programs to work, the programs at
+ * work, a copy coming down the line, and the trace. Every button sends the
+ * command a player would type.
  */
 export function ConnectionPanel({ run, onCommand }: { run: RunState; onCommand: Command }) {
   const connection = run.connection;
@@ -25,81 +27,21 @@ export function ConnectionPanel({ run, onCommand }: { run: RunState; onCommand: 
     );
   }
 
-  const working = new Set(connection.tools.map((t) => t.id));
-  // On a public service the layers guard only what it keeps to itself, so
-  // they are worth opening only where a file needs root.
-  const worthOpening =
-    !connection.public || (run.target?.files.some((file) => !file.readable) ?? false);
   return (
     <div className="space-y-4">
       <section aria-labelledby="connection-heading">
         <Heading id="connection-heading">Connection</Heading>
         <p className="text-neutral-100">{connection.target.name}</p>
-        <p className="text-xs text-neutral-500">
-          {connection.target.ip}
-          {connection.route.length > 0 && ` via ${connection.route.map((r) => r.name).join(' → ')}`}
-        </p>
-        <p className={connection.root ? 'text-emerald-400' : 'text-amber-300'}>
-          {connection.state === 'CONNECTING'
-            ? 'connecting…'
-            : connection.root
-              ? 'root'
-              : connection.public
-                ? 'a public service'
-                : 'connected, no root'}
-        </p>
+        <p className="text-xs text-neutral-500">{connection.target.ip}</p>
         {connection.public && (
           <p className="text-xs text-neutral-500">
-            What it publishes is open to read, and nothing here traces you.
+            What it publishes is open to read, and nothing here traces you. What it keeps to itself
+            is behind root.
           </p>
         )}
       </section>
 
-      {connection.layers.length > 0 && worthOpening && (
-        <section aria-labelledby="layers-heading">
-          <Heading id="layers-heading">Layers</Heading>
-          {connection.public && (
-            <p className="text-xs text-neutral-500">What it keeps to itself is behind root.</p>
-          )}
-          <ul>
-            {connection.layers.map((layer) => {
-              const program = programFor(run.software, layer.name);
-              // Whether the version reaches the server is shown only where a
-              // probe has told the player its security; elsewhere the server
-              // says so if the program is set against it.
-              const security = run.known.find((k) => k.ip === connection.target.ip)?.probe
-                ?.security;
-              const beyond =
-                program !== undefined &&
-                program.reach > 0 &&
-                security !== undefined &&
-                security > program.reach;
-              return (
-                <li key={layer.name} className="flex items-center justify-between gap-2 py-1">
-                  <span>{layer.name}</span>
-                  {layer.open ? (
-                    <span className="text-emerald-400">
-                      {layer.name === 'monitor' ? 'masked' : 'open'}
-                    </span>
-                  ) : program === undefined ? (
-                    <span className="text-xs text-neutral-500">no program for it</span>
-                  ) : working.has(program.id) ? (
-                    <span className="text-xs text-neutral-400">{program.name} at work</span>
-                  ) : beyond ? (
-                    <span className="text-xs text-amber-300">
-                      {program.name} v{program.version} does not reach this server
-                    </span>
-                  ) : (
-                    <PanelButton onClick={() => onCommand(`run ${program.id}`)}>
-                      Run {program.name} v{program.version}
-                    </PanelButton>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
-        </section>
-      )}
+      <BreakInDiagram run={run} connection={connection} onCommand={onCommand} />
 
       {connection.tools.length > 0 && (
         <section aria-labelledby="tools-heading">
@@ -143,11 +85,6 @@ export function ConnectionPanel({ run, onCommand }: { run: RunState; onCommand: 
       <PanelButton onClick={() => onCommand('disconnect')}>Disconnect</PanelButton>
     </div>
   );
-}
-
-/** programFor is the version of the program that opens the layer which `run` would set to work. */
-function programFor(software: Software[], layer: string): Software | undefined {
-  return software.find((s) => s.opens === layer && s.usable);
 }
 
 /**

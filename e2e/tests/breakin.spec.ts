@@ -1,0 +1,43 @@
+// Copyright (C) 2026 White Ravens. AGPL-3.0-only with an additional term; see LICENSE and NOTICE.
+
+import { expect, test } from '@playwright/test';
+import { command, screen, signUp } from './helpers';
+import { ownNetwork } from './instance';
+
+test.use(ownNetwork(16));
+
+// The Connection tab draws the way in as blocks, from the gateway through the
+// relays of the route to the target with its layers in it. A layer's block is
+// the button that sets its program to work; it shows the program at work, and
+// is lit once the layer is open, when the target says root.
+test('the way in is drawn as blocks, and a layer is opened from its block', async ({ page }) => {
+  await signUp(page);
+  const panel = page.getByRole('complementary', { name: 'Panel' });
+  const way = panel.getByRole('group', { name: 'The way in' });
+  const target = way.getByRole('region', { name: 'Meridian Savings, Branch Terminal' });
+  const password = target.getByRole('listitem').filter({ hasText: 'password' });
+
+  await test.step('the gateway, the relay and the target are blocks on the way', async () => {
+    await command(page, 'bounce add 10.0.0.1');
+    await command(page, 'connect 172.16.10.9');
+    await panel.getByRole('tab', { name: 'Connection' }).click();
+    await expect(way.getByRole('img', { name: 'Gateway: your gateway' })).toBeVisible();
+    await expect(way.getByRole('img', { name: 'DarkNode Practice Machine: relay' })).toBeVisible();
+    await expect(target).toContainText('connected, no root', { timeout: 15_000 });
+  });
+
+  await test.step("a layer's block sets its program to work", async () => {
+    await password.getByRole('button', { name: 'Run PassBreaker v1' }).click();
+    await expect(screen(page).getByText('> run pass_breaker')).toBeVisible();
+    await expect(password).toContainText('PassBreaker at work');
+    // While it works the block is no button: asked once, before the program
+    // is done and the layer opens.
+    expect(await password.getByRole('button').count()).toBe(0);
+  });
+
+  await test.step('an open layer is lit, and the target says root', async () => {
+    await expect(password).toContainText('open', { timeout: 30_000 });
+    await expect(target).toContainText('root');
+    await expect(target).not.toContainText('no root');
+  });
+});
