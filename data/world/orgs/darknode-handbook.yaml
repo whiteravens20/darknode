@@ -320,6 +320,18 @@ servers:
           account and the client's own, and `bank hack <account> <amount>` with
           the client's account after it sends it there: the reward is your cut.
 
+          A criminal database keeps people's records in a file of its own.
+          With root, `cat` it, and `record clear <person>` clears one: a line
+          in the log, and the trace starts. Each night the server puts its
+          records back from a backup that another of its servers keeps — its
+          own files say which — so a record cleared there alone is back a day
+          of play later. Clear it on the backup too before then, and it stays
+          cleared; the backup first works as well. Destroying the list clears
+          every record on it at once, with a heavier line in the log, and
+          destroying the backup's copy leaves nothing to put them back from.
+          A contract to clear a record counts it once it is cleared for good,
+          whenever you did it.
+
           Harder work asks for a name you have earned, and pays for it. A
           contract with a deadline counts it in the time you spend playing, not
           in the days of the calendar. When nothing on the board is work your
