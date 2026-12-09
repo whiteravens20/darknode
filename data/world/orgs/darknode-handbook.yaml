@@ -268,9 +268,9 @@ servers:
           weighs as much when somebody looks into what you did.
 
           A contract to frame somebody names the person and nothing else. The
-          client sends the evidence to your gateway with it, and `plant
-          <evidence> <directory>` leaves it on the server, with root and no
-          program, wherever you say. Among the person's own files is the only
+          client sends the evidence to your gateway with it, and
+          `plant <evidence> <directory>` leaves it on the server, with root and
+          no program, wherever you say. Among the person's own files is the only
           place that counts, and finding where those are is your part of the
           work. A piece put in the wrong place is used up; another costs a
           quarter of the fee: `mission evidence <#>`.
