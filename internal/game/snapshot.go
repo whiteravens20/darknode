@@ -237,6 +237,9 @@ type ConnectionView struct {
 	Public bool `json:"public"`
 	// Layers are the target's defences and whether each one is open.
 	Layers []LayerView `json:"layers"`
+	// Services are what runs on the target, for a player with root there
+	// to stop; none on a public service.
+	Services []ServiceView `json:"services,omitempty"`
 	// Tools are the programs at work on the connection.
 	Tools []ToolView `json:"tools"`
 	// Transfer is the file coming down the line, or null.

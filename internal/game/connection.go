@@ -70,6 +70,9 @@ type Connection struct {
 	// cipher is the encrypted login this connection met, on a server with
 	// one.
 	cipher *cipherLogin
+	// stopped are the services of the target stopped on this connection.
+	// Leaving starts them again.
+	stopped map[string]bool
 	// cpuMHz is the processor the programs share. It is taken when the
 	// connection opens: a gateway is not rebuilt mid-connection.
 	cpuMHz int
@@ -317,6 +320,9 @@ func (c *Connection) viewWithCPU(cpuMHz int) *ConnectionView {
 		Route:  make([]ServerView, 0, len(c.Route)),
 		Layers: c.layerViews(),
 		Tools:  c.toolViews(cpuMHz),
+	}
+	if c.Root && c.State == StateConnected && !c.Target.Type().Public() {
+		v.Services = c.serviceViews()
 	}
 	if c.transfer != nil {
 		v.Transfer = &TransferView{

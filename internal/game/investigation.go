@@ -91,6 +91,8 @@ func severityOf(action string, sensitive bool) int {
 		return 4
 	case ActionTransfer, ActionShutdown:
 		return 5
+	case ActionKill:
+		return 1
 	}
 	return 0
 }

@@ -26,6 +26,7 @@ const (
 	ActionPlant    = "PLANT"
 	ActionDecrypt  = "DECRYPT"
 	ActionTransfer = "TRANSFER"
+	ActionKill     = "KILL"
 	ActionShutdown = "SHUTDOWN"
 )
 

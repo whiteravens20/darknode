@@ -96,6 +96,12 @@ type running struct {
 	// root's day counts from there.
 	rooted   bool
 	rootFrom *int64
+	// kill is the service this work stops, empty for a program; restarted
+	// and downed say how it ended: started again by a watchdog, or the last
+	// service, which took the server down.
+	kill      string
+	restarted bool
+	downed    bool
 }
 
 // editing is the LogEditor's job on a connection: one line of the server's

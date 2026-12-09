@@ -1156,7 +1156,7 @@ func (e *Env) missionAccept(ctx context.Context, c cmd, m store.Mission, all []s
 	if m.Kind == MissionShutdown {
 		number := slices.IndexFunc(all, func(x store.Mission) bool { return x.ID == m.ID }) + 1
 		lines = append(lines, Line{
-			Text: fmt.Sprintf("  With root there, `shutdown` takes it down. Hand it in once it has been down an hour: `mission submit %d`.", number),
+			Text: fmt.Sprintf("  With root there, stop its services with `kill`: it goes down with the last. Hand it in once it has been down an hour: `mission submit %d`.", number),
 			Kind: KindDim,
 		})
 	}
@@ -1390,7 +1390,7 @@ func (e *Env) missionDone(ctx context.Context, run *store.Run, m store.Mission, 
 			since = &list[i]
 		}
 		if since == nil {
-			return false, fmt.Sprintf("%s has not gone down since you took the contract on. `shutdown` there, with root.", e.serverName(m.Target)), nil
+			return false, fmt.Sprintf("%s has not gone down since you took the contract on. Stop its services there, with root: `services`, then `kill`.", e.serverName(m.Target)), nil
 		}
 		return false, fmt.Sprintf("%s is down, and the client wants it down a whole hour: back in %s of play.",
 			e.serverName(m.Target), FormatGameDuration(since.Back-run.ExposureSeconds)), nil

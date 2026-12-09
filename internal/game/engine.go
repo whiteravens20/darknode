@@ -210,6 +210,10 @@ func (e *Engine) tick(ctx context.Context, dt time.Duration, now time.Time) {
 		cleaned[w.account] = true
 	}
 	for _, f := range finished {
+		if f.tool.kill != "" {
+			e.killDone(ctx, f)
+			continue
+		}
 		if f.tool.wipe != nil {
 			e.wipeDone(ctx, f)
 			delete(cleaned, f.account)
@@ -596,6 +600,7 @@ func (e *Engine) step(dt time.Duration, now time.Time) ([]finishedTool, []busted
 			// is told how far they have got a few times a second, and at
 			// once when one of them finishes.
 			finished, cleared := r.conn.advanceTools(dt, r.conn.cpuMHz)
+			down := r.conn.stopServices(finished)
 			for _, tool := range cleared {
 				wiped = append(wiped, wipedLine{
 					account: account, runID: r.conn.runID, server: r.conn.Target.ID, version: tool.Version,
@@ -618,6 +623,19 @@ func (e *Engine) step(dt time.Duration, now time.Time) ([]finishedTool, []busted
 				now.Sub(r.conn.reported) >= liveReport {
 				r.conn.reported = now
 				connected = append(connected, account)
+			}
+			// The server went down with its last service, and the connection
+			// with it: as when the player leaves, the live trace goes too, and
+			// what the logs hold is read.
+			if down {
+				dropped = append(dropped, droppedConnection{account: account, conn: r.conn})
+				r.conn = nil
+				connected = append(connected, account)
+				if r.trace != nil && !r.trace.kicked {
+					r.trace = nil
+					traced = append(traced, account)
+				}
+				continue
 			}
 			// A file comes down the line on the modem's time, not the
 			// processor's, so it is advanced by the clock alone.
