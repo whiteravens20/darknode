@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import type { RunState, ShopItem } from '../api';
 import { Icon } from '../icons/Icon';
-import { AskFirst, type Command, dollars } from './ui';
+import { AskFirst, type Command, dollars, youHave } from './ui';
 
 /**
  * SoftwarePanel is the shop and the software on the gateway in one list, as
@@ -12,10 +12,9 @@ import { AskFirst, type Command, dollars } from './ui';
  * one owned, its price. Spending money asks first.
  */
 export function SoftwarePanel({ run, onCommand }: { run: RunState; onCommand: Command }) {
-  const clean = run.accounts.find((a) => a.primary)?.clean ?? 0;
   return (
     <div className="space-y-2">
-      <p className="text-right text-xs text-neutral-500">you have {dollars(clean)} clean</p>
+      <p className="text-right text-xs text-neutral-500">{youHave(run)}</p>
       <ul aria-label="Programs" className="divide-y divide-neutral-900">
         {run.shop.map((item) => (
           <ProgramRow key={item.id} item={item} onCommand={onCommand} />

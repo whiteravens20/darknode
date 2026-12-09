@@ -86,6 +86,8 @@ type RunView struct {
 	Contracts []ContractView `json:"contracts"`
 	// Accounts are the run's bank accounts, as `bank` lists them.
 	Accounts []BankAccountView `json:"accounts"`
+	// Money is what `bank` says of dirty money beside the accounts.
+	Money MoneyView `json:"money"`
 	// Shop is the catalogue as the shop sells it to this run.
 	Shop []ShopItemView `json:"shop"`
 	// Upgrades are the parts the shop sells that are bigger than the
@@ -311,6 +313,28 @@ type BalanceView struct {
 	Dirty int64 `json:"dirty"`
 }
 
+// MoneyView is what `bank` says of dirty money beside the accounts.
+type MoneyView struct {
+	// Attention is the bank's attention to the dirty money spent, as `bank`
+	// says it, or empty where `bank` says nothing of it.
+	Attention string `json:"attention"`
+	// Laundering is the money being laundered, oldest first.
+	Laundering []LaunderingView `json:"laundering"`
+	// Fee and Time are what laundering costs: the share it keeps, in
+	// percent, and how long it takes, in the game's time.
+	Fee  int    `json:"fee"`
+	Time string `json:"time"`
+}
+
+// LaunderingView is dirty money on its way back clean.
+type LaunderingView struct {
+	Amount int64 `json:"amount"`
+	// Back is what comes back clean.
+	Back int64 `json:"back"`
+	// Left is how long it still takes, in the game's time.
+	Left string `json:"left"`
+}
+
 // GatewayView is the player's hardware.
 type GatewayView struct {
 	CPUMHz    int `json:"cpu_mhz"`
@@ -388,6 +412,9 @@ func (e *Env) RunState(ctx context.Context, p Player) (*RunView, error) {
 		GatewayAt: e.gatewayAt(r.ID),
 	}
 	if v.GatewayFiles, err = e.gatewayFileViews(ctx, r); err != nil {
+		return nil, err
+	}
+	if v.Money, err = e.moneyView(ctx, r); err != nil {
 		return nil, err
 	}
 	if v.Investigations, err = e.investigationViews(ctx, r); err != nil {

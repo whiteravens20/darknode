@@ -33,6 +33,65 @@ func (e *Env) accountsToday(ctx context.Context, run *store.Run, s *world.Server
 	return out, nil
 }
 
+// AccountsView are a bank's accounts as a player with root there sees them.
+type AccountsView struct {
+	// File is the list they are kept in.
+	File string                `json:"file"`
+	List []CustomerAccountView `json:"list"`
+}
+
+// CustomerAccountView is an account a bank holds for one of its customers.
+type CustomerAccountView struct {
+	Number string `json:"number"`
+	Holder string `json:"holder"`
+	// Holds is what it holds today, less what the run has taken.
+	Holds int64 `json:"holds"`
+	// Contracts are the player's contracts asking for money out of it.
+	Contracts []HackView `json:"contracts"`
+}
+
+// HackView is a contract the player holds to move money out of an account
+// to a client's.
+type HackView struct {
+	Number int    `json:"number"`
+	To     string `json:"to"`
+	Client string `json:"client"`
+	Amount int64  `json:"amount"`
+	// Sent is what has reached the client's account since it was taken on.
+	Sent int64 `json:"sent"`
+}
+
+// accountsView is a bank's accounts as a player with root on its server sees
+// them, with the contracts they hold on each.
+func (e *Env) accountsView(ctx context.Context, run *store.Run, s *world.Server) (*AccountsView, error) {
+	today, err := e.accountsToday(ctx, run, s)
+	if err != nil {
+		return nil, err
+	}
+	missions, err := e.Store.MissionsOfRun(ctx, run.ID)
+	if err != nil {
+		return nil, err
+	}
+	v := &AccountsView{File: s.Accounts.File, List: []CustomerAccountView{}}
+	for _, a := range s.Accounts.List {
+		row := CustomerAccountView{Number: a.Number, Holder: a.Holder, Holds: today[a.Number], Contracts: []HackView{}}
+		for i, m := range missions {
+			if m.Kind != MissionBankHack || m.State != store.MissionAccepted || m.Target != s.ID || m.Field != a.Number {
+				continue
+			}
+			sent, err := e.sentFor(ctx, run, m)
+			if err != nil {
+				return nil, err
+			}
+			row.Contracts = append(row.Contracts, HackView{
+				Number: i + 1, To: m.ToAccount, Client: m.Client, Amount: hackAmount(m), Sent: sent,
+			})
+		}
+		v.List = append(v.List, row)
+	}
+	return v, nil
+}
+
 // accountLines are a bank's accounts as its list shows them, after the
 // file's own text.
 func (e *Env) accountLines(ctx context.Context, run *store.Run, s *world.Server) ([]Line, error) {

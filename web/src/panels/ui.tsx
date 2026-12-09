@@ -1,7 +1,7 @@
 // Copyright (C) 2026 White Ravens. AGPL-3.0-only with an additional term; see LICENSE and NOTICE.
 
 import { type ReactNode, useState } from 'react';
-import type { Line } from '../api';
+import type { Line, RunState } from '../api';
 
 /** Command is what a panel does with a click: it sends the line a player would type. */
 export type Command = (line: string) => void;
@@ -94,6 +94,15 @@ export function AskFirst({
 /** dollars writes an amount of money the way the game does. */
 export function dollars(amount: number): string {
   return `${amount < 0 ? '-' : ''}$${Math.abs(amount).toLocaleString('en')}`;
+}
+
+/**
+ * youHave is what the shop can be paid with: the clean money, and the dirty
+ * money it takes once the clean runs out.
+ */
+export function youHave(run: RunState): string {
+  const { clean, dirty } = run.balance;
+  return `you have ${dollars(clean)} clean${dirty > 0 ? ` and ${dollars(dirty)} dirty` : ''}`;
 }
 
 /** Note is what a panel says when it has nothing else to show. */

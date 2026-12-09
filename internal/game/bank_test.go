@@ -5,6 +5,7 @@ package game
 import (
 	"context"
 	"math/rand/v2"
+	"reflect"
 	"regexp"
 	"strings"
 	"sync"
@@ -451,5 +452,56 @@ func TestABankHackIsWithdrawnWithItsAccount(t *testing.T) {
 				t.Errorf("the contract was left %+v", missions)
 			}
 		})
+	}
+}
+
+// TestARootedBankShowsItsAccountsInThePanel: with root on a bank's server
+// the panel is given its accounts as the list shows them today, and on each
+// the contracts the player holds on it with what has reached the client;
+// without root, or on a server that holds none, it is given nothing.
+func TestARootedBankShowsItsAccountsInThePanel(t *testing.T) {
+	env, e, now, p := bankSetup(t)
+	ctx := context.Background()
+	run := mustRun(t, env, p.AccountID)
+	// One taken on; one still an offer; and one on the same account number
+	// of another server, held.
+	offer, elsewhere := bankContract(run, env.Now()), bankContract(run, env.Now())
+	elsewhere.Target, elsewhere.State = "fort-main", store.MissionAccepted
+	if err := env.Store.AddMissions(ctx, []store.Mission{bankContract(run, env.Now()), offer, elsewhere}); err != nil {
+		t.Fatal(err)
+	}
+	*now = now.Add(time.Second)
+	say(t, env, p, ctx, "mission accept 1")
+	say(t, env, p, ctx, "bank hack 4417-2209 2000 2001-0042")
+	say(t, env, p, ctx, "bank hack 5130-0071 200")
+	v, err := env.RunState(ctx, p)
+	if err != nil || v.Target == nil || v.Target.Accounts == nil {
+		t.Fatalf("no accounts in the panel: %+v (%v)", v, err)
+	}
+	want := AccountsView{File: "/data/accounts.db", List: []CustomerAccountView{
+		{Number: "4417-2209", Holder: "Edwin Marr", Holds: 6400, Contracts: []HackView{
+			{Number: 1, To: "2001-0042", Client: "Somebody", Amount: 5000, Sent: 2000},
+		}},
+		{Number: "5130-0071", Holder: "Ines Ruiz", Holds: 1000, Contracts: []HackView{}},
+	}}
+	if got := *v.Target.Accounts; !reflect.DeepEqual(got, want) {
+		t.Errorf("the panel is given %+v,\nwant %+v", got, want)
+	}
+
+	// Without root there is nothing to show.
+	say(t, env, p, ctx, "disconnect")
+	if err := env.Store.AddExposure(ctx, []int64{p.AccountID}, RootLasts); err != nil {
+		t.Fatal(err)
+	}
+	connectTo(t, env, e, now, p, "172.16.80.1")
+	if v, err := env.RunState(ctx, p); err != nil || v.Target == nil || v.Target.Accounts != nil {
+		t.Errorf("without root the panel is given %+v (%v)", v.Target, err)
+	}
+	// Nor on a server that holds no accounts.
+	say(t, env, p, ctx, "disconnect")
+	rootOn(t, env, p, "fort-main")
+	connectTo(t, env, e, now, p, "172.16.0.9")
+	if v, err := env.RunState(ctx, p); err != nil || v.Target == nil || v.Target.Accounts != nil {
+		t.Errorf("on Fort Holdings the panel is given %+v (%v)", v.Target, err)
 	}
 }

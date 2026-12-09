@@ -382,17 +382,14 @@ func (e *Env) bank(ctx context.Context, c cmd) (Result, error) {
 		rows = append(rows, []string{name, dollars(a.Clean), dollars(a.Dirty)})
 	}
 	out := Result{Lines: tableLines([]string{"BANK", "CLEAN", "DIRTY"}, KindHead, rows, 1, 2)}
-	if own := ownAccount(c.run); own.Dirty > 0 || own.Heat > 0 {
-		out.Lines = append(out.Lines, Line{
-			Text: fmt.Sprintf("  %s Each $%s of dirty money spent, or part of it, adds 1.", attention(own.Heat), money(HeatUnit)),
-			Kind: KindDim,
-		})
-	}
-	laundering, err := e.Store.Launderings(ctx, c.run.ID)
+	m, err := e.moneyView(ctx, c.run)
 	if err != nil {
 		return Result{}, err
 	}
-	out.Lines = append(out.Lines, launderingLines(c.run, laundering)...)
+	if m.Attention != "" {
+		out.Lines = append(out.Lines, Line{Text: "  " + m.Attention, Kind: KindDim})
+	}
+	out.Lines = append(out.Lines, launderingLines(m.Laundering)...)
 	if balance(c.run) < 0 {
 		out.Lines = append(out.Lines, Line{
 			Text: "  You owe money. Interest runs while you play.",

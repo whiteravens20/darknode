@@ -143,6 +143,33 @@ export interface TargetState {
   files: FileEntry[];
   /** log is what this run left in the server's log, or null without root. */
   log: LogLine[] | null;
+  /** accounts are the accounts a bank's server holds, with root there; null anywhere else. */
+  accounts: BankAccounts | null;
+}
+
+/** BankAccounts are a bank's accounts as a player with root there sees them. */
+export interface BankAccounts {
+  /** file is the list they are kept in. */
+  file: string;
+  list: CustomerAccount[];
+}
+
+/** CustomerAccount is an account a bank holds for one of its customers. */
+export interface CustomerAccount {
+  number: string;
+  holder: string;
+  /** holds is what it holds today, less what the run has taken. */
+  holds: number;
+  /** contracts are the player's contracts asking for money out of it. */
+  contracts: {
+    number: number;
+    /** to is the client's own account. */
+    to: string;
+    client: string;
+    amount: number;
+    /** sent is what has reached the client's account since the contract was taken on. */
+    sent: number;
+  }[];
 }
 
 /** FileEntry is a file on the server the player is connected to. */
@@ -272,6 +299,8 @@ export interface RunState {
   /** contracts are the board and the player's own, or null before anybody looked at the board. */
   contracts: Contract[] | null;
   accounts: BankAccount[];
+  /** money is what `bank` says of dirty money beside the accounts. */
+  money: Money;
   shop: ShopItem[];
   /**
    * upgrades are the parts the shop sells bigger than the gateway's own,
@@ -341,6 +370,17 @@ export interface GatewayFile {
   opens: string;
   /** key_left is how long the key still opens it for, in the game's time; empty once replaced. */
   key_left: string;
+}
+
+/** Money is what `bank` says of dirty money beside the accounts. */
+export interface Money {
+  /** attention is the bank's attention to the dirty money spent, as `bank` says it; empty when it says nothing. */
+  attention: string;
+  /** laundering is the money being laundered, oldest first; left is in the game's time. */
+  laundering: { amount: number; back: number; left: string }[];
+  /** fee is the share laundering keeps, in percent, and time how long it takes, in the game's time. */
+  fee: number;
+  time: string;
 }
 
 /** BankAccount is one of the run's accounts. */

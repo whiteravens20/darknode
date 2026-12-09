@@ -20,6 +20,9 @@ type TargetView struct {
 	// Log is what this run left in the server's log, or null without root:
 	// the log is not the player's to read until then.
 	Log []LogLineView `json:"log"`
+	// Accounts are the accounts a bank's server holds, for a player with
+	// root there; null anywhere else.
+	Accounts *AccountsView `json:"accounts"`
 }
 
 // FileView is a file on the server the player is connected to.
@@ -248,6 +251,11 @@ func (e *Env) targetView(ctx context.Context, run *store.Run, conn *ConnectionVi
 	if conn.Root {
 		if v.Log, err = e.logOn(ctx, run, s); err != nil {
 			return nil, err
+		}
+		if s.Accounts != nil {
+			if v.Accounts, err = e.accountsView(ctx, run, s); err != nil {
+				return nil, err
+			}
 		}
 	}
 	return v, nil

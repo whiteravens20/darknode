@@ -116,7 +116,7 @@ export function SidePanel({
           )}
           {tab === 'log' && <LogPanel run={run} onCommand={onCommand} onFocusLine={onFocusLine} />}
           {tab === 'contracts' && <ContractsPanel run={run} onCommand={onCommand} />}
-          {tab === 'bank' && <BankPanel run={run} />}
+          {tab === 'bank' && <BankPanel run={run} onCommand={onCommand} />}
           {tab === 'software' && <SoftwarePanel run={run} onCommand={onCommand} />}
           {tab === 'gateway' && <GatewayPanel run={run} onCommand={onCommand} />}
         </div>

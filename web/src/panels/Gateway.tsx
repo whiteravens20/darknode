@@ -2,7 +2,7 @@
 
 import type { RunState } from '../api';
 import { Icon, type IconName } from '../icons/Icon';
-import { AskFirst, type Command, dollars, Heading, Note } from './ui';
+import { AskFirst, type Command, dollars, Heading, Note, youHave } from './ui';
 
 /**
  * GatewayPanel is the player's gateway: first the hardware it has, then what
@@ -27,7 +27,6 @@ export function GatewayPanel({ run, onCommand }: { run: RunState; onCommand: Com
  * first.
  */
 function Upgrades({ run, onCommand }: { run: RunState; onCommand: Command }) {
-  const clean = run.accounts.find((a) => a.primary)?.clean ?? 0;
   const kinds = [
     {
       id: 'processors',
@@ -53,9 +52,7 @@ function Upgrades({ run, onCommand }: { run: RunState; onCommand: Command }) {
         <section key={k.id} aria-labelledby={`${k.id}-heading`}>
           <div className="flex items-baseline justify-between">
             <Heading id={`${k.id}-heading`}>{k.heading}</Heading>
-            {i === 0 && (
-              <span className="text-xs text-neutral-500">you have {dollars(clean)} clean</span>
-            )}
+            {i === 0 && <span className="text-xs text-neutral-500">{youHave(run)}</span>}
           </div>
           <div className="flex flex-wrap items-center gap-2">
             {k.offers.map((p) => (

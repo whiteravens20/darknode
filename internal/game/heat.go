@@ -54,6 +54,16 @@ func attention(heat int) string {
 		heat, HeatLimit, HeatFinePercent)
 }
 
+// bankAttention is what `bank` says of the bank's attention, or nothing
+// while there is neither dirty money nor attention.
+func bankAttention(run *store.Run) string {
+	own := ownAccount(run)
+	if own.Dirty == 0 && own.Heat == 0 {
+		return ""
+	}
+	return fmt.Sprintf("%s Each $%s of dirty money spent, or part of it, adds 1.", attention(own.Heat), money(HeatUnit))
+}
+
 // paidLines say what a payment took beyond clean money: the dirty money in
 // it, and what the bank made of that.
 func paidLines(p store.Paid) []Line {

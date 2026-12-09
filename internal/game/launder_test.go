@@ -4,6 +4,7 @@ package game
 
 import (
 	"context"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -194,5 +195,34 @@ func TestALaunderingWeighsOnABanksFine(t *testing.T) {
 	// and 30% of the $100 clean.
 	if !alerted(rec, p.AccountID, "a fine of $830.") {
 		t.Errorf("the fine was not weighed with the laundering: %+v", rec.all())
+	}
+}
+
+// TestTheBankTabSaysWhatBankSays: the panel is given the attention and the
+// money being laundered as `bank` says them, and what laundering costs.
+func TestTheBankTabSaysWhatBankSays(t *testing.T) {
+	env, _, _, p := launderSetup(t)
+	ctx := context.Background()
+	v, err := env.RunState(ctx, p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := (MoneyView{Laundering: []LaunderingView{}, Fee: 20, Time: "0d 06h 00m"}); !reflect.DeepEqual(v.Money, want) {
+		t.Errorf("without dirty money the panel is given %+v, want %+v", v.Money, want)
+	}
+	holding(t, env, p, 0, 3000)
+	say(t, env, p, ctx, "launder 1000")
+	if err := env.Store.AddExposure(ctx, []int64{p.AccountID}, 60); err != nil {
+		t.Fatal(err)
+	}
+	if v, err = env.RunState(ctx, p); err != nil {
+		t.Fatal(err)
+	}
+	out := say(t, env, p, ctx, "bank")
+	if v.Money.Attention == "" || !strings.Contains(out, "  "+v.Money.Attention) {
+		t.Errorf("the panel's attention %q is not what `bank` says:\n%s", v.Money.Attention, out)
+	}
+	if want := []LaunderingView{{Amount: 1000, Back: 800, Left: "0d 05h 00m"}}; !reflect.DeepEqual(v.Money.Laundering, want) {
+		t.Errorf("the panel is given %+v, want %+v", v.Money.Laundering, want)
 	}
 }

@@ -45,7 +45,7 @@ func (e *Env) launder(ctx context.Context, c cmd) (Result, error) {
 			return Result{Lines: []Line{{Text: fmt.Sprintf("Nothing is being laundered. `launder <amount>` turns dirty money clean, less %d%%, in %s of play.",
 				LaunderFeePercent, FormatGameDuration(LaunderTime)), Kind: KindDim}}}, nil
 		}
-		return Result{Lines: launderingLines(c.run, list)}, nil
+		return Result{Lines: launderingLines(launderingViews(c.run, list))}, nil
 	}
 	amount, err := strconv.ParseInt(c.args[0], 10, 64)
 	if len(c.args) != 1 || err != nil || amount < 1 {
@@ -78,18 +78,40 @@ func (e *Env) launder(ctx context.Context, c cmd) (Result, error) {
 	return Result{Changed: true, Lines: lines}, nil
 }
 
-// launderingLines are the run's launderings in progress, as `bank` and
-// `launder` show them.
-func launderingLines(run *store.Run, list []store.Laundering) []Line {
-	var lines []Line
+// launderingViews are the run's launderings in progress.
+func launderingViews(run *store.Run, list []store.Laundering) []LaunderingView {
+	out := []LaunderingView{}
 	for _, l := range list {
+		out = append(out, LaunderingView{
+			Amount: l.Amount, Back: l.Amount - l.Fee, Left: FormatGameDuration(max(l.Due-run.ExposureSeconds, 0)),
+		})
+	}
+	return out
+}
+
+// launderingLines are launderings in progress, as `bank` and `launder` show
+// them.
+func launderingLines(views []LaunderingView) []Line {
+	var lines []Line
+	for _, l := range views {
 		lines = append(lines, Line{
-			Text: fmt.Sprintf("  Laundering %s: %s comes back clean in %s of play.",
-				dollars(l.Amount), dollars(l.Amount-l.Fee), FormatGameDuration(max(l.Due-run.ExposureSeconds, 0))),
+			Text: fmt.Sprintf("  Laundering %s: %s comes back clean in %s of play.", dollars(l.Amount), dollars(l.Back), l.Left),
 			Kind: KindDim,
 		})
 	}
 	return lines
+}
+
+// moneyView is what `bank` says of dirty money beside the accounts.
+func (e *Env) moneyView(ctx context.Context, run *store.Run) (MoneyView, error) {
+	list, err := e.Store.Launderings(ctx, run.ID)
+	if err != nil {
+		return MoneyView{}, err
+	}
+	return MoneyView{
+		Attention: bankAttention(run), Laundering: launderingViews(run, list),
+		Fee: LaunderFeePercent, Time: FormatGameDuration(LaunderTime),
+	}, nil
 }
 
 // byBank reports whether a walk is a bank's: it started from a bank's
