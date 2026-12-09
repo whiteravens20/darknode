@@ -1,6 +1,6 @@
 // Copyright (C) 2026 White Ravens. AGPL-3.0-only with an additional term; see LICENSE and NOTICE.
 
-import type { RunState, Trace } from '../api';
+import type { Connection, RunState, Trace } from '../api';
 import { BreakInDiagram } from './BreakIn';
 import { WorkAnimation } from './Work';
 import { Bar, type Command, Heading, PanelButton } from './ui';
@@ -84,8 +84,60 @@ export function ConnectionPanel({ run, onCommand }: { run: RunState; onCommand: 
 
       {run.trace && <TraceSection trace={run.trace} />}
 
+      {connection.services && connection.services.length > 0 && (
+        <Services services={connection.services} onCommand={onCommand} />
+      )}
+
       <PanelButton onClick={() => onCommand('disconnect')}>Disconnect</PanelButton>
     </div>
+  );
+}
+
+/**
+ * Services are what runs on the server, for a player with root there to
+ * stop: each kill takes the processor's time while the trace runs, a
+ * watchdog starts again what is stopped while it runs, and the server goes
+ * down with its last service, for an hour, and the connection with it.
+ */
+function Services({
+  services,
+  onCommand,
+}: {
+  services: NonNullable<Connection['services']>;
+  onCommand: Command;
+}) {
+  return (
+    <section aria-labelledby="services-heading">
+      <Heading id="services-heading">Services</Heading>
+      <ul className="divide-y divide-neutral-900">
+        {services.map((s) => (
+          <li key={s.name} className="flex items-center justify-between gap-2 py-1.5">
+            <span
+              className={
+                s.state === 'stopped' ? 'text-neutral-500 line-through' : 'text-neutral-100'
+              }
+            >
+              {s.name}
+            </span>
+            <span className="flex shrink-0 items-center gap-2 text-xs">
+              {s.state === 'running' ? (
+                <PanelButton tone="danger" onClick={() => onCommand(`kill ${s.name}`)}>
+                  Kill
+                </PanelButton>
+              ) : (
+                <span className={s.state === 'stopping' ? 'text-amber-300' : 'text-neutral-500'}>
+                  {s.state}
+                </span>
+              )}
+            </span>
+          </li>
+        ))}
+      </ul>
+      <p className="mt-1 text-xs text-neutral-500">
+        A watchdog starts again what you stop while it runs. The server goes down with the last
+        service, for an hour, and your connection with it.
+      </p>
+    </section>
   );
 }
 

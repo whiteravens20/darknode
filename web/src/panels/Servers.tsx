@@ -70,6 +70,8 @@ export function ServerCard({
   const onRoute = run.route.some((s) => s.ip === server.ip);
   // AddressProbe looks at one server at a time.
   const probing = run.probe;
+  // A server that is down answers nothing until it is back.
+  const down = server.down !== undefined;
   const looking = probing !== null && probing.ip === server.ip;
   return (
     <>
@@ -82,6 +84,7 @@ export function ServerCard({
         {knownText(server)}
         {server.root && <span className="text-emerald-400"> · root</span>}
         {onRoute && <span className="text-amber-300"> · on your route</span>}
+        {server.down && <span className="text-rose-300"> · down, back in {server.down}</span>}
       </p>
       <div className="mt-1 flex flex-wrap items-center gap-2">
         {looking ? (
@@ -95,7 +98,7 @@ export function ServerCard({
         ) : (
           server.probe === null && (
             <PanelButton
-              disabled={probing !== null}
+              disabled={probing !== null || down}
               onClick={() => onCommand(`probe ${server.ip}`)}
             >
               Probe
@@ -105,12 +108,14 @@ export function ServerCard({
         {/* A public service passes no break-in through, so it is never offered
             as a relay. */}
         {!onRoute && connection === null && !server.public && (
-          <PanelButton onClick={() => onCommand(`bounce add ${server.ip}`)}>
+          <PanelButton disabled={down} onClick={() => onCommand(`bounce add ${server.ip}`)}>
             Add to the route
           </PanelButton>
         )}
         {connection === null && (
-          <PanelButton onClick={() => onCommand(`connect ${server.ip}`)}>Connect</PanelButton>
+          <PanelButton disabled={down} onClick={() => onCommand(`connect ${server.ip}`)}>
+            Connect
+          </PanelButton>
         )}
         {connection?.target.ip === server.ip && (
           <span className="text-xs text-amber-300">connected</span>

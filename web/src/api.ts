@@ -107,6 +107,8 @@ export interface KnownServer extends ServerRef {
   /** x and y are where it stands on the world map, each from 0 to 100. */
   x: number;
   y: number;
+  /** down is how long it is down yet, in the game's time; absent while it is up. */
+  down?: string;
 }
 
 /**
@@ -274,6 +276,8 @@ export interface Connection {
   layers: Layer[];
   tools: Tool[];
   transfer: Transfer | null;
+  /** services are what runs on the target, for a player with root there to stop; absent on a public service. */
+  services?: { name: string; state: 'running' | 'stopping' | 'stopped' }[];
 }
 
 export interface RunState {

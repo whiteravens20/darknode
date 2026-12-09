@@ -520,6 +520,7 @@ function Legend() {
     ['bg-sky-400', 'public service'],
     ['border border-amber-300', 'on your route'],
     ['bg-amber-300', 'connected'],
+    ['border border-rose-400', 'down'],
   ];
   return (
     <p className="ml-auto flex min-w-0 flex-wrap justify-end gap-x-3 overflow-hidden text-[11px] text-neutral-500">
@@ -558,6 +559,7 @@ function Node({
     onRoute && 'on your route',
     connected && 'connected',
     traced && 'the trace is here',
+    server.down && `down, back in ${server.down}`,
   ].filter(Boolean);
   const fill = connected
     ? 'fill-amber-300'
@@ -620,12 +622,17 @@ function Node({
           strokeWidth={0.35}
         />
       )}
+      {/* A server that is down is a light gone out: a ring, nothing inside. */}
       <circle
         cx={server.x}
         cy={server.y}
         r={connected ? 1.5 : 1.2}
-        className={`${fill} ${onRoute ? 'stroke-amber-300' : 'stroke-transparent'}`}
-        strokeWidth={0.6}
+        className={
+          server.down
+            ? 'fill-neutral-950 stroke-rose-400'
+            : `${fill} ${onRoute ? 'stroke-amber-300' : 'stroke-transparent'}`
+        }
+        strokeWidth={server.down ? 0.45 : 0.6}
       />
     </g>
   );
