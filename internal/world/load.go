@@ -110,6 +110,14 @@ type orgFile struct {
 			Path   string `yaml:"path"`
 			Issuer string `yaml:"issuer"`
 		} `yaml:"key"`
+		Accounts *struct {
+			File string `yaml:"file"`
+			List []struct {
+				Number  string `yaml:"number"`
+				Holder  string `yaml:"holder"`
+				Balance int64  `yaml:"balance"`
+			} `yaml:"list"`
+		} `yaml:"accounts"`
 	} `yaml:"servers"`
 }
 
@@ -383,6 +391,9 @@ func (v *validator) org(w *World, orgIDs map[string]string, file string, of *org
 			}
 		}
 		sort.Slice(srv.Files, func(a, b int) bool { return srv.Files[a].Path < srv.Files[b].Path })
+		if a := s.Accounts; a != nil {
+			v.accounts(srv, at+".accounts", a.File, a.List)
+		}
 		if k := s.Key; k != nil {
 			v.keys = append(v.keys, pendingKey{at: at + ".key", server: srv,
 				admin: k.Admin, holder: k.Holder, path: k.Path, issuer: k.Issuer})
@@ -502,6 +513,49 @@ const MinSpacing = 6.0
 // spacing keeps every two servers at least MinSpacing apart on the map. A
 // server with no place of its own stands where its organisation does, so an
 // organisation of several servers places each of them.
+// accountNumber is how an account of a bank is written: four digits, a
+// hyphen and four more.
+var accountNumber = regexp.MustCompile(`^[0-9]{4}-[0-9]{4}$`)
+
+// accounts checks the accounts a bank's server holds: only a bank holds any,
+// a file of the server's lists them, and each has a number of its own, a
+// holder and something in it.
+func (v *validator) accounts(srv *Server, at, file string, list []struct {
+	Number  string `yaml:"number"`
+	Holder  string `yaml:"holder"`
+	Balance int64  `yaml:"balance"`
+}) {
+	if srv.Org.Type != TypeBank {
+		v.add("%s: only a bank holds accounts", at)
+	}
+	if !slices.ContainsFunc(srv.Files, func(f File) bool { return f.Path == file }) {
+		v.add("%s: file %q is not on the server", at, file)
+	}
+	if len(list) == 0 {
+		v.add("%s: no accounts", at)
+	}
+	out := &Accounts{File: file}
+	numbers := map[string]bool{}
+	for j, a := range list {
+		aat := fmt.Sprintf("%s.list[%d]", at, j)
+		if !accountNumber.MatchString(a.Number) {
+			v.add("%s: number %q must be four digits, a hyphen and four more", aat, a.Number)
+		}
+		if numbers[a.Number] {
+			v.add("%s: number %q appears twice", aat, a.Number)
+		}
+		numbers[a.Number] = true
+		if strings.TrimSpace(a.Holder) == "" {
+			v.add("%s: holder is empty", aat)
+		}
+		if a.Balance < 1 {
+			v.add("%s: balance %d must be at least 1", aat, a.Balance)
+		}
+		out.List = append(out.List, Account{Number: a.Number, Holder: a.Holder, Balance: a.Balance})
+	}
+	srv.Accounts = out
+}
+
 // references resolves what the servers' key layers and files name, once every
 // organisation is loaded.
 func (v *validator) references(w *World) {

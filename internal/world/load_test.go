@@ -561,3 +561,60 @@ func TestAKeyLayerIsRefusedWhenTheHuntCannotEnd(t *testing.T) {
 		})
 	}
 }
+
+// banked is the base world with accounts on the Central Bank, listed by a
+// file of its own; change edits the bank's text first.
+func banked(change func(string) string) fstest.MapFS {
+	fsys := base()
+	bank := string(fsys["orgs/bank.yaml"].Data) + `    files:
+      - { path: /data/accounts.db, size_mb: 2, sensitive: true, content: Every account. }
+    accounts:
+      file: /data/accounts.db
+      list:
+        - { number: 4417-2209, holder: Edwin Marr, balance: 8400 }
+        - { number: 5130-0071, holder: Ines Ruiz, balance: 1200 }
+`
+	fsys["orgs/bank.yaml"] = &fstest.MapFile{Data: []byte(change(bank))}
+	return fsys
+}
+
+// TestABankHoldsAccounts: a bank's server holds accounts, each with its
+// number, holder and what it holds at the start of a day.
+func TestABankHoldsAccounts(t *testing.T) {
+	w, err := Load(banked(func(s string) string { return s }))
+	if err != nil {
+		t.Fatal(err)
+	}
+	bank, _ := w.ServerByID("central-bank")
+	if bank.Accounts == nil || bank.Accounts.File != "/data/accounts.db" || len(bank.Accounts.List) != 2 {
+		t.Fatalf("the bank's accounts loaded as %+v", bank.Accounts)
+	}
+	if a, ok := bank.Accounts.Account("4417-2209"); !ok || a.Holder != "Edwin Marr" || a.Balance != 8400 {
+		t.Errorf("account 4417-2209 is %+v", a)
+	}
+	if _, ok := bank.Accounts.Account("0000-0000"); ok {
+		t.Error("an account nobody holds was found")
+	}
+}
+
+// TestAccountsAreRefusedWhereTheyCannotBe: accounts anywhere but a bank, a
+// list in a file the server does not keep, and accounts without a proper
+// number, a holder or anything in them.
+func TestAccountsAreRefusedWhereTheyCannotBe(t *testing.T) {
+	for name, c := range map[string]struct{ from, to, want string }{
+		"not a bank":     {"type: BANK", "type: CORPORATE", "only a bank holds accounts"},
+		"no such file":   {"file: /data/accounts.db", "file: /data/none.db", `file "/data/none.db" is not on the server`},
+		"no accounts":    {"        - { number: 4417-2209, holder: Edwin Marr, balance: 8400 }\n        - { number: 5130-0071, holder: Ines Ruiz, balance: 1200 }\n", "        []\n", "no accounts"},
+		"a bad number":   {"number: 4417-2209", "number: 44172209", "must be four digits, a hyphen and four more"},
+		"a number twice": {"number: 5130-0071", "number: 4417-2209", `number "4417-2209" appears twice`},
+		"no holder":      {"holder: Ines Ruiz", "holder: ''", "holder is empty"},
+		"nothing in it":  {"balance: 1200", "balance: 0", "balance 0 must be at least 1"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := Load(banked(func(s string) string { return strings.Replace(s, c.from, c.to, 1) }))
+			if err == nil || !strings.Contains(err.Error(), c.want) {
+				t.Errorf("got %v, want %q", err, c.want)
+			}
+		})
+	}
+}

@@ -170,6 +170,33 @@ type Server struct {
 	// Key, when set, is a private key layer after the password: root needs
 	// the administrator's key loaded as well.
 	Key *Key
+	// Accounts, on a bank's server, are the accounts it holds for people.
+	Accounts *Accounts
+}
+
+// Accounts are the accounts a bank's server holds: the file of the server's
+// that lists them, and the accounts.
+type Accounts struct {
+	File string
+	List []Account
+}
+
+// Account is an account a bank holds for somebody, and what it holds at the
+// start of each day of the game's clock: wages and deposits fill it again.
+type Account struct {
+	Number  string
+	Holder  string
+	Balance int64
+}
+
+// Account returns the account of that number, if the bank holds it.
+func (a *Accounts) Account(number string) (Account, bool) {
+	for _, acct := range a.List {
+		if acct.Number == number {
+			return acct, true
+		}
+	}
+	return Account{}, false
 }
 
 // MinEncrypted is the least security a server with an encrypted login has.
