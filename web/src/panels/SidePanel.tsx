@@ -26,6 +26,9 @@ export const TABS = [
 
 export type TabId = (typeof TABS)[number]['id'];
 
+/** CONNECTED are the tabs a connection is worked from, framed together while one is up. */
+const CONNECTED: readonly TabId[] = ['connection', 'files', 'log'];
+
 /**
  * SidePanel is the left of the page: a strip with every tab, each an icon
  * with its name, and the panel of the tab picked beside it. Which tab is
@@ -59,6 +62,7 @@ export function SidePanel({
   const [picked, setPicked] = useState<{ ip: string; view: ConnectionView } | null>(null);
   const ip = run.connection?.target.ip;
   const view = picked !== null && picked.ip === ip ? picked.view : 'way-in';
+  const connected = run.connection !== null;
   const button = (t: (typeof TABS)[number]) => {
     const isPicked = tab === t.id;
     return (
@@ -87,6 +91,10 @@ export function SidePanel({
       </button>
     );
   };
+  // The tabs a connection is worked from stand next to each other, framed
+  // in the colour of the connection while one is up.
+  const first = TABS.findIndex((t) => CONNECTED.includes(t.id));
+  const last = first + CONNECTED.length;
   return (
     <aside
       aria-label="Panel"
@@ -102,7 +110,15 @@ export function SidePanel({
         aria-orientation="vertical"
         className="flex w-[4.75rem] shrink-0 flex-col gap-1 overflow-y-auto py-1"
       >
-        {TABS.map(button)}
+        {TABS.slice(0, first).map(button)}
+        <div
+          className={`flex flex-col gap-1 rounded-xl border p-0.5 transition-colors ${
+            connected ? 'border-amber-300/40' : 'border-transparent'
+          }`}
+        >
+          {TABS.slice(first, last).map(button)}
+        </div>
+        {TABS.slice(last).map(button)}
       </div>
       <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-xl border border-white/[0.06] bg-neutral-900/40">
         <div className="flex h-9 shrink-0 items-center gap-2 border-b border-white/5 px-3 text-neutral-400">
