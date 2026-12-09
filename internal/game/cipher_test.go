@@ -237,7 +237,9 @@ func TestDecipherWorksByTheLengthOfTheKey(t *testing.T) {
 	env, e, now, p, _ := cipherSetup(t)
 	ctx := context.Background()
 	connectTo(t, env, e, now, p, "172.16.70.7")
-	say(t, env, p, ctx, "run decipher")
+	if out := say(t, env, p, ctx, "run decipher"); !strings.Contains(out, "Decipher v1 running against Vault Seven — about 40.0 s.") {
+		t.Errorf("setting Decipher to work:\n%s", out)
+	}
 	view := e.ConnectionView(p.AccountID)
 	if len(view.Tools) != 1 || view.Tools[0].Left != CipherBase.Seconds() {
 		t.Fatalf("Decipher at work: %+v", view.Tools)

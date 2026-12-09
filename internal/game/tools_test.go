@@ -43,7 +43,7 @@ func TestToolTimeMatchesTheBalanceTable(t *testing.T) {
 		{"two programs at once", 4, 2000, 2, 16.0},
 		{"four programs at once", 4, 2000, 4, 32.0},
 	} {
-		got := ToolTime(c.security, c.cpuMHz, c.shared).Seconds()
+		got := ToolTime(LayerPassword, c.security, c.cpuMHz, c.shared).Seconds()
 		if math.Abs(got-c.want) > tolerance {
 			t.Errorf("%s: %.3f s, want %.3f s", c.what, got, c.want)
 		}
@@ -139,8 +139,8 @@ func TestANewerVersionIsNoFaster(t *testing.T) {
 	if first := toolWork(target.Security); second.work != first {
 		t.Errorf("version 2 is set %.0f MHz·s of work, version 1 %.0f", second.work, first)
 	}
-	if left := e.ConnectionView(account).Tools[0].Left; left != ToolTime(target.Security, run.Gateway.CPUMHz, 1).Seconds() {
-		t.Errorf("version 2 has %.1f s to go, want the %.1f s version 1 takes", left, ToolTime(target.Security, run.Gateway.CPUMHz, 1).Seconds())
+	if left := e.ConnectionView(account).Tools[0].Left; left != ToolTime(LayerPassword, target.Security, run.Gateway.CPUMHz, 1).Seconds() {
+		t.Errorf("version 2 has %.1f s to go, want the %.1f s version 1 takes", left, ToolTime(LayerPassword, target.Security, run.Gateway.CPUMHz, 1).Seconds())
 	}
 }
 
@@ -388,7 +388,7 @@ func TestAProgramFinishesInTheLoopAndOpensItsLayer(t *testing.T) {
 	}
 
 	// Security 1 at 2000 MHz with one program running: two seconds of work.
-	want := ToolTime(target.Security, run.Gateway.CPUMHz, 1)
+	want := ToolTime(LayerPassword, target.Security, run.Gateway.CPUMHz, 1)
 	if want != 2*time.Second {
 		t.Fatalf("the practice machine takes %s, want 2s", want)
 	}
@@ -462,7 +462,7 @@ func TestTwoProgramsEachTakeTwiceAsLong(t *testing.T) {
 
 	// Alone each would need four seconds; together they need eight, so after
 	// four they are halfway.
-	alone := ToolTime(target.Security, run.Gateway.CPUMHz, 1)
+	alone := ToolTime(LayerPassword, target.Security, run.Gateway.CPUMHz, 1)
 	for range int(alone / Tick) {
 		*now = now.Add(Tick)
 		e.step(Tick, env.Now())

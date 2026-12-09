@@ -280,15 +280,17 @@ func (e *Engine) StartWipe(account int64, run *store.Run, sw *world.Software, ve
 	return &started, nil
 }
 
-// ToolTime is how long a program takes: the work of one level of security for
-// each level the server has, divided by the share of the processor it gets.
-// Nothing here has a floor, so a faster processor always helps, and nothing
-// else does: the version of the program does not enter it.
-func ToolTime(security, cpuMHz, parallel int) time.Duration {
+// ToolTime is how long the program that opens a layer takes: the work the
+// layer asks of it against the server — one level of security for each
+// level the server has, or for an encrypted login the length of its key —
+// divided by the share of the processor it gets. Nothing here has a floor,
+// so a faster processor always helps, and nothing else does: the version of
+// the program does not enter it.
+func ToolTime(layer Layer, security, cpuMHz, parallel int) time.Duration {
 	if cpuMHz <= 0 || parallel < 1 {
 		return 0
 	}
-	work := toolWork(security)
+	work := layerWork(layer, security)
 	seconds := work / (float64(cpuMHz) / float64(parallel))
 	return time.Duration(seconds * float64(time.Second))
 }

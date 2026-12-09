@@ -991,7 +991,7 @@ func (e *Env) runTool(ctx context.Context, c cmd) (Result, error) {
 		return errorResult(fmt.Sprintf("Your connection was cut, and %s with it.", sw.Name)), nil
 	}
 	running := len(conn.tools)
-	left := ToolTime(conn.Target.Security, run.Gateway.CPUMHz, running)
+	left := ToolTime(toolLayer[sw.ID], conn.Target.Security, run.Gateway.CPUMHz, running)
 	lines := []Line{{
 		Text: fmt.Sprintf("%s v%d running against %s — about %s.",
 			sw.Name, tool.Version, conn.Target.Name, roundSeconds(left)),

@@ -361,12 +361,12 @@ func TestAFasterProcessorSetsThePaceFromTheNextConnection(t *testing.T) {
 	if out := say(t, env, p, ctx, "shop buy cpu"); !strings.Contains(out, "keeps the old one") {
 		t.Errorf("buying while connected:\n%s", out)
 	}
-	if got, want := left(), ToolTime(1, StartGateway.CPUMHz, 1).Seconds(); got != want {
+	if got, want := left(), ToolTime(LayerPassword, 1, StartGateway.CPUMHz, 1).Seconds(); got != want {
 		t.Errorf("on the connection opened before the purchase the program needs %.2f s, want %.2f s", got, want)
 	}
 	say(t, env, p, ctx, "disconnect")
 	connect()
-	if got, want := left(), ToolTime(1, 3000, 1).Seconds(); math.Abs(got-want) > 0.1 {
+	if got, want := left(), ToolTime(LayerPassword, 1, 3000, 1).Seconds(); math.Abs(got-want) > 0.1 {
 		t.Errorf("on the next connection the program needs %.2f s, want %.2f s", got, want)
 	}
 }
