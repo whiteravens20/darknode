@@ -655,3 +655,31 @@ func TestRootedRecordsShowInThePanel(t *testing.T) {
 		t.Errorf("on Fort Holdings the panel is given %+v", got)
 	}
 }
+
+// TestNothingIsDealtOnAnArchive: the board deals no work on a server keeping
+// the backup of criminal records, in any band and of any kind, nor sends a
+// trace through it: it is visited for record work alone.
+func TestNothingIsDealtOnAnArchive(t *testing.T) {
+	env, _, accounts := engineEnvIn(t, policeWorldWith(t, func(s string) string { return s }), "agent")
+	run := mustRun(t, env, accounts[0])
+	board := boardState{taken: map[string]bool{}, holds: map[string]string{}, framed: map[string]bool{}, cleared: map[string]bool{}, records: map[string]bool{}}
+	dealt, routed := 0, 0
+	for seed := range uint64(200) {
+		for _, band := range difficulties {
+			m, ok := env.drawIn(run, rand.New(rand.NewPCG(seed, 9)), board, band, "")
+			if !ok {
+				continue
+			}
+			dealt++
+			if len(m.Route) > 0 {
+				routed++
+			}
+			if m.Target == "police-archive" || slices.Contains(m.Route, "police-archive") {
+				t.Fatalf("seed %d: %s deals %+v", seed, band.name, m)
+			}
+		}
+	}
+	if dealt == 0 || routed == 0 {
+		t.Errorf("the draw dealt %d contracts, %d of them traces: nothing to judge by", dealt, routed)
+	}
+}

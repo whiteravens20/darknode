@@ -87,7 +87,8 @@ func TestEveryShippedProgramIsSetToWork(t *testing.T) {
 
 // TestEveryShippedOwnerWithSecretsWritesADailyFile: in the world that ships,
 // every server that is not a public service and keeps a sensitive file also
-// writes one a day, which the board can offer as work.
+// writes one a day, which the board can offer as work. The backup of
+// criminal records is no work the board deals, and writes none.
 func TestEveryShippedOwnerWithSecretsWritesADailyFile(t *testing.T) {
 	w, err := world.Load(os.DirFS("../../data/world"))
 	if err != nil {
@@ -95,6 +96,12 @@ func TestEveryShippedOwnerWithSecretsWritesADailyFile(t *testing.T) {
 	}
 	for _, s := range w.Servers {
 		secrets := slices.ContainsFunc(s.Files, func(f world.File) bool { return f.Sensitive })
+		if s.BacksUp != nil {
+			if len(s.Daily) > 0 {
+				t.Errorf("%s keeps the backup of criminal records and writes a file a day, which no contract asks for", s.ID)
+			}
+			continue
+		}
 		if s.Type().Public() || !secrets {
 			continue
 		}

@@ -71,13 +71,6 @@ servers:
     proxy: true
     firewall: true
     location: { x: 93, y: 27 }
-    daily:
-      - path: /archive/restore-{date}.log
-        size_mb: 1
-        sensitive: true
-        content: |
-          The restore of {date}: the index checked against this copy, entry
-          by entry, and what was put back.
     files:
       - path: /archive/criminal.db
         size_mb: 40

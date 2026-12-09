@@ -657,7 +657,9 @@ func (e *Env) drawIn(run *store.Run, dice *rand.Rand, st boardState, band diffic
 		}
 	}
 	for _, s := range e.World.Servers {
-		if s.Type().Public() || st.taken[s.ID] ||
+		// A server keeping the backup of criminal records is visited for
+		// that work alone: nothing is dealt on it.
+		if s.Type().Public() || st.taken[s.ID] || s.BacksUp != nil ||
 			s.Security < band.minSecurity || s.Security > band.maxSecurity ||
 			(st.kit != nil && !st.kit.opens(s)) {
 			continue

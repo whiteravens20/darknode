@@ -70,13 +70,6 @@ servers:
     security: 4
     firewall: true
     location: { x: 90, y: 68 }
-    daily:
-      - path: /backup/restore-{date}.log
-        size_mb: 1
-        sensitive: true
-        content: |
-          The restore of {date}: every record on the terminal checked against
-          the archive, and what was put back.
     files:
       - path: /backup/criminal.db
         size_mb: 12

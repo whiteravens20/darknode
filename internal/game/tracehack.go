@@ -38,10 +38,12 @@ const (
 
 // forHire reports whether a contract may name a server — as the one a
 // visitor broke into or came through, or the one to take down: not a public
-// service, nor the practice machine, nor anybody's home computer.
+// service, nor the practice machine, nor anybody's home computer, nor a
+// server keeping the backup of somebody's criminal records, which is
+// visited for that work alone.
 func forHire(s *world.Server) bool {
 	t := s.Type()
-	return !t.Public() && t != world.TypeDarkNodeTest && t != world.TypeLANHost
+	return !t.Public() && t != world.TypeDarkNodeTest && t != world.TypeLANHost && s.BacksUp == nil
 }
 
 // homeLine draws an address no server answers on: somebody's line at home.
