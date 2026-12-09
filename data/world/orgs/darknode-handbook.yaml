@@ -289,13 +289,28 @@ servers:
           better-defended servers only, and like the rest they count only if
           done after you took the contract on.
 
+          A bank keeps a list of its customers' accounts. With root on its
+          server, `cat` the list, and `bank hack <account> <amount>` takes
+          money out of one, as much as it holds that day; it fills again the
+          next. The money comes to you dirty, and every transfer is in the
+          bank's log and starts the trace. A contract to move money names the
+          account and the client's own, and `bank hack <account> <amount>` with
+          the client's account after it sends it there: the reward is your cut.
+
           Harder work asks for a name you have earned, and pays for it. A
           contract with a deadline counts it in the time you spend playing, not
           in the days of the calendar. When nothing on the board is work your
           name allows and your programs can do, a client finds you one that is.
 
-          `bank` shows what you have. `shop` sells programs for clean money —
+          `bank` shows what you have. `shop` sells programs —
           FirewallBypass and ProxyBypass are what take you past your first
-          target. Fall far enough below nothing and somebody starts collecting:
-          interest grows while you play, and if the window runs out twice, the
-          run is over.
+          target — and takes your clean money first. Fall far enough below
+          nothing and somebody starts collecting: interest grows while you
+          play, and if the window runs out twice, the run is over.
+
+          The shop takes dirty money once the clean runs out, and your own
+          bank notices it: every $5,000 spent, or part of it, adds a point to
+          its attention, and past 3 it fines you 30% of the dirty money you
+          spent. `launder <amount>` brings dirty money back clean, less 20%,
+          after six hours of play. A bank already looking into you sees the
+          transfers go.
