@@ -28,6 +28,31 @@ software:
       - { version: 2, price: 5000, size_mb: 3, cpu_mhz: 0, ram_mb: 0, reach: 7 }
       - { version: 3, price: 12000, size_mb: 4, cpu_mhz: 0, ram_mb: 0 }
 
+  - id: decipher
+    name: Decipher
+    description: Breaks the encrypted login of a server you are connected to. Heavy on the processor.
+    versions:
+      - version: 1
+        price: 5000
+        size_mb: 3
+        cpu_mhz: 3000
+        ram_mb: 0
+        reach: 8
+        gives: breaks keys of 128 bits
+      - version: 2
+        price: 12000
+        size_mb: 4
+        cpu_mhz: 3000
+        ram_mb: 0
+        reach: 9
+        gives: breaks keys of 192 bits
+      - version: 3
+        price: 25000
+        size_mb: 5
+        cpu_mhz: 3000
+        ram_mb: 0
+        gives: breaks keys of 256 bits
+
   - id: monitor_mask
     name: MonitorMask
     description: Hides a connection from a server's monitor, which slows its trace.
