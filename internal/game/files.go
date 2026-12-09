@@ -126,6 +126,10 @@ func (e *Env) rm(ctx context.Context, c cmd) (Result, error) {
 	if file.Sensitive && !hasTool(c.run, fileShredder) {
 		return e.missingTool(fileShredder), nil
 	}
+	// A list of criminal records takes every record on it along.
+	if keeper, onBackup := recordsListed(c.conn.Target, file.Path); keeper != nil {
+		return e.purge(ctx, c, file.File, keeper, onBackup)
+	}
 
 	if err := e.Store.DeleteFile(ctx, c.run.ID, c.conn.Target.ID, file.Path, e.Now()); err != nil {
 		return Result{}, err

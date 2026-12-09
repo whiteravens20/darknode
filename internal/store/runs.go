@@ -725,18 +725,25 @@ func (s *Store) RootsLapsing(ctx context.Context, accountIDs []int64, lasts, win
 	return pgx.CollectRows(rows, pgx.RowTo[int64])
 }
 
-// FilesComingBack returns those of the given accounts whose active run had a
-// file it destroyed put back by its owner within the last window seconds of
-// play, backupAfter seconds of it after it was destroyed.
-func (s *Store) FilesComingBack(ctx context.Context, accountIDs []int64, backupAfter, window int64) ([]int64, error) {
+// BackFromBackups returns those of the given accounts whose active run had a
+// file it destroyed, or a criminal record it cleared, put back from a backup
+// within the last window seconds of play, backupAfter seconds of it after
+// it was done. A record cleared on its backup too, which nothing puts back,
+// counts as well: one look too many changes nothing.
+func (s *Store) BackFromBackups(ctx context.Context, accountIDs []int64, backupAfter, window int64) ([]int64, error) {
 	if len(accountIDs) == 0 {
 		return nil, nil
 	}
-	rows, err := s.pool.Query(ctx, `SELECT DISTINCT r.account_id FROM run_file f JOIN run r ON r.id = f.run_id
+	rows, err := s.pool.Query(ctx, `SELECT r.account_id FROM run_file f JOIN run r ON r.id = f.run_id
 		WHERE r.active AND r.account_id = ANY($1) AND f.deleted
 		  AND f.deleted_exposure + $2 <= r.exposure_seconds
 		  AND f.deleted_exposure + $2 > r.exposure_seconds - $3
-		ORDER BY r.account_id`, accountIDs, backupAfter, window)
+		UNION
+		SELECT r.account_id FROM run_record_clear c JOIN run r ON r.id = c.run_id
+		WHERE r.active AND r.account_id = ANY($1)
+		  AND c.exposure + $2 <= r.exposure_seconds
+		  AND c.exposure + $2 > r.exposure_seconds - $3
+		ORDER BY 1`, accountIDs, backupAfter, window)
 	if err != nil {
 		return nil, err
 	}
@@ -929,6 +936,51 @@ func (s *Store) Shutdowns(ctx context.Context, runID int64) ([]Shutdown, error) 
 	})
 }
 
+// RecordClear is a criminal record the run cleared on a server: the one
+// that keeps it, or the one it is backed up to.
+type RecordClear struct {
+	Server, Person string
+	// Exposure is the run's play time at the clearing.
+	Exposure int64
+}
+
+// ClearRecords writes down that the run cleared people's criminal records on
+// a server, at its play time now.
+func (s *Store) ClearRecords(ctx context.Context, runID int64, server string, people []string) error {
+	return clearRecords(ctx, s.pool, runID, server, people)
+}
+
+// PurgeRecords destroys a file that lists criminal records, as DeleteFile
+// does, and clears every record it lists with it.
+func (s *Store) PurgeRecords(ctx context.Context, runID int64, server, path string, people []string, at time.Time) error {
+	return s.tx(ctx, func(tx pgx.Tx) error {
+		if err := deleteFile(ctx, tx, runID, server, path, at); err != nil {
+			return err
+		}
+		return clearRecords(ctx, tx, runID, server, people)
+	})
+}
+
+func clearRecords(ctx context.Context, db interface {
+	Exec(context.Context, string, ...any) (pgconn.CommandTag, error)
+}, runID int64, server string, people []string) error {
+	_, err := db.Exec(ctx, `INSERT INTO run_record_clear (run_id, server, person, exposure)
+		SELECT r.id, $2, p.person, r.exposure_seconds
+		FROM run r, unnest($3::text[]) WITH ORDINALITY AS p(person, n) WHERE r.id = $1 ORDER BY p.n`,
+		runID, server, people)
+	return err
+}
+
+// RecordClears returns the criminal records the run cleared, oldest first.
+func (s *Store) RecordClears(ctx context.Context, runID int64) ([]RecordClear, error) {
+	return collect(ctx, s, `SELECT server, person, exposure FROM run_record_clear
+		WHERE run_id = $1 ORDER BY id`, runID, func(row pgx.CollectableRow) (RecordClear, error) {
+		var c RecordClear
+		err := row.Scan(&c.Server, &c.Person, &c.Exposure)
+		return c, err
+	})
+}
+
 // Laundering is dirty money on its way back clean.
 type Laundering struct {
 	ID    int64
@@ -1113,18 +1165,21 @@ func (s *Store) DeleteGatewayFile(ctx context.Context, runID int64, server, path
 // run had done to the file goes with it — the decryption, the fields written
 // into it — because what its owner puts back is the owner's own copy.
 func (s *Store) DeleteFile(ctx context.Context, runID int64, server, path string, at time.Time) error {
-	return s.tx(ctx, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, `INSERT INTO run_file (run_id, server, path, deleted, deleted_at, deleted_exposure)
-			SELECT id, $2, $3, true, $4, exposure_seconds FROM run WHERE id = $1
-			ON CONFLICT (run_id, server, path) DO UPDATE
-			SET deleted = true, deleted_at = $4, deleted_exposure = EXCLUDED.deleted_exposure, decrypted_at = NULL`,
-			runID, server, path, at); err != nil {
-			return err
-		}
-		_, err := tx.Exec(ctx, `DELETE FROM run_file_field WHERE run_id = $1 AND server = $2 AND path = $3`,
-			runID, server, path)
+	return s.tx(ctx, func(tx pgx.Tx) error { return deleteFile(ctx, tx, runID, server, path, at) })
+}
+
+// deleteFile is DeleteFile in a transaction of the caller's.
+func deleteFile(ctx context.Context, tx pgx.Tx, runID int64, server, path string, at time.Time) error {
+	if _, err := tx.Exec(ctx, `INSERT INTO run_file (run_id, server, path, deleted, deleted_at, deleted_exposure)
+		SELECT id, $2, $3, true, $4, exposure_seconds FROM run WHERE id = $1
+		ON CONFLICT (run_id, server, path) DO UPDATE
+		SET deleted = true, deleted_at = $4, deleted_exposure = EXCLUDED.deleted_exposure, decrypted_at = NULL`,
+		runID, server, path, at); err != nil {
 		return err
-	})
+	}
+	_, err := tx.Exec(ctx, `DELETE FROM run_file_field WHERE run_id = $1 AND server = $2 AND path = $3`,
+		runID, server, path)
+	return err
 }
 
 // Deletion is a file the run destroyed: when, and whether its owner has put

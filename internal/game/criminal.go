@@ -1,0 +1,294 @@
+// Copyright (C) 2026 White Ravens. AGPL-3.0-only with an additional term; see LICENSE and NOTICE.
+
+package game
+
+import (
+	"context"
+	"fmt"
+	"maps"
+	"slices"
+	"strings"
+
+	"github.com/whiteravens20/darknode/internal/store"
+	"github.com/whiteravens20/darknode/internal/world"
+)
+
+// Clearing a criminal record. A criminal database's server keeps people's
+// records and lists them in a file of its own; with root there, `record
+// clear <person>` clears one. Each night the server puts its records back
+// from a backup on another server of its own — where, its own files say —
+// so a record cleared there alone is back a game day of play later. Cleared
+// on the backup too, before that, it stays cleared.
+//
+// Destroying the file that lists them clears every record on it at once,
+// louder; destroying the backup's leaves nothing to put them back from.
+
+// recordState is where somebody's record stands in a run.
+type recordState struct {
+	// cleared says it is cleared on the server that keeps it, and back, for
+	// one whose backup is not cleared, how long until the backup puts it
+	// back, in seconds of play: zero for one cleared for good.
+	cleared bool
+	back    int64
+	// backup says it is cleared on the backup.
+	backup bool
+}
+
+// recordsNow is where each record a server keeps stands in the run, by the
+// person's name in lower case.
+func (e *Env) recordsNow(ctx context.Context, run *store.Run, keeper *world.Server) (map[string]recordState, error) {
+	clears, err := e.Store.RecordClears(ctx, run.ID)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]recordState{}
+	for _, r := range keeper.Criminal.List {
+		out[strings.ToLower(r.Person)] = recordNow(run, keeper, r.Person, clears)
+	}
+	return out, nil
+}
+
+// recordNow is where one person's record stands in the run: a clearing on
+// the server that keeps it holds while the backup has not put it back — a
+// game day of play — and for good where the backup was cleared before then.
+func recordNow(run *store.Run, keeper *world.Server, person string, clears []store.RecordClear) recordState {
+	var st recordState
+	var backedUp []int64
+	for _, c := range clears {
+		if c.Server == keeper.Criminal.Backup.ID && strings.EqualFold(c.Person, person) {
+			backedUp = append(backedUp, c.Exposure)
+		}
+	}
+	st.backup = len(backedUp) > 0
+	for _, c := range clears {
+		if c.Server != keeper.ID || !strings.EqualFold(c.Person, person) {
+			continue
+		}
+		restore := c.Exposure + BackupAfter
+		if slices.ContainsFunc(backedUp, func(b int64) bool { return b < restore }) {
+			return recordState{cleared: true, backup: true}
+		}
+		if run.ExposureSeconds < restore {
+			st.cleared, st.back = true, max(st.back, restore-run.ExposureSeconds)
+		}
+	}
+	return st
+}
+
+// keeperOf is the server whose criminal records the server keeps or backs
+// up, and whether it is the backup; nil for a server with none.
+func keeperOf(s *world.Server) (*world.Server, bool) {
+	if s.Criminal != nil {
+		return s, false
+	}
+	if s.BacksUp != nil {
+		return s.BacksUp, true
+	}
+	return nil, false
+}
+
+// recordsListed is the server whose criminal records a file on a server
+// lists, and whether that is their backup; nil for a file that lists none.
+func recordsListed(s *world.Server, path string) (*world.Server, bool) {
+	keeper, onBackup := keeperOf(s)
+	if keeper == nil || (!onBackup && path != keeper.Criminal.File) || (onBackup && path != keeper.Criminal.BackupFile) {
+		return nil, false
+	}
+	return keeper, onBackup
+}
+
+// criminalLines are a server's criminal records as its file lists them,
+// after the file's own text: on the server that keeps them, each person,
+// what they were convicted of and where the record stands; on the backup,
+// its copy of them.
+func (e *Env) criminalLines(ctx context.Context, run *store.Run, s *world.Server) ([]Line, error) {
+	keeper, onBackup := keeperOf(s)
+	states, err := e.recordsNow(ctx, run, keeper)
+	if err != nil {
+		return nil, err
+	}
+	var rows [][]string
+	for _, r := range keeper.Criminal.List {
+		st := states[strings.ToLower(r.Person)]
+		state := "on file"
+		switch {
+		case onBackup && st.backup:
+			state = "cleared"
+		case onBackup:
+		case st.cleared && st.back > 0:
+			state = fmt.Sprintf("cleared, back from the backup in %s", FormatGameDuration(st.back))
+		case st.cleared:
+			state = "cleared"
+		}
+		rows = append(rows, []string{r.Person, strings.Join(r.Entries, "; "), state})
+	}
+	lines := []Line{{Text: ""}}
+	lines = append(lines, tableLines([]string{"PERSON", "CONVICTED OF", "STATE"}, KindHead, rows)...)
+	hint := fmt.Sprintf("  `record clear <person>` clears one. %s puts its records back from a backup each night.", keeper.Org.Name)
+	if onBackup {
+		hint = fmt.Sprintf("  This is the copy %s puts its records back from each night. `record clear <person>` clears one here.", keeper.Name)
+	}
+	return append(lines, Line{Text: hint, Kind: KindDim}), nil
+}
+
+// record clears somebody's criminal record on the server the player is on:
+// the one that keeps it, or the one it is backed up to.
+func (e *Env) record(ctx context.Context, c cmd) (Result, error) {
+	if len(c.args) < 2 || strings.ToLower(c.args[0]) != "clear" {
+		return errorResult("Usage: record clear <person>"), nil
+	}
+	if c.conn.State != StateConnected {
+		return errorResult("The connection is still coming up."), nil
+	}
+	target := c.conn.Target
+	keeper, onBackup := keeperOf(target)
+	if keeper == nil {
+		return errorResult(fmt.Sprintf("%s keeps no criminal records.", target.Name)), nil
+	}
+	if !c.conn.Root {
+		return errorResult("Not without root here. The records are not yours to touch yet."), nil
+	}
+	person := strings.Join(c.args[1:], " ")
+	r, ok := keeper.Criminal.Record(person)
+	if !ok {
+		file := keeper.Criminal.File
+		if onBackup {
+			file = keeper.Criminal.BackupFile
+		}
+		// Where the list is destroyed, nothing lists them.
+		gone, err := e.Store.DeletedFiles(ctx, c.run.ID, target.ID, BackupAfter)
+		if err != nil {
+			return Result{}, err
+		}
+		if d, deleted := gone[file]; deleted && !d.Back {
+			return errorResult(fmt.Sprintf("%s keeps no record of %s.", target.Name, person)), nil
+		}
+		return errorResult(fmt.Sprintf("%s keeps no record of %s. `cat %s` lists them.", target.Name, person, file)), nil
+	}
+	clears, err := e.Store.RecordClears(ctx, c.run.ID)
+	if err != nil {
+		return Result{}, err
+	}
+	st := recordNow(c.run, keeper, r.Person, clears)
+	if (onBackup && st.backup) || (!onBackup && st.cleared) {
+		return errorResult(fmt.Sprintf("%s's record is cleared here already.", r.Person)), nil
+	}
+	if err := e.logAct(ctx, c.run.ID, c.conn, ActionClear, true); err != nil {
+		return Result{}, err
+	}
+	if live, err := e.live(); err == nil {
+		live.ArmTrace(c.p.AccountID, c.run)
+	}
+	if err := e.Store.ClearRecords(ctx, c.run.ID, target.ID, []string{r.Person}); err != nil {
+		return Result{}, err
+	}
+	var lines []Line
+	switch {
+	case onBackup && st.cleared:
+		lines = []Line{
+			{Text: fmt.Sprintf("The backup of %s's record is gone.", r.Person), Kind: KindOK},
+			{Text: fmt.Sprintf("  Nothing is left to put it back from: it stays cleared at %s.", keeper.Name), Kind: KindDim},
+		}
+	case onBackup:
+		lines = []Line{{Text: fmt.Sprintf("The backup of %s's record is gone.", r.Person), Kind: KindOK}}
+	case st.backup:
+		lines = []Line{{Text: fmt.Sprintf("%s's record is cleared, and with its backup gone, it stays cleared.", r.Person), Kind: KindOK}}
+	default:
+		lines = []Line{
+			{Text: fmt.Sprintf("%s's record is cleared here.", r.Person), Kind: KindOK},
+			{Text: fmt.Sprintf("  %s puts its records back from a backup each night: clear it there too, or it is back in %s of play.",
+				keeper.Org.Name, FormatGameDuration(BackupAfter)), Kind: KindDim},
+		}
+	}
+	return Result{Changed: true, Lines: lines}, nil
+}
+
+// purge destroys a file that lists criminal records, which `rm` has let
+// through, and every record on it with it: a louder line in the log than one
+// record cleared.
+func (e *Env) purge(ctx context.Context, c cmd, f world.File, keeper *world.Server, onBackup bool) (Result, error) {
+	people := make([]string, 0, len(keeper.Criminal.List))
+	for _, r := range keeper.Criminal.List {
+		people = append(people, r.Person)
+	}
+	if err := e.Store.PurgeRecords(ctx, c.run.ID, c.conn.Target.ID, f.Path, people, e.Now()); err != nil {
+		return Result{}, err
+	}
+	if err := e.logAct(ctx, c.run.ID, c.conn, ActionPurge, true); err != nil {
+		return Result{}, err
+	}
+	if live, err := e.live(); err == nil {
+		live.ArmTrace(c.p.AccountID, c.run)
+	}
+	if onBackup {
+		return Result{Changed: true, Lines: []Line{
+			{Text: fmt.Sprintf("%s is gone, and the copy of every record it held with it.", f.Path), Kind: KindOK},
+			{Text: fmt.Sprintf("  Nothing is left to put the records of %s back from: a record cleared there stays cleared.", keeper.Name), Kind: KindDim},
+		}}, nil
+	}
+	states, err := e.recordsNow(ctx, c.run, keeper)
+	if err != nil {
+		return Result{}, err
+	}
+	after := fmt.Sprintf("  %s puts its records back from a backup each night: what the backup still holds is back in %s of play.",
+		keeper.Org.Name, FormatGameDuration(BackupAfter))
+	if !slices.ContainsFunc(slices.Collect(maps.Values(states)), func(st recordState) bool { return st.back > 0 }) {
+		after = "  Nothing is left on its backup to put them back from: they stay cleared."
+	}
+	return Result{Changed: true, Lines: []Line{
+		{Text: fmt.Sprintf("%s is gone, and every record it listed with it.", f.Path), Kind: KindOK},
+		{Text: after, Kind: KindDim},
+	}}, nil
+}
+
+// recordDone is whether a contract to clear somebody's record is done: the
+// record cleared for good, where it is kept and on its backup before the
+// backup put it back, whenever that was. Why not, otherwise.
+func (e *Env) recordDone(ctx context.Context, run *store.Run, m store.Mission) (bool, string, error) {
+	keeper, ok := e.World.ServerByID(m.Target)
+	if !ok || keeper.Criminal == nil {
+		return false, "", nil
+	}
+	clears, err := e.Store.RecordClears(ctx, run.ID)
+	if err != nil {
+		return false, "", err
+	}
+	st := recordNow(run, keeper, m.Person, clears)
+	everCleared := slices.ContainsFunc(clears, func(c store.RecordClear) bool {
+		return c.Server == keeper.ID && strings.EqualFold(c.Person, m.Person)
+	})
+	switch {
+	case st.cleared && st.back == 0:
+		return true, "", nil
+	case st.cleared:
+		return false, fmt.Sprintf("%s's record is cleared at %s, but not on its backup: it is back in %s of play.",
+			m.Person, keeper.Name, FormatGameDuration(st.back)), nil
+	case !everCleared:
+		return false, fmt.Sprintf("%s's record is still on file at %s. `record clear %s` there, with root.", m.Person, keeper.Name, m.Person), nil
+	case !st.backup:
+		return false, fmt.Sprintf("%s's record is back on file at %s, put back from its backup. Clear the backup, then the record again.",
+			m.Person, keeper.Name), nil
+	}
+	return false, fmt.Sprintf("%s's record is back on file at %s. With its backup cleared now, clear it again.", m.Person, keeper.Name), nil
+}
+
+// clearedRecords are the records cleared now in the run on the servers
+// that keep them, by server and person, for the board to leave alone.
+func (e *Env) clearedRecords(ctx context.Context, run *store.Run) (map[string]bool, error) {
+	clears, err := e.Store.RecordClears(ctx, run.ID)
+	if err != nil || len(clears) == 0 {
+		return map[string]bool{}, err
+	}
+	out := map[string]bool{}
+	for _, s := range e.World.Servers {
+		if s.Criminal == nil {
+			continue
+		}
+		for _, r := range s.Criminal.List {
+			if recordNow(run, s, r.Person, clears).cleared {
+				out[s.ID+"\x00"+strings.ToLower(r.Person)] = true
+			}
+		}
+	}
+	return out, nil
+}

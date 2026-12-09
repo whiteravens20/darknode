@@ -126,6 +126,7 @@ func init() {
 		{name: "gateway", usage: "gateway [rm <path> [address]]", summary: "the files on your gateway, and deleting one", needRun: true, run: (*Env).gateway},
 		{name: "bank", usage: "bank [hack <account> <amount> [<client's account>]]", summary: "your accounts, or money taken out of somebody else's", needRun: true, run: (*Env).bank},
 		{name: "launder", usage: "launder [<amount>]", summary: "dirty money turned clean, less a fee, after a while of play", needRun: true, run: (*Env).launder},
+		{name: "record", usage: "record clear <person>", summary: "clear somebody's criminal record, with root", needRun: true, needConn: true, run: (*Env).record},
 		{name: "services", usage: "services", summary: "what runs on the server you are on, for stopping it", needRun: true, needConn: true, run: (*Env).services},
 		{name: "kill", usage: "kill <service>", summary: "stop a service; the server goes down with the last, for an hour", needRun: true, needConn: true, run: (*Env).kill},
 		{name: "shop", usage: "shop [buy …]", summary: "the programs and hardware for sale, and buying them", needRun: true, run: (*Env).shop},
@@ -794,6 +795,15 @@ func (e *Env) cat(ctx context.Context, c cmd) (Result, error) {
 		// A bank's list of accounts shows what each holds today.
 		if a := c.conn.Target.Accounts; a != nil && f.Path == a.File {
 			listed, err := e.accountLines(ctx, c.run, c.conn.Target)
+			if err != nil {
+				return Result{}, err
+			}
+			lines = append(lines, listed...)
+		}
+		// A list of criminal records, or the backup of one, shows where
+		// each record stands in the run.
+		if keeper, _ := recordsListed(c.conn.Target, f.Path); keeper != nil {
+			listed, err := e.criminalLines(ctx, c.run, c.conn.Target)
 			if err != nil {
 				return Result{}, err
 			}

@@ -85,11 +85,11 @@ func severityOf(action string, sensitive bool) int {
 		return 0
 	case ActionCopy, ActionDecrypt:
 		return 2
-	case ActionDelete, ActionEdit:
+	case ActionDelete, ActionEdit, ActionClear:
 		return 3
 	case ActionPlant:
 		return 4
-	case ActionTransfer, ActionShutdown:
+	case ActionTransfer, ActionShutdown, ActionPurge:
 		return 5
 	case ActionKill:
 		return 1

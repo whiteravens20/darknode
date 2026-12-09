@@ -866,13 +866,14 @@ func (e *Engine) refreshDeadlines(ctx context.Context, accounts []int64) {
 
 // refreshBackups deals the board again and sends the run state to the players
 // whose online time was just written down and brought back a file they
-// destroyed: it is in their files again, and work may be offered on it. A
-// file counts as just back for a few flushes, so a slow one does not miss it.
+// destroyed or a criminal record they cleared: it is there again, and work
+// may be offered on it. Either counts as just back for a few flushes, so a
+// slow one does not miss it.
 func (e *Engine) refreshBackups(ctx context.Context, accounts []int64) {
-	back, err := e.env.Store.FilesComingBack(ctx, accounts, BackupAfter, int64(3*exposureFlush/time.Second))
+	back, err := e.env.Store.BackFromBackups(ctx, accounts, BackupAfter, int64(3*exposureFlush/time.Second))
 	if err != nil {
 		if ctx.Err() == nil {
-			e.log.Error("read whose files came back", "err", err)
+			e.log.Error("read what came back from backups", "err", err)
 		}
 		return
 	}

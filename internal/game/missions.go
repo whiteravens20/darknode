@@ -64,6 +64,10 @@ const (
 	// MissionShutdown asks that the target be taken down for an hour of the
 	// game's clock.
 	MissionShutdown = "DENIAL_OF_SERVICE"
+	// MissionClearRecord asks that somebody's criminal record be cleared —
+	// the contract's person — on the target, which keeps it, and on its
+	// backup, which the target's own files point to.
+	MissionClearRecord = "REMOVE_CRIMINAL_RECORD"
 )
 
 // trailSecurity is the least security of the servers trail contracts are
@@ -93,6 +97,9 @@ type boardState struct {
 	// cleared are the trails the run has already turned away, as
 	// server\x00address: somebody's lines there no longer point back to them.
 	cleared map[string]bool
+	// records are the criminal records the run has cleared, as
+	// server\x00person in lower case.
+	records map[string]bool
 }
 
 // turnedAway are the trails the run has turned away, as server\x00address:
@@ -203,6 +210,9 @@ func (e *Env) workable(run *store.Run, k kit, m store.Mission) bool {
 	if m.Kind == MissionPlantTrail || m.Kind == MissionClearTrail {
 		return k.editor >= s.Security
 	}
+	if m.Kind == MissionClearRecord {
+		return s.Criminal != nil && k.opens(s.Criminal.Backup)
+	}
 	if m.Kind == MissionTraceHack {
 		for _, id := range m.Route {
 			if h, ok := e.World.ServerByID(id); !ok || !k.opens(h) {
@@ -296,6 +306,10 @@ func (e *Env) fillBoard(ctx context.Context, run *store.Run) ([]store.Mission, b
 		if (m.State == store.MissionAvailable || m.State == store.MissionAccepted) && !e.lapsed(m) {
 			st.taken[m.Target] = true
 		}
+	}
+	// Nor a criminal record the run has cleared.
+	if st.records, err = e.clearedRecords(ctx, run); err != nil {
+		return nil, false, err
 	}
 	// Nothing is offered on a server that is down: it answers nothing.
 	down, err := e.downNow(ctx, run)
@@ -628,6 +642,14 @@ func (e *Env) drawIn(run *store.Run, dice *rand.Rand, st boardState, band diffic
 	var traces []*world.Server
 	// A server is taken down from the EASY band up.
 	var shutdowns []*world.Server
+	// A criminal record is cleared where it is kept and on its backup, in
+	// the band of the server that keeps it — both opened by the programs,
+	// where the board keeps to them.
+	type conviction struct {
+		keeper *world.Server
+		person string
+	}
+	var records []conviction
 	keyedBy := map[string][]*world.Server{}
 	for _, s := range e.World.Servers {
 		if s.Key != nil {
@@ -642,6 +664,13 @@ func (e *Env) drawIn(run *store.Run, dice *rand.Rand, st boardState, band diffic
 		}
 		if band.name != difficulties[0].name && forHire(s) {
 			shutdowns = append(shutdowns, s)
+		}
+		if c := s.Criminal; c != nil && (st.kit == nil || st.kit.opens(c.Backup)) {
+			for _, r := range c.List {
+				if !st.records[s.ID+"\x00"+strings.ToLower(r.Person)] {
+					records = append(records, conviction{keeper: s, person: r.Person})
+				}
+			}
 		}
 		if hops > 0 && forHire(s) {
 			others := len(ways)
@@ -721,7 +750,7 @@ func (e *Env) drawIn(run *store.Run, dice *rand.Rand, st boardState, band diffic
 		}
 	}
 	if len(pool) == 0 && len(changes) == 0 && len(frames) == 0 && len(plants) == 0 && len(clears) == 0 &&
-		len(deliveries) == 0 && len(hacks) == 0 && len(traces) == 0 && len(shutdowns) == 0 {
+		len(deliveries) == 0 && len(hacks) == 0 && len(traces) == 0 && len(shutdowns) == 0 && len(records) == 0 {
 		return store.Mission{}, false
 	}
 	var pick candidate
@@ -733,6 +762,7 @@ func (e *Env) drawIn(run *store.Run, dice *rand.Rand, st boardState, band diffic
 	var amount int64
 	var toAccount string
 	var traced *world.Server
+	var convicted conviction
 	var route []string
 	var origin string
 	var moment *time.Time
@@ -745,14 +775,14 @@ func (e *Env) drawIn(run *store.Run, dice *rand.Rand, st boardState, band diffic
 		switch {
 		case len(deliveries) > 0 &&
 			((len(pool) == 0 && len(changes) == 0 && len(frames) == 0 && len(plants)+len(clears) == 0 && len(hacks) == 0 &&
-				len(traces) == 0 && len(shutdowns) == 0) || dice.IntN(4) == 0):
+				len(traces) == 0 && len(shutdowns) == 0 && len(records) == 0) || dice.IntN(4) == 0):
 			kind = MissionDeliverKey
 			delivered = deliveries[dice.IntN(len(deliveries))]
 			f, _ := fileAt(delivered.holder, delivered.keyed.Key.Path)
 			pick = candidate{server: delivered.holder, file: f}
 		case len(hacks) > 0 &&
 			((len(pool) == 0 && len(changes) == 0 && len(frames) == 0 && len(plants)+len(clears) == 0 && len(traces) == 0 &&
-				len(shutdowns) == 0) || dice.IntN(4) == 0):
+				len(shutdowns) == 0 && len(records) == 0) || dice.IntN(4) == 0):
 			kind = MissionBankHack
 			robbed = hacks[dice.IntN(len(hacks))]
 			pick = candidate{server: robbed.server}
@@ -766,8 +796,8 @@ func (e *Env) drawIn(run *store.Run, dice *rand.Rand, st boardState, band diffic
 			}
 			toAccount = fmt.Sprintf("%04d-%04d", dice.IntN(10000), dice.IntN(10000))
 		case len(traces) > 0 &&
-			((len(pool) == 0 && len(changes) == 0 && len(frames) == 0 && len(plants)+len(clears) == 0 && len(shutdowns) == 0) ||
-				dice.IntN(4) == 0):
+			((len(pool) == 0 && len(changes) == 0 && len(frames) == 0 && len(plants)+len(clears) == 0 && len(shutdowns) == 0 &&
+				len(records) == 0) || dice.IntN(4) == 0):
 			kind = MissionTraceHack
 			traced = traces[dice.IntN(len(traces))]
 			pick = candidate{server: traced}
@@ -781,9 +811,15 @@ func (e *Env) drawIn(run *store.Run, dice *rand.Rand, st boardState, band diffic
 			at := e.Clock.Now(e.Now()).Add(-time.Duration(120+dice.IntN(46*60)) * time.Minute).Truncate(time.Second)
 			moment = &at
 		case len(shutdowns) > 0 &&
-			((len(pool) == 0 && len(changes) == 0 && len(frames) == 0 && len(plants)+len(clears) == 0) || dice.IntN(4) == 0):
+			((len(pool) == 0 && len(changes) == 0 && len(frames) == 0 && len(plants)+len(clears) == 0 && len(records) == 0) ||
+				dice.IntN(4) == 0):
 			kind = MissionShutdown
 			pick = candidate{server: shutdowns[dice.IntN(len(shutdowns))]}
+		case len(records) > 0 &&
+			((len(pool) == 0 && len(changes) == 0 && len(frames) == 0 && len(plants)+len(clears) == 0) || dice.IntN(4) == 0):
+			kind = MissionClearRecord
+			convicted = records[dice.IntN(len(records))]
+			pick = candidate{server: convicted.keeper}
 		case len(plants)+len(clears) > 0 &&
 			((len(pool) == 0 && len(changes) == 0 && len(frames) == 0) || dice.IntN(4) == 0):
 			trails := plants
@@ -845,6 +881,9 @@ func (e *Env) drawIn(run *store.Run, dice *rand.Rand, st boardState, band diffic
 	}
 	if traced != nil {
 		value = origin
+	}
+	if convicted.keeper != nil {
+		person = convicted.person
 	}
 	return store.Mission{
 		RunID: run.ID, Kind: kind, Target: pick.server.ID, File: pick.file.Path,
@@ -1013,6 +1052,8 @@ func (e *Env) missionWork(m store.Mission) string {
 		}
 	case MissionShutdown:
 		return "take it down for an hour"
+	case MissionClearRecord:
+		return "clear the criminal record of " + m.Person
 	}
 	return "steal " + m.File
 }
@@ -1152,6 +1193,12 @@ func (e *Env) missionAccept(ctx context.Context, c cmd, m store.Mission, all []s
 			{Text: fmt.Sprintf("  Where %s keeps it is for you to find out. %s at %s keeps the staff list.",
 				m.Person, keyed.Key.Issuer.Name, keyed.Key.Issuer.IP), Kind: KindDim},
 		}
+	}
+	if m.Kind == MissionClearRecord {
+		lines = append(lines, Line{
+			Text: fmt.Sprintf("  It is put back each night from a backup kept on another machine, which the records' own files name. Clear it in both places: `record clear %s`.", m.Person),
+			Kind: KindDim,
+		})
 	}
 	if m.Kind == MissionShutdown {
 		number := slices.IndexFunc(all, func(x store.Mission) bool { return x.ID == m.ID }) + 1
@@ -1373,6 +1420,9 @@ func (e *Env) missionDone(ctx context.Context, run *store.Run, m store.Mission, 
 	case MissionTraceHack:
 		return false, fmt.Sprintf("Hand it in with the address they came from in the end: `mission submit %d <address>`.", number), nil
 
+	case MissionClearRecord:
+		return e.recordDone(ctx, run, m)
+
 	case MissionShutdown:
 		// Down since the contract was taken on, and for the whole hour.
 		list, err := e.Store.Shutdowns(ctx, run.ID)
@@ -1495,6 +1545,12 @@ func (e *Env) lapsed(m store.Mission) bool {
 			_, ok := e.World.ServerByID(id)
 			return !ok
 		})
+	case MissionClearRecord:
+		if s.Criminal == nil {
+			return true
+		}
+		_, ok := s.Criminal.Record(m.Person)
+		return !ok
 	}
 	return false
 }
@@ -1569,6 +1625,8 @@ func (e *Env) withdraw(ctx context.Context, c cmd, m store.Mission) (Result, err
 		gone = fmt.Sprintf("%s holds no account %s any more", e.serverName(m.Target), m.Field)
 	case MissionTraceHack:
 		gone = "the way the visitor came is not there any more"
+	case MissionClearRecord:
+		gone = fmt.Sprintf("%s keeps no record of %s any more", e.serverName(m.Target), m.Person)
 	}
 	return Result{Changed: true, Lines: []Line{{
 		Text: fmt.Sprintf("The client withdrew it: %s. Nothing is held against you.", gone),

@@ -28,6 +28,8 @@ const (
 	ActionTransfer = "TRANSFER"
 	ActionKill     = "KILL"
 	ActionShutdown = "SHUTDOWN"
+	ActionClear    = "CLEAR"
+	ActionPurge    = "PURGE"
 )
 
 // logWiper is the program that clears a log, and its version decides how
