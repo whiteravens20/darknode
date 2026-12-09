@@ -6,13 +6,31 @@ import { WorkAnimation } from './Work';
 import { Bar, type Command, Heading, PanelButton } from './ui';
 
 /**
- * ConnectionPanel is the live connection: the way in as a diagram, whose
- * layers are the buttons that set their programs to work, the programs at
- * work, a copy coming down the line, the trace, and with root the services
- * to stop and the criminal records to clear. Every button sends the command
- * a player would type.
+ * ConnectionView is a tab of the Connection panel, under the trace.
  */
-export function ConnectionPanel({ run, onCommand }: { run: RunState; onCommand: Command }) {
+export type ConnectionView = 'way-in' | 'services' | 'records';
+
+/**
+ * ConnectionPanel is the live connection: the server, the button that leaves
+ * it and the trace on top, and under them tabs. Way in is the way in as a
+ * diagram, whose layers are the buttons that set their programs to work,
+ * with the programs at work and a copy coming down the line; with root,
+ * Services are the services to stop, and on a server that keeps criminal
+ * records or their backup, Records are the records to clear. Every button
+ * sends the command a player would type. The tab picked is kept above, so
+ * that it stays picked; one that is gone shows the way in.
+ */
+export function ConnectionPanel({
+  run,
+  view,
+  onView,
+  onCommand,
+}: {
+  run: RunState;
+  view: ConnectionView;
+  onView: (view: ConnectionView) => void;
+  onCommand: Command;
+}) {
   const connection = run.connection;
   if (connection === null) {
     return (
@@ -32,13 +50,25 @@ export function ConnectionPanel({ run, onCommand }: { run: RunState; onCommand: 
   // player is on.
   const target = run.target;
   const records = target !== null && target.ip === connection.target.ip ? target.records : null;
+  const services =
+    connection.services && connection.services.length > 0 ? connection.services : null;
+  const views: { id: ConnectionView; label: string }[] = [{ id: 'way-in', label: 'Way in' }];
+  if (services) views.push({ id: 'services', label: 'Services' });
+  if (records) views.push({ id: 'records', label: 'Records' });
+  const shown = views.some((v) => v.id === view) ? view : 'way-in';
+  const tabbed = views.length > 1;
 
   return (
     <div className="space-y-4">
       <section aria-labelledby="connection-heading">
         <Heading id="connection-heading">Connection</Heading>
-        <p className="text-neutral-100">{connection.target.name}</p>
-        <p className="text-xs text-neutral-500">{connection.target.ip}</p>
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <p className="text-neutral-100">{connection.target.name}</p>
+            <p className="text-xs text-neutral-500">{connection.target.ip}</p>
+          </div>
+          <PanelButton onClick={() => onCommand('disconnect')}>Disconnect</PanelButton>
+        </div>
         {connection.public && (
           <p className="text-xs text-neutral-500">
             What it publishes is open to read, and nothing here traces you. What it keeps to itself
@@ -47,6 +77,65 @@ export function ConnectionPanel({ run, onCommand }: { run: RunState; onCommand: 
         )}
       </section>
 
+      {run.trace && <TraceSection trace={run.trace} />}
+
+      {tabbed && (
+        <div
+          role="tablist"
+          aria-label="On the server"
+          className="flex gap-4 border-b border-white/5"
+        >
+          {views.map((v) => (
+            <button
+              key={v.id}
+              type="button"
+              role="tab"
+              id={`connection-tab-${v.id}`}
+              aria-selected={shown === v.id}
+              aria-controls="connection-view"
+              onClick={() => onView(v.id)}
+              className={`-mb-px border-b-2 px-1 pb-1.5 font-sans text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-emerald-400 ${
+                shown === v.id
+                  ? 'border-emerald-400 text-emerald-300'
+                  : 'border-transparent text-neutral-500 hover:text-neutral-200'
+              }`}
+            >
+              {v.label}
+            </button>
+          ))}
+        </div>
+      )}
+
+      <div
+        id="connection-view"
+        role={tabbed ? 'tabpanel' : undefined}
+        aria-labelledby={tabbed ? `connection-tab-${shown}` : undefined}
+        className="space-y-4"
+      >
+        {shown === 'way-in' && <WayIn run={run} connection={connection} onCommand={onCommand} />}
+        {shown === 'services' && services && <Services services={services} onCommand={onCommand} />}
+        {shown === 'records' && records && <Records records={records} onCommand={onCommand} />}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * WayIn is the way into the server as a diagram, whose layers are the buttons
+ * that set their programs to work, the programs at work, and a copy coming
+ * down the line.
+ */
+function WayIn({
+  run,
+  connection,
+  onCommand,
+}: {
+  run: RunState;
+  connection: Connection;
+  onCommand: Command;
+}) {
+  return (
+    <>
       <BreakInDiagram run={run} connection={connection} onCommand={onCommand} />
 
       {connection.tools.length > 0 && (
@@ -86,17 +175,7 @@ export function ConnectionPanel({ run, onCommand }: { run: RunState; onCommand: 
           </p>
         </section>
       )}
-
-      {run.trace && <TraceSection trace={run.trace} />}
-
-      {connection.services && connection.services.length > 0 && (
-        <Services services={connection.services} onCommand={onCommand} />
-      )}
-
-      {records && <Records records={records} onCommand={onCommand} />}
-
-      <PanelButton onClick={() => onCommand('disconnect')}>Disconnect</PanelButton>
-    </div>
+    </>
   );
 }
 
@@ -114,8 +193,7 @@ function Services({
   onCommand: Command;
 }) {
   return (
-    <section aria-labelledby="services-heading">
-      <Heading id="services-heading">Services</Heading>
+    <section aria-label="Services">
       <ul className="divide-y divide-neutral-900">
         {services.map((s) => (
           <li key={s.name} className="flex items-center justify-between gap-2 py-1.5">
@@ -175,8 +253,7 @@ function TraceSection({ trace }: { trace: Trace }) {
  */
 function Records({ records, onCommand }: { records: CriminalRecords; onCommand: Command }) {
   return (
-    <section aria-labelledby="records-heading">
-      <Heading id="records-heading">{records.backup ? 'Records, backup' : 'Records'}</Heading>
+    <section aria-label={records.backup ? 'Records, backup' : 'Records'}>
       <ul className="divide-y divide-neutral-900">
         {records.list.map((r) => (
           <li key={r.person} className="flex items-start justify-between gap-2 py-1.5">

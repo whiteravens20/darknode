@@ -1,10 +1,10 @@
 // Copyright (C) 2026 White Ravens. AGPL-3.0-only with an additional term; see LICENSE and NOTICE.
 
-import type { CSSProperties } from 'react';
+import { type CSSProperties, useState } from 'react';
 import type { RunState } from '../api';
 import { Icon, type IconName } from '../icons/Icon';
 import { BankPanel } from './Bank';
-import { ConnectionPanel } from './Connection';
+import { ConnectionPanel, type ConnectionView } from './Connection';
 import { ContractsPanel } from './Contracts';
 import { FilesPanel } from './Files';
 import { GatewayPanel } from './Gateway';
@@ -54,6 +54,39 @@ export function SidePanel({
   style?: CSSProperties;
 }) {
   const current = TABS.find((t) => t.id === tab) ?? TABS[0];
+  // The tab of the Connection panel picked, with the server it was picked
+  // on: a new connection starts on the way in.
+  const [picked, setPicked] = useState<{ ip: string; view: ConnectionView } | null>(null);
+  const ip = run.connection?.target.ip;
+  const view = picked !== null && picked.ip === ip ? picked.view : 'way-in';
+  const button = (t: (typeof TABS)[number]) => {
+    const isPicked = tab === t.id;
+    return (
+      <button
+        key={t.id}
+        type="button"
+        role="tab"
+        id={`tab-${t.id}`}
+        aria-selected={isPicked}
+        aria-controls="panel-body"
+        onClick={() => onTab(t.id)}
+        className={`relative flex flex-col items-center gap-1 rounded-lg px-1 py-2 text-[11px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-emerald-400 ${
+          isPicked
+            ? 'bg-emerald-500/10 text-emerald-300'
+            : 'text-neutral-500 hover:bg-white/[0.04] hover:text-neutral-200'
+        }`}
+      >
+        {isPicked && (
+          <span
+            aria-hidden
+            className="absolute inset-y-2 left-0 w-0.5 rounded-full bg-emerald-400"
+          />
+        )}
+        <Icon name={t.icon} className="size-5" />
+        {t.label}
+      </button>
+    );
+  };
   return (
     <aside
       aria-label="Panel"
@@ -69,34 +102,7 @@ export function SidePanel({
         aria-orientation="vertical"
         className="flex w-[4.75rem] shrink-0 flex-col gap-1 overflow-y-auto py-1"
       >
-        {TABS.map((t) => {
-          const picked = tab === t.id;
-          return (
-            <button
-              key={t.id}
-              type="button"
-              role="tab"
-              id={`tab-${t.id}`}
-              aria-selected={picked}
-              aria-controls="panel-body"
-              onClick={() => onTab(t.id)}
-              className={`relative flex flex-col items-center gap-1 rounded-lg px-1 py-2 text-[11px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-emerald-400 ${
-                picked
-                  ? 'bg-emerald-500/10 text-emerald-300'
-                  : 'text-neutral-500 hover:bg-white/[0.04] hover:text-neutral-200'
-              }`}
-            >
-              {picked && (
-                <span
-                  aria-hidden
-                  className="absolute inset-y-2 left-0 w-0.5 rounded-full bg-emerald-400"
-                />
-              )}
-              <Icon name={t.icon} className="size-5" />
-              {t.label}
-            </button>
-          );
-        })}
+        {TABS.map(button)}
       </div>
       <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-xl border border-white/[0.06] bg-neutral-900/40">
         <div className="flex h-9 shrink-0 items-center gap-2 border-b border-white/5 px-3 text-neutral-400">
@@ -110,7 +116,14 @@ export function SidePanel({
           className="min-h-0 flex-1 overflow-y-auto p-3 font-mono text-sm"
         >
           {tab === 'servers' && <ServersPanel run={run} onCommand={onCommand} />}
-          {tab === 'connection' && <ConnectionPanel run={run} onCommand={onCommand} />}
+          {tab === 'connection' && (
+            <ConnectionPanel
+              run={run}
+              view={view}
+              onView={(v) => ip !== undefined && setPicked({ ip, view: v })}
+              onCommand={onCommand}
+            />
+          )}
           {tab === 'files' && (
             <FilesPanel run={run} onCommand={onCommand} onAsk={onAsk} onFocusLine={onFocusLine} />
           )}
