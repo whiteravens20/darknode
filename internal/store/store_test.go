@@ -871,12 +871,12 @@ func TestAPurchaseMadeManyTimesAtOnceIsPaidForOnce(t *testing.T) {
 	}
 }
 
-// payingRun is a run whose own account holds clean and dirty money, and a
-// way to read that account as it stands.
-func payingRun(t *testing.T, s *store.Store, clean, dirty int64) (int64, func() store.BankAccount) {
+// payingRun is a run of a new player's whose own account holds clean and
+// dirty money, and a way to read that account as it stands.
+func payingRun(t *testing.T, s *store.Store, name string, clean, dirty int64) (int64, func() store.BankAccount) {
 	t.Helper()
 	ctx := context.Background()
-	a, err := s.CreateAccount(ctx, newAccount("player"))
+	a, err := s.CreateAccount(ctx, newAccount(name))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -911,7 +911,7 @@ func payingRun(t *testing.T, s *store.Store, clean, dirty int64) (int64, func() 
 func TestDirtyMoneyIsWatched(t *testing.T) {
 	s := storetest.Open(t)
 	ctx := context.Background()
-	run, own := payingRun(t, s, 1000, 100000)
+	run, own := payingRun(t, s, "player", 1000, 100000)
 	version := 0
 	buy := func(price int64) store.Paid {
 		t.Helper()
@@ -960,7 +960,7 @@ func TestDirtyMoneyIsWatched(t *testing.T) {
 func TestPaymentsAtOnceAreWatchedOnce(t *testing.T) {
 	s := storetest.Open(t)
 	ctx := context.Background()
-	run, own := payingRun(t, s, 0, 100000)
+	run, own := payingRun(t, s, "player", 0, 100000)
 	var wg sync.WaitGroup
 	begin := make(chan struct{})
 	for v := range 10 {
@@ -977,5 +977,144 @@ func TestPaymentsAtOnceAreWatchedOnce(t *testing.T) {
 	wg.Wait()
 	if a := own(); a.Clean != 0 || a.Dirty != 100000-10*5000-2*6000 || a.Heat != 2 {
 		t.Errorf("after ten payments of $5,000 dirty the account holds $%d clean and $%d dirty at heat %d", a.Clean, a.Dirty, a.Heat)
+	}
+}
+
+// TestLaunderingsAtOnceTakeTheDirtyMoneyOnce: ten launderings of $1,000
+// started at once from $5,000 of dirty money start five, and the dirty money
+// never falls below nothing.
+func TestLaunderingsAtOnceTakeTheDirtyMoneyOnce(t *testing.T) {
+	s := storetest.Open(t)
+	ctx := context.Background()
+	run, own := payingRun(t, s, "player", 0, 5000)
+	started := make([]bool, 10)
+	var wg sync.WaitGroup
+	begin := make(chan struct{})
+	for i := range started {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			<-begin
+			_, ok, err := s.StartLaundering(ctx, store.Laundering{RunID: run, Amount: 1000, Fee: 200, Due: 360, StartedAt: time.Now()})
+			if err != nil {
+				t.Error(err)
+			}
+			started[i] = ok
+		}()
+	}
+	close(begin)
+	wg.Wait()
+	n := 0
+	for _, ok := range started {
+		if ok {
+			n++
+		}
+	}
+	list, err := s.Launderings(ctx, run)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a := own(); n != 5 || len(list) != 5 || a.Dirty != 0 {
+		t.Errorf("ten launderings of $1,000 from $5,000 started %d (%d listed), leaving $%d dirty", n, len(list), a.Dirty)
+	}
+}
+
+// TestALaunderingIsPaidOnce: a laundering paid back from ten places at once
+// pays its money once.
+func TestALaunderingIsPaidOnce(t *testing.T) {
+	s := storetest.Open(t)
+	ctx := context.Background()
+	run, own := payingRun(t, s, "player", 0, 1000)
+	id, ok, err := s.StartLaundering(ctx, store.Laundering{RunID: run, Amount: 1000, Fee: 200, Due: 0, StartedAt: time.Now()})
+	if err != nil || !ok {
+		t.Fatalf("started %v (%v)", ok, err)
+	}
+	paid := make([]bool, 10)
+	var wg sync.WaitGroup
+	begin := make(chan struct{})
+	for i := range paid {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			<-begin
+			ok, err := s.PayLaundering(ctx, id, time.Now())
+			if err != nil {
+				t.Error(err)
+			}
+			paid[i] = ok
+		}()
+	}
+	close(begin)
+	wg.Wait()
+	n := 0
+	for _, ok := range paid {
+		if ok {
+			n++
+		}
+	}
+	if a := own(); n != 1 || a.Clean != 800 {
+		t.Errorf("paid back %d times, leaving $%d clean", n, a.Clean)
+	}
+	if due, err := s.DueLaunderings(ctx); err != nil || len(due) != 0 {
+		t.Errorf("a laundering paid is still due: %+v (%v)", due, err)
+	}
+}
+
+// TestALaunderingIsSeenOnceByTheRunsOwnWalk: a walk sees a run's launderings
+// still in progress, each once, and adds the weight for each; a walk of
+// another run sees nothing and marks nothing, and a laundering of a run that
+// is over is never paid.
+func TestALaunderingIsSeenOnceByTheRunsOwnWalk(t *testing.T) {
+	s := storetest.Open(t)
+	ctx := context.Background()
+	run, _ := payingRun(t, s, "player", 0, 2000)
+	other, _ := payingRun(t, s, "another", 0, 0)
+	start := func(r int64) int64 {
+		t.Helper()
+		id, err := s.StartInvestigation(ctx, store.Investigation{
+			RunID: r, Target: "home-bank", Route: []string{"home-bank"}, Severity: 1,
+			State: store.InvestigationRunning, StartedAt: time.Now(),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	walk, elsewhere := start(run), start(other)
+	var ids []int64
+	for range 2 {
+		id, ok, err := s.StartLaundering(ctx, store.Laundering{RunID: run, Amount: 1000, Fee: 200, StartedAt: time.Now()})
+		if err != nil || !ok {
+			t.Fatalf("started %v (%v)", ok, err)
+		}
+		ids = append(ids, id)
+	}
+	if n, err := s.NoticeLaunderings(ctx, run, elsewhere, 2); err == nil || n != 0 {
+		t.Errorf("another run's walk saw %d launderings (%v)", n, err)
+	}
+	if paid, err := s.PayLaundering(ctx, ids[0], time.Now()); err != nil || !paid {
+		t.Fatalf("paid %v (%v)", paid, err)
+	}
+	severity := func() int {
+		t.Helper()
+		walks, err := s.InvestigationsOfRun(ctx, run)
+		if err != nil || len(walks) != 1 {
+			t.Fatalf("walks %+v (%v)", walks, err)
+		}
+		return walks[0].Severity
+	}
+	for i, want := range []int{1, 0} {
+		if n, err := s.NoticeLaunderings(ctx, run, walk, 2); err != nil || n != want {
+			t.Errorf("look %d saw %d launderings (%v), want %d", i+1, n, err, want)
+		}
+	}
+	if got := severity(); got != 3 {
+		t.Errorf("the walk weighs %d, want 3", got)
+	}
+	if err := s.EndRun(ctx, run, time.Now(), store.OutcomeArrest); err != nil {
+		t.Fatal(err)
+	}
+	if due, err := s.DueLaunderings(ctx); err != nil || len(due) != 0 {
+		t.Errorf("a laundering of a run that is over is due: %+v (%v)", due, err)
 	}
 }

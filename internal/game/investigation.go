@@ -348,6 +348,16 @@ func (e *Engine) advanceInvestigations(ctx context.Context) {
 		if run == nil || run.ID != in.RunID {
 			continue // the run is over; nobody is left to answer for it
 		}
+		// A bank on the run's trail sees the launderings in progress, and
+		// each adds to what it has on the run before it takes its step.
+		if e.env.byBank(in) {
+			n, err := e.env.Store.NoticeLaunderings(ctx, in.RunID, in.ID, LaunderWeight)
+			if err != nil {
+				e.log.Error("let a bank see a laundering", "investigation", in.ID, "err", err)
+				continue
+			}
+			in.Severity += n * LaunderWeight
+		}
 		out, err := e.env.StepInvestigation(ctx, &in, run)
 		if err != nil {
 			e.log.Error("move an investigation", "investigation", in.ID, "err", err)

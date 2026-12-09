@@ -5,6 +5,7 @@ package store
 import (
 	"context"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -901,6 +902,120 @@ func (s *Store) Transfers(ctx context.Context, runID int64) ([]BankTransfer, err
 			err := row.Scan(&t.Server, &t.Account, &t.Amount, &t.ToAccount, &t.Day, &t.MadeAt)
 			return t, err
 		})
+}
+
+// Laundering is dirty money on its way back clean.
+type Laundering struct {
+	ID    int64
+	RunID int64
+	// AccountID is the player's, carried along so that the money coming
+	// back can be told to them.
+	AccountID   int64
+	Amount, Fee int64
+	// Due is the run's online time at which the money is back.
+	Due int64
+	// Noticed says a bank looking into the run saw the laundering.
+	Noticed   bool
+	StartedAt time.Time
+}
+
+// StartLaundering takes dirty money out of the run's own account to be
+// laundered, and reports false, with nothing taken, when the account holds
+// less dirty money than that.
+func (s *Store) StartLaundering(ctx context.Context, l Laundering) (int64, bool, error) {
+	var id int64
+	err := s.tx(ctx, func(tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `UPDATE bank_account SET balance_dirty = balance_dirty - $2
+			WHERE run_id = $1 AND is_primary AND balance_dirty >= $2`, l.RunID, l.Amount)
+		if err != nil || tag.RowsAffected() != 1 {
+			return err
+		}
+		return tx.QueryRow(ctx, `INSERT INTO run_laundering (run_id, amount, fee, due, started_at)
+			VALUES ($1, $2, $3, $4, $5) RETURNING id`, l.RunID, l.Amount, l.Fee, l.Due, l.StartedAt).Scan(&id)
+	})
+	if err != nil {
+		return 0, false, err
+	}
+	return id, id != 0, nil
+}
+
+// Launderings returns the run's launderings still in progress, oldest first.
+func (s *Store) Launderings(ctx context.Context, runID int64) ([]Laundering, error) {
+	return collect(ctx, s, `SELECT l.id, l.run_id, r.account_id, l.amount, l.fee, l.due, l.noticed, l.started_at
+		FROM run_laundering l JOIN run r ON r.id = l.run_id
+		WHERE l.run_id = $1 AND l.paid_at IS NULL ORDER BY l.id`, runID, scanLaundering)
+}
+
+// DueLaunderings returns the launderings whose money is due back: the run's
+// online time has passed what they wait for.
+func (s *Store) DueLaunderings(ctx context.Context) ([]Laundering, error) {
+	rows, err := s.pool.Query(ctx, `SELECT l.id, l.run_id, r.account_id, l.amount, l.fee, l.due, l.noticed, l.started_at
+		FROM run_laundering l JOIN run r ON r.id = l.run_id
+		WHERE l.paid_at IS NULL AND r.active AND l.due <= r.exposure_seconds
+		ORDER BY l.id`)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, scanLaundering)
+}
+
+func scanLaundering(row pgx.CollectableRow) (Laundering, error) {
+	var l Laundering
+	err := row.Scan(&l.ID, &l.RunID, &l.AccountID, &l.Amount, &l.Fee, &l.Due, &l.Noticed, &l.StartedAt)
+	return l, err
+}
+
+// PayLaundering pays laundered money back into the run's own account, clean
+// and less the fee, and closes the laundering in the same step: it is paid
+// once, however many times it is asked.
+func (s *Store) PayLaundering(ctx context.Context, id int64, at time.Time) (bool, error) {
+	paid := false
+	err := s.tx(ctx, func(tx pgx.Tx) error {
+		var runID, back int64
+		err := tx.QueryRow(ctx, `UPDATE run_laundering SET paid_at = $2 WHERE id = $1 AND paid_at IS NULL
+			RETURNING run_id, amount - fee`, id, at).Scan(&runID, &back)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE bank_account SET balance_clean = balance_clean + $2
+			WHERE run_id = $1 AND is_primary`, runID, back); err != nil {
+			return err
+		}
+		paid = true
+		return nil
+	})
+	return paid, err
+}
+
+// NoticeLaunderings marks the run's launderings in progress that no bank has
+// seen yet as seen by a bank's walk, and adds weight to the walk for each of
+// them. It returns how many there were.
+func (s *Store) NoticeLaunderings(ctx context.Context, runID, investigation int64, weight int) (int, error) {
+	n := 0
+	err := s.tx(ctx, func(tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `UPDATE run_laundering SET noticed = true
+			WHERE run_id = $1 AND paid_at IS NULL AND NOT noticed`, runID)
+		if err != nil {
+			return err
+		}
+		n = int(tag.RowsAffected())
+		if n == 0 {
+			return nil
+		}
+		tag, err = tx.Exec(ctx, `UPDATE investigation SET severity = severity + $3
+			WHERE id = $1 AND run_id = $2`, investigation, runID, n*weight)
+		if err == nil && tag.RowsAffected() != 1 {
+			err = fmt.Errorf("investigation %d is not one of run %d", investigation, runID)
+		}
+		return err
+	})
+	if err != nil {
+		return 0, err
+	}
+	return n, nil
 }
 
 // TakenOn returns what the run took from the accounts of a bank's server on

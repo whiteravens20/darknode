@@ -388,6 +388,11 @@ func (e *Env) bank(ctx context.Context, c cmd) (Result, error) {
 			Kind: KindDim,
 		})
 	}
+	laundering, err := e.Store.Launderings(ctx, c.run.ID)
+	if err != nil {
+		return Result{}, err
+	}
+	out.Lines = append(out.Lines, launderingLines(c.run, laundering)...)
 	if balance(c.run) < 0 {
 		out.Lines = append(out.Lines, Line{
 			Text: "  You owe money. Interest runs while you play.",

@@ -186,6 +186,7 @@ func (e *Engine) Run(ctx context.Context) {
 			// measured in online time, which has just been written down.
 			e.advanceInvestigations(ctx)
 			e.advanceDebts(ctx)
+			e.advanceLaunderings(ctx)
 		}
 	}
 }

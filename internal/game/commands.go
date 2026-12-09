@@ -125,6 +125,7 @@ func init() {
 		{name: "tools", usage: "tools", summary: "the programs on your gateway", needRun: true, run: (*Env).tools},
 		{name: "gateway", usage: "gateway [rm <path> [address]]", summary: "the files on your gateway, and deleting one", needRun: true, run: (*Env).gateway},
 		{name: "bank", usage: "bank [hack <account> <amount> [<client's account>]]", summary: "your accounts, or money taken out of somebody else's", needRun: true, run: (*Env).bank},
+		{name: "launder", usage: "launder [<amount>]", summary: "dirty money turned clean, less a fee, after a while of play", needRun: true, run: (*Env).launder},
 		{name: "shop", usage: "shop [buy …]", summary: "the programs and hardware for sale, and buying them", needRun: true, run: (*Env).shop},
 		{name: "run", usage: "run new|<program>", summary: "start a run, or set a program to work", run: (*Env).runCmd},
 		{name: "stop", usage: "stop <program>", summary: "stop a program and free the processor", needConn: true, run: (*Env).stop},
