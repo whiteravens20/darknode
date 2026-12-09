@@ -217,6 +217,9 @@ func TestEveryShippedLayerHasAProgramThatReachesIt(t *testing.T) {
 			continue
 		}
 		layers := []Layer{LayerPassword}
+		if s.Encryption {
+			layers = append(layers, LayerEncryption)
+		}
 		if s.Proxy {
 			layers = append(layers, LayerProxy)
 		}
