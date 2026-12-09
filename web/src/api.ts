@@ -147,6 +147,34 @@ export interface TargetState {
   log: LogLine[] | null;
   /** accounts are the accounts a bank's server holds, with root there; null anywhere else. */
   accounts: BankAccounts | null;
+  /**
+   * records are the criminal records the server keeps, or its backup of
+   * them, with root there while the file listing them is on it; null
+   * anywhere else.
+   */
+  records: CriminalRecords | null;
+}
+
+/** CriminalRecords are a server's criminal records as a player with root there sees them. */
+export interface CriminalRecords {
+  /** file is the file that lists them. */
+  file: string;
+  /** backup says this is the copy on the backup, which keeper puts them back from each night. */
+  backup: boolean;
+  /** keeper is the server that keeps them, and org whose they are. */
+  keeper: string;
+  org: string;
+  list: CriminalRecord[];
+}
+
+/** CriminalRecord is one person's record as the run sees it on the server. */
+export interface CriminalRecord {
+  person: string;
+  entries: string[];
+  /** cleared says it is cleared here. */
+  cleared: boolean;
+  /** back is how long until the backup puts it back, on the server that keeps it; absent for one that stays cleared. */
+  back?: string;
 }
 
 /** BankAccounts are a bank's accounts as a player with root there sees them. */

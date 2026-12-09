@@ -87,14 +87,45 @@ func keeperOf(s *world.Server) (*world.Server, bool) {
 	return nil, false
 }
 
+// listOf is the file that lists a server's criminal records: its own, or
+// on its backup, the copy there.
+func listOf(keeper *world.Server, onBackup bool) string {
+	if onBackup {
+		return keeper.Criminal.BackupFile
+	}
+	return keeper.Criminal.File
+}
+
 // recordsListed is the server whose criminal records a file on a server
 // lists, and whether that is their backup; nil for a file that lists none.
 func recordsListed(s *world.Server, path string) (*world.Server, bool) {
 	keeper, onBackup := keeperOf(s)
-	if keeper == nil || (!onBackup && path != keeper.Criminal.File) || (onBackup && path != keeper.Criminal.BackupFile) {
+	if keeper == nil || path != listOf(keeper, onBackup) {
 		return nil, false
 	}
 	return keeper, onBackup
+}
+
+// listGone reports whether the run has destroyed the file that lists the
+// criminal records on a server, and its owner has not put it back yet:
+// nothing lists them there until then.
+func (e *Env) listGone(ctx context.Context, run *store.Run, s *world.Server, file string) (bool, error) {
+	gone, err := e.Store.DeletedFiles(ctx, run.ID, s.ID, BackupAfter)
+	if err != nil {
+		return false, err
+	}
+	d, deleted := gone[file]
+	return deleted && !d.Back, nil
+}
+
+// shown is where a record stands on a server listing it: cleared there or
+// not, and on the server that keeps it, how long until the backup puts it
+// back, zero for one that stays cleared.
+func (st recordState) shown(onBackup bool) (cleared bool, back int64) {
+	if onBackup {
+		return st.backup, 0
+	}
+	return st.cleared, st.back
 }
 
 // criminalLines are a server's criminal records as its file lists them,
@@ -109,15 +140,11 @@ func (e *Env) criminalLines(ctx context.Context, run *store.Run, s *world.Server
 	}
 	var rows [][]string
 	for _, r := range keeper.Criminal.List {
-		st := states[strings.ToLower(r.Person)]
 		state := "on file"
-		switch {
-		case onBackup && st.backup:
-			state = "cleared"
-		case onBackup:
-		case st.cleared && st.back > 0:
-			state = fmt.Sprintf("cleared, back from the backup in %s", FormatGameDuration(st.back))
-		case st.cleared:
+		switch cleared, back := states[strings.ToLower(r.Person)].shown(onBackup); {
+		case cleared && back > 0:
+			state = fmt.Sprintf("cleared, back from the backup in %s", FormatGameDuration(back))
+		case cleared:
 			state = "cleared"
 		}
 		rows = append(rows, []string{r.Person, strings.Join(r.Entries, "; "), state})
@@ -129,6 +156,59 @@ func (e *Env) criminalLines(ctx context.Context, run *store.Run, s *world.Server
 		hint = fmt.Sprintf("  This is the copy %s puts its records back from each night. `record clear <person>` clears one here.", keeper.Name)
 	}
 	return append(lines, Line{Text: hint, Kind: KindDim}), nil
+}
+
+// RecordsView is the criminal records a server keeps, or the copy of them on
+// its backup, as the panel shows them to a player with root there.
+type RecordsView struct {
+	// File is the file that lists them.
+	File string `json:"file"`
+	// Backup says this is the copy on the backup, which Keeper, the server
+	// that keeps them, puts them back from each night; Org is whose they
+	// are.
+	Backup bool         `json:"backup"`
+	Keeper string       `json:"keeper"`
+	Org    string       `json:"org"`
+	List   []RecordView `json:"list"`
+}
+
+// RecordView is one person's record as the run sees it on the server.
+type RecordView struct {
+	Person  string   `json:"person"`
+	Entries []string `json:"entries"`
+	// Cleared says it is cleared here, and Back, on the server that keeps
+	// it, how long in the game's time until the backup puts it back; empty
+	// for one that stays cleared.
+	Cleared bool   `json:"cleared"`
+	Back    string `json:"back,omitempty"`
+}
+
+// recordsView is the criminal records on a server as the panel shows them,
+// nil for a server with none, and while the run has the file listing them
+// destroyed: nothing lists them then.
+func (e *Env) recordsView(ctx context.Context, run *store.Run, s *world.Server) (*RecordsView, error) {
+	keeper, onBackup := keeperOf(s)
+	if keeper == nil {
+		return nil, nil
+	}
+	file := listOf(keeper, onBackup)
+	if gone, err := e.listGone(ctx, run, s, file); err != nil || gone {
+		return nil, err
+	}
+	states, err := e.recordsNow(ctx, run, keeper)
+	if err != nil {
+		return nil, err
+	}
+	v := &RecordsView{File: file, Backup: onBackup, Keeper: keeper.Name, Org: keeper.Org.Name}
+	for _, r := range keeper.Criminal.List {
+		rv := RecordView{Person: r.Person, Entries: r.Entries}
+		var back int64
+		if rv.Cleared, back = states[strings.ToLower(r.Person)].shown(onBackup); back > 0 {
+			rv.Back = FormatGameDuration(back)
+		}
+		v.List = append(v.List, rv)
+	}
+	return v, nil
 }
 
 // record clears somebody's criminal record on the server the player is on:
@@ -151,16 +231,12 @@ func (e *Env) record(ctx context.Context, c cmd) (Result, error) {
 	person := strings.Join(c.args[1:], " ")
 	r, ok := keeper.Criminal.Record(person)
 	if !ok {
-		file := keeper.Criminal.File
-		if onBackup {
-			file = keeper.Criminal.BackupFile
-		}
-		// Where the list is destroyed, nothing lists them.
-		gone, err := e.Store.DeletedFiles(ctx, c.run.ID, target.ID, BackupAfter)
+		file := listOf(keeper, onBackup)
+		gone, err := e.listGone(ctx, c.run, target, file)
 		if err != nil {
 			return Result{}, err
 		}
-		if d, deleted := gone[file]; deleted && !d.Back {
+		if gone {
 			return errorResult(fmt.Sprintf("%s keeps no record of %s.", target.Name, person)), nil
 		}
 		return errorResult(fmt.Sprintf("%s keeps no record of %s. `cat %s` lists them.", target.Name, person, file)), nil

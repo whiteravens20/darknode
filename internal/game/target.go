@@ -23,6 +23,10 @@ type TargetView struct {
 	// Accounts are the accounts a bank's server holds, for a player with
 	// root there; null anywhere else.
 	Accounts *AccountsView `json:"accounts"`
+	// Records are the criminal records the server keeps, or its backup of
+	// them, for a player with root there while the file listing them is
+	// on it; null anywhere else.
+	Records *RecordsView `json:"records"`
 }
 
 // FileView is a file on the server the player is connected to.
@@ -262,6 +266,9 @@ func (e *Env) targetView(ctx context.Context, run *store.Run, conn *ConnectionVi
 			if v.Accounts, err = e.accountsView(ctx, run, s); err != nil {
 				return nil, err
 			}
+		}
+		if v.Records, err = e.recordsView(ctx, run, s); err != nil {
+			return nil, err
 		}
 	}
 	return v, nil

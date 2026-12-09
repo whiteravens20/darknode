@@ -1,6 +1,6 @@
 // Copyright (C) 2026 White Ravens. AGPL-3.0-only with an additional term; see LICENSE and NOTICE.
 
-import type { Connection, RunState, Trace } from '../api';
+import type { Connection, CriminalRecords, RunState, Trace } from '../api';
 import { BreakInDiagram } from './BreakIn';
 import { WorkAnimation } from './Work';
 import { Bar, type Command, Heading, PanelButton } from './ui';
@@ -8,8 +8,9 @@ import { Bar, type Command, Heading, PanelButton } from './ui';
 /**
  * ConnectionPanel is the live connection: the way in as a diagram, whose
  * layers are the buttons that set their programs to work, the programs at
- * work, a copy coming down the line, and the trace. Every button sends the
- * command a player would type.
+ * work, a copy coming down the line, the trace, and with root the services
+ * to stop and the criminal records to clear. Every button sends the command
+ * a player would type.
  */
 export function ConnectionPanel({ run, onCommand }: { run: RunState; onCommand: Command }) {
   const connection = run.connection;
@@ -27,6 +28,10 @@ export function ConnectionPanel({ run, onCommand }: { run: RunState; onCommand: 
       </div>
     );
   }
+  // What the server holds is the target's, once it is the server the
+  // player is on.
+  const target = run.target;
+  const records = target !== null && target.ip === connection.target.ip ? target.records : null;
 
   return (
     <div className="space-y-4">
@@ -87,6 +92,8 @@ export function ConnectionPanel({ run, onCommand }: { run: RunState; onCommand: 
       {connection.services && connection.services.length > 0 && (
         <Services services={connection.services} onCommand={onCommand} />
       )}
+
+      {records && <Records records={records} onCommand={onCommand} />}
 
       <PanelButton onClick={() => onCommand('disconnect')}>Disconnect</PanelButton>
     </div>
@@ -155,6 +162,53 @@ function TraceSection({ trace }: { trace: Trace }) {
         {trace.exact
           ? `${percent}% · on ${trace.hop_name} · ${trace.left_seconds.toFixed(1)} s to your gateway`
           : `Somewhere past ${percent}%. A TraceMeter would tell you exactly.`}
+      </p>
+    </section>
+  );
+}
+
+/**
+ * Records are the criminal records a server keeps, or its backup of them,
+ * for a player with root there: each person, what they were convicted of,
+ * where the record stands, and a button that clears it, greyed once it is
+ * cleared here.
+ */
+function Records({ records, onCommand }: { records: CriminalRecords; onCommand: Command }) {
+  return (
+    <section aria-labelledby="records-heading">
+      <Heading id="records-heading">{records.backup ? 'Records, backup' : 'Records'}</Heading>
+      <ul className="divide-y divide-neutral-900">
+        {records.list.map((r) => (
+          <li key={r.person} className="flex items-start justify-between gap-2 py-1.5">
+            <span className="min-w-0">
+              <span className={r.cleared ? 'text-neutral-500 line-through' : 'text-neutral-100'}>
+                {r.person}
+              </span>
+              <span className="block text-xs text-neutral-400">{r.entries.join('; ')}</span>
+            </span>
+            <span className="flex shrink-0 items-center gap-2 text-xs">
+              <span
+                className={
+                  r.back ? 'text-amber-300' : r.cleared ? 'text-neutral-500' : 'text-neutral-300'
+                }
+              >
+                {r.back ? `cleared, back in ${r.back}` : r.cleared ? 'cleared' : 'on file'}
+              </span>
+              <PanelButton
+                tone="danger"
+                disabled={r.cleared}
+                onClick={() => onCommand(`record clear ${r.person}`)}
+              >
+                Clear
+              </PanelButton>
+            </span>
+          </li>
+        ))}
+      </ul>
+      <p className="mt-1 text-xs text-neutral-500">
+        {records.backup
+          ? `This is the copy ${records.keeper} puts its records back from each night.`
+          : `${records.org} puts its records back from a backup each night: clear one there too, or it is back a day of play later.`}
       </p>
     </section>
   );

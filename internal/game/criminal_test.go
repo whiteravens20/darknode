@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"math/rand/v2"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -588,5 +589,69 @@ func TestARecordBackFromABackupReachesThePanel(t *testing.T) {
 		if want := map[bool]string{false: store.MissionAvailable, true: store.MissionWithdrawn}[step.want > 0]; firstState(t, env, run) != want {
 			t.Errorf("after %d more seconds of play the board's offer is %s, want %s", step.played, firstState(t, env, run), want)
 		}
+	}
+}
+
+// TestRootedRecordsShowInThePanel: with root on a server that keeps criminal
+// records, or on their backup, the panel is given each person, what they
+// were convicted of and where the record stands there; without root, on a
+// server with none, and while the list is destroyed, nothing.
+func TestRootedRecordsShowInThePanel(t *testing.T) {
+	env, e, now, p := policeSetup(t)
+	ctx := context.Background()
+	records := func() *RecordsView {
+		t.Helper()
+		v, err := env.RunState(ctx, p)
+		if err != nil || v.Target == nil {
+			t.Fatalf("no target in the panel: %+v (%v)", v, err)
+		}
+		return v.Target.Records
+	}
+	say(t, env, p, ctx, "record clear Owen Pryce")
+	want := RecordsView{File: "/records/criminal.db", Keeper: "City Police, Records", Org: "City Police", List: []RecordView{
+		{Person: "Owen Pryce", Entries: []string{"2047-03 theft of a vehicle", "2048-11 assault"}, Cleared: true, Back: "1d 00h 00m"},
+		{Person: "Tilda Vale", Entries: []string{"2046-08 fraud"}},
+	}}
+	if got := records(); got == nil || !reflect.DeepEqual(*got, want) {
+		t.Errorf("on the records server the panel is given %+v,\nwant %+v", got, want)
+	}
+
+	say(t, env, p, ctx, "cat /sys/backup.cfg")
+	say(t, env, p, ctx, "disconnect")
+	connectTo(t, env, e, now, p, "172.16.40.7")
+	say(t, env, p, ctx, "record clear Tilda Vale")
+	want = RecordsView{File: "/backup/criminal.db", Backup: true, Keeper: "City Police, Records", Org: "City Police", List: []RecordView{
+		{Person: "Owen Pryce", Entries: []string{"2047-03 theft of a vehicle", "2048-11 assault"}},
+		{Person: "Tilda Vale", Entries: []string{"2046-08 fraud"}, Cleared: true},
+	}}
+	if got := records(); got == nil || !reflect.DeepEqual(*got, want) {
+		t.Errorf("on the backup the panel is given %+v,\nwant %+v", got, want)
+	}
+	say(t, env, p, ctx, "rm /backup/criminal.db")
+	if got := records(); got != nil {
+		t.Errorf("with the backup's list destroyed the panel is given %+v", got)
+	}
+
+	// Back where they are kept, Owen Pryce's record stays cleared now.
+	say(t, env, p, ctx, "disconnect")
+	connectTo(t, env, e, now, p, "172.16.40.1")
+	if got := records(); got == nil || !got.List[0].Cleared || got.List[0].Back != "" {
+		t.Errorf("with the backup gone the panel is given %+v", got)
+	}
+	// Without root there is nothing to show.
+	say(t, env, p, ctx, "disconnect")
+	if err := env.Store.AddExposure(ctx, []int64{p.AccountID}, RootLasts); err != nil {
+		t.Fatal(err)
+	}
+	connectTo(t, env, e, now, p, "172.16.40.1")
+	if got := records(); got != nil {
+		t.Errorf("without root the panel is given %+v", got)
+	}
+	// Nor on a server that keeps none.
+	say(t, env, p, ctx, "disconnect")
+	rootOn(t, env, p, "fort-main")
+	connectTo(t, env, e, now, p, "172.16.0.9")
+	if got := records(); got != nil {
+		t.Errorf("on Fort Holdings the panel is given %+v", got)
 	}
 }
