@@ -118,6 +118,7 @@ type orgFile struct {
 				Balance int64  `yaml:"balance"`
 			} `yaml:"list"`
 		} `yaml:"accounts"`
+		Criminal *criminalFile `yaml:"criminal"`
 	} `yaml:"servers"`
 }
 
@@ -247,6 +248,15 @@ type validator struct {
 	// not loaded yet: they are resolved once every organisation is.
 	keys    []pendingKey
 	reveals []pendingReveal
+	backups []pendingBackup
+}
+
+// pendingBackup is where a server's criminal records are backed up to, as
+// the catalogue names it.
+type pendingBackup struct {
+	at     string
+	server *Server
+	backup string
 }
 
 // pendingKey is a server's key layer as the catalogue names it.
@@ -393,6 +403,9 @@ func (v *validator) org(w *World, orgIDs map[string]string, file string, of *org
 		sort.Slice(srv.Files, func(a, b int) bool { return srv.Files[a].Path < srv.Files[b].Path })
 		if a := s.Accounts; a != nil {
 			v.accounts(srv, at+".accounts", a.File, a.List)
+		}
+		if c := s.Criminal; c != nil {
+			v.criminal(srv, at+".criminal", c)
 		}
 		if k := s.Key; k != nil {
 			v.keys = append(v.keys, pendingKey{at: at + ".key", server: srv,
@@ -556,9 +569,76 @@ func (v *validator) accounts(srv *Server, at, file string, list []struct {
 	srv.Accounts = out
 }
 
+// criminalFile is a server's criminal records as the catalogue writes them.
+type criminalFile struct {
+	File   string `yaml:"file"`
+	Backup struct {
+		Server string `yaml:"server"`
+		File   string `yaml:"file"`
+	} `yaml:"backup"`
+	List []struct {
+		Person  string   `yaml:"person"`
+		Entries []string `yaml:"entries"`
+	} `yaml:"list"`
+}
+
+// criminal checks the criminal records a server keeps: only a criminal
+// database keeps any, a file of the server's lists them, and each names a
+// person of its own with something they were convicted of. Where they are
+// backed up is resolved with the other references.
+func (v *validator) criminal(srv *Server, at string, c *criminalFile) {
+	if srv.Org.Type != TypeCriminalDatabase {
+		v.add("%s: only a criminal database keeps criminal records", at)
+	}
+	if !slices.ContainsFunc(srv.Files, func(f File) bool { return f.Path == c.File }) {
+		v.add("%s: file %q is not on the server", at, c.File)
+	}
+	if len(c.List) == 0 {
+		v.add("%s: no records", at)
+	}
+	out := &Criminal{File: c.File, BackupFile: c.Backup.File}
+	people := map[string]bool{}
+	for j, r := range c.List {
+		rat := fmt.Sprintf("%s.list[%d]", at, j)
+		name := strings.ToLower(strings.TrimSpace(r.Person))
+		if name == "" {
+			v.add("%s: person is empty", rat)
+		}
+		if people[name] {
+			v.add("%s: %q has two records", rat, r.Person)
+		}
+		people[name] = true
+		if len(r.Entries) == 0 || slices.ContainsFunc(r.Entries, func(e string) bool { return strings.TrimSpace(e) == "" }) {
+			v.add("%s: a record needs entries, none of them empty", rat)
+		}
+		out.List = append(out.List, Conviction{Person: r.Person, Entries: r.Entries})
+	}
+	srv.Criminal = out
+	v.backups = append(v.backups, pendingBackup{at: at + ".backup", server: srv, backup: c.Backup.Server})
+}
+
 // references resolves what the servers' key layers and files name, once every
 // organisation is loaded.
 func (v *validator) references(w *World) {
+	for _, b := range v.backups {
+		s, ok := w.serverByID[b.backup]
+		switch {
+		case !ok:
+			v.add("%s: server %q is no server", b.at, b.backup)
+		case s == b.server:
+			v.add("%s: the records cannot be backed up to the server that keeps them", b.at)
+		case s.Org != b.server.Org:
+			v.add("%s: %s is not a server of the same organisation", b.at, b.backup)
+		case !slices.ContainsFunc(s.Files, func(f File) bool { return f.Path == b.server.Criminal.BackupFile }):
+			v.add("%s: %s keeps no file at %q", b.at, b.backup, b.server.Criminal.BackupFile)
+		case s.Criminal != nil:
+			v.add("%s: %s keeps criminal records of its own", b.at, b.backup)
+		case s.BacksUp != nil:
+			v.add("%s: %s backs up another server's records already", b.at, b.backup)
+		default:
+			b.server.Criminal.Backup, s.BacksUp = s, b.server
+		}
+	}
 	for _, r := range v.reveals {
 		var revealed []*Server
 		for _, id := range r.ids {

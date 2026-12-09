@@ -172,6 +172,39 @@ type Server struct {
 	Key *Key
 	// Accounts, on a bank's server, are the accounts it holds for people.
 	Accounts *Accounts
+	// Criminal, on a criminal database's server, are the criminal records it
+	// keeps; BacksUp, on the server they are backed up to, is the server
+	// whose records it keeps a copy of.
+	Criminal *Criminal
+	BacksUp  *Server
+}
+
+// Criminal are the criminal records a server keeps: the file of the
+// server's that lists them, the server and the file there that a copy of
+// them is backed up to each night, and the records.
+type Criminal struct {
+	File       string
+	Backup     *Server
+	BackupFile string
+	List       []Conviction
+}
+
+// Conviction is somebody's criminal record: what they were convicted of,
+// one entry for each.
+type Conviction struct {
+	Person  string
+	Entries []string
+}
+
+// Record is a person's record among the ones kept, found by the name as it
+// is written in any case.
+func (c *Criminal) Record(person string) (Conviction, bool) {
+	for _, r := range c.List {
+		if strings.EqualFold(r.Person, person) {
+			return r, true
+		}
+	}
+	return Conviction{}, false
 }
 
 // Accounts are the accounts a bank's server holds: the file of the server's

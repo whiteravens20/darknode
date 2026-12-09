@@ -618,3 +618,109 @@ func TestAccountsAreRefusedWhereTheyCannotBe(t *testing.T) {
 		})
 	}
 }
+
+// policed is the base world with a city police force keeping criminal
+// records on its terminal, backed up each night to its archive, with change
+// applied to the force's file.
+func policed(change func(string) string) fstest.MapFS {
+	fsys := base()
+	fsys["orgs/police.yaml"] = &fstest.MapFile{Data: []byte(change(`
+id: police
+name: City Police
+type: CRIMINAL_DATABASE
+faction: GOVERNMENT
+location: { x: 20, y: 70 }
+servers:
+  - id: police-records
+    name: City Police, Records
+    ip: 172.16.40.1
+    security: 5
+    files:
+      - { path: /records/criminal.db, size_mb: 4, sensitive: true, content: Everybody on file. }
+    criminal:
+      file: /records/criminal.db
+      backup: { server: police-archive, file: /backup/criminal.db }
+      list:
+        - { person: Owen Pryce, entries: ["2047-03 theft of a vehicle", "2048-11 assault"] }
+        - { person: Tilda Vale, entries: ["2046-08 fraud"] }
+  - id: police-archive
+    name: City Police, Archive
+    ip: 172.16.40.7
+    security: 4
+    location: { x: 28, y: 76 }
+    files:
+      - { path: /backup/criminal.db, size_mb: 4, sensitive: true, content: Last night's copy of everybody on file. }
+`))}
+	return fsys
+}
+
+// TestACriminalDatabaseKeepsRecords: a criminal database's server keeps
+// people's records, each with what they were convicted of, and names the
+// server it backs them up to, which knows whose records it keeps.
+func TestACriminalDatabaseKeepsRecords(t *testing.T) {
+	w, err := Load(policed(func(s string) string { return s }))
+	if err != nil {
+		t.Fatal(err)
+	}
+	records, _ := w.ServerByID("police-records")
+	archive, _ := w.ServerByID("police-archive")
+	c := records.Criminal
+	if c == nil || c.File != "/records/criminal.db" || c.Backup != archive || c.BackupFile != "/backup/criminal.db" || len(c.List) != 2 {
+		t.Fatalf("the police's records loaded as %+v", c)
+	}
+	if archive.BacksUp != records || archive.Criminal != nil {
+		t.Errorf("the archive backs up %v and keeps %+v", archive.BacksUp, archive.Criminal)
+	}
+	if r, ok := c.Record("owen pryce"); !ok || r.Person != "Owen Pryce" || len(r.Entries) != 2 {
+		t.Errorf("Owen Pryce's record is %+v", r)
+	}
+	if _, ok := c.Record("Ada Byrne"); ok {
+		t.Error("a record nobody has was found")
+	}
+}
+
+// TestCriminalRecordsAreRefusedWhereTheyCannotBe: records anywhere but a
+// criminal database, a list in a file the server does not keep, records
+// without a person or anything in them, a person twice, and a backup that
+// is no server, is the server itself, belongs to somebody else, keeps no
+// such file, or backs up another server already.
+func TestCriminalRecordsAreRefusedWhereTheyCannotBe(t *testing.T) {
+	second := `
+  - id: police-desk
+    name: City Police, Desk
+    ip: 172.16.40.9
+    security: 4
+    location: { x: 12, y: 64 }
+    files:
+      - { path: /records/desk.db, size_mb: 1, content: The desk's own. }
+    criminal:
+      file: /records/desk.db
+      backup: { server: police-archive, file: /backup/criminal.db }
+      list:
+        - { person: Ann Clerk, entries: ["2045-01 theft"] }
+`
+	for name, c := range map[string]struct{ from, to, want string }{
+		"not a criminal database": {"type: CRIMINAL_DATABASE", "type: CORPORATE", "only a criminal database keeps criminal records"},
+		"no such file":            {"      file: /records/criminal.db", "      file: /records/none.db", `file "/records/none.db" is not on the server`},
+		"no records": {"        - { person: Owen Pryce, entries: [\"2047-03 theft of a vehicle\", \"2048-11 assault\"] }\n        - { person: Tilda Vale, entries: [\"2046-08 fraud\"] }\n",
+			"        []\n", "no records"},
+		"no person":          {"person: Tilda Vale", "person: ''", "person is empty"},
+		"a person twice":     {"person: Tilda Vale", "person: owen pryce", `"owen pryce" has two records`},
+		"no entries":         {`entries: ["2046-08 fraud"]`, "entries: []", "a record needs entries, none of them empty"},
+		"an empty entry":     {`entries: ["2046-08 fraud"]`, `entries: [" "]`, "a record needs entries, none of them empty"},
+		"backup no server":   {"server: police-archive", "server: nowhere", `server "nowhere" is no server`},
+		"backup itself":      {"server: police-archive", "server: police-records", "cannot be backed up to the server that keeps them"},
+		"backup elsewhere":   {"server: police-archive", "server: central-bank", "central-bank is not a server of the same organisation"},
+		"backup no file":     {"backup: { server: police-archive, file: /backup/criminal.db }", "backup: { server: police-archive, file: /backup/none.db }", `police-archive keeps no file at "/backup/none.db"`},
+		"one archive, twice": {"  - id: police-archive", second + "  - id: police-archive", "police-archive backs up another server's records already"},
+		"a keeper as a backup": {"  - id: police-archive", strings.Replace(second, "server: police-archive, file: /backup/criminal.db", "server: police-records, file: /records/criminal.db", 1) + "  - id: police-archive",
+			"police-records keeps criminal records of its own"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := Load(policed(func(s string) string { return strings.Replace(s, c.from, c.to, 1) }))
+			if err == nil || !strings.Contains(err.Error(), c.want) {
+				t.Errorf("got %v, want %q", err, c.want)
+			}
+		})
+	}
+}
