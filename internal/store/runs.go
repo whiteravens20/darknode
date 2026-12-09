@@ -821,6 +821,18 @@ func (s *Store) Transfer(ctx context.Context, runID int64, t BankTransfer, holds
 	return moved, err
 }
 
+// Transfers returns the money the run moved out of a bank's accounts, oldest
+// first.
+func (s *Store) Transfers(ctx context.Context, runID int64) ([]BankTransfer, error) {
+	return collect(ctx, s, `SELECT server, account, amount, to_account, day, made_at FROM run_bank_transfer
+		WHERE run_id = $1 ORDER BY id`, runID,
+		func(row pgx.CollectableRow) (BankTransfer, error) {
+			var t BankTransfer
+			err := row.Scan(&t.Server, &t.Account, &t.Amount, &t.ToAccount, &t.Day, &t.MadeAt)
+			return t, err
+		})
+}
+
 // TakenOn returns what the run took from the accounts of a bank's server on
 // a day of the game's clock, by account.
 func (s *Store) TakenOn(ctx context.Context, runID int64, server string, day time.Time) (map[string]int64, error) {
@@ -1017,9 +1029,12 @@ type Mission struct {
 	// Person and Evidence are, for a contract to frame somebody, who it is
 	// and the evidence the client sends to do it with; EvidenceCopies is how
 	// many copies of it the client has sent, the first included.
-	Person             string
-	Evidence           string
-	EvidenceCopies     int
+	Person         string
+	Evidence       string
+	EvidenceCopies int
+	// ToAccount is, for a contract to move money out of a bank, the
+	// client's own account, where the money is to go.
+	ToAccount          string
 	Client             string
 	Difficulty         string
 	Reward             int64
@@ -1038,10 +1053,10 @@ type Mission struct {
 func (s *Store) AddMissions(ctx context.Context, missions []Mission) error {
 	for _, m := range missions {
 		if _, err := s.pool.Exec(ctx, `INSERT INTO mission (run_id, kind, target, file, field, value, person,
-				evidence, client, difficulty, reward, reputation_required, reputation_gain, deadline, state, created_at)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)`,
+				evidence, client, difficulty, reward, reputation_required, reputation_gain, deadline, state, created_at, to_account)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)`,
 			m.RunID, m.Kind, m.Target, m.File, m.Field, m.Value, m.Person, m.Evidence, m.Client, m.Difficulty, m.Reward,
-			m.ReputationRequired, m.ReputationGain, m.Deadline, m.State, m.CreatedAt); err != nil {
+			m.ReputationRequired, m.ReputationGain, m.Deadline, m.State, m.CreatedAt, m.ToAccount); err != nil {
 			return err
 		}
 	}
@@ -1053,13 +1068,13 @@ func (s *Store) AddMissions(ctx context.Context, missions []Mission) error {
 func (s *Store) MissionsOfRun(ctx context.Context, runID int64) ([]Mission, error) {
 	return collect(ctx, s, `SELECT id, run_id, kind, target, file, field, value, person, evidence, evidence_copies, client, difficulty, reward,
 			reputation_required, reputation_gain, deadline, state, accepted_at_exposure,
-			accepted_at, created_at
+			accepted_at, created_at, to_account
 		FROM mission WHERE run_id = $1 ORDER BY id`, runID,
 		func(row pgx.CollectableRow) (Mission, error) {
 			var m Mission
 			err := row.Scan(&m.ID, &m.RunID, &m.Kind, &m.Target, &m.File, &m.Field, &m.Value, &m.Person, &m.Evidence, &m.EvidenceCopies, &m.Client, &m.Difficulty,
 				&m.Reward, &m.ReputationRequired, &m.ReputationGain, &m.Deadline, &m.State,
-				&m.AcceptedAtExposure, &m.AcceptedAt, &m.CreatedAt)
+				&m.AcceptedAtExposure, &m.AcceptedAt, &m.CreatedAt, &m.ToAccount)
 			return m, err
 		})
 }

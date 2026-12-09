@@ -22,6 +22,16 @@ import (
 // keeps an old key that opens nothing.
 func keyWorld(t *testing.T) *world.World {
 	t.Helper()
+	w, err := world.Load(keyFiles(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return w
+}
+
+// keyFiles are the catalogue of keyWorld.
+func keyFiles(t *testing.T) fstest.MapFS {
+	t.Helper()
 	files := testCatalogue()
 	fort := string(files["orgs/fort.yaml"].Data)
 	old := "    files:\n      - { path: /data/ledger.db, size_mb: 4, sensitive: true, content: The ledger. }\n"
@@ -60,11 +70,7 @@ servers:
     versions:
       - { version: 1, price: 1500, size_mb: 2, cpu_mhz: 0, ram_mb: 0 }
 `)}
-	w, err := world.Load(files)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return w
+	return files
 }
 
 // keySetup is an agent in keyWorld, with the engine running.

@@ -362,7 +362,7 @@ func (e *Env) bankViews(run *store.Run) []BankAccountView {
 func (e *Env) bank(ctx context.Context, c cmd) (Result, error) {
 	if len(c.args) > 0 {
 		if strings.ToLower(c.args[0]) != "hack" {
-			return errorResult("Usage: bank, or bank hack <account> <amount>"), nil
+			return errorResult("Usage: bank, or bank hack <account> <amount> [<client's account>]"), nil
 		}
 		return e.bankHack(ctx, c)
 	}

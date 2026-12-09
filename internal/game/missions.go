@@ -53,6 +53,10 @@ const (
 	// opens is its value. The contract names the administrator, not the
 	// machine: where they keep it is for the player to find out.
 	MissionDeliverKey = "DELIVER_KEY"
+	// MissionBankHack asks that money be moved out of an account a bank
+	// holds — the contract's field, the amount its value — to the client's
+	// own account, its to-account. The reward is the player's cut.
+	MissionBankHack = "BANK_HACK"
 )
 
 // trailSecurity is the least security of the servers trail contracts are
@@ -574,6 +578,12 @@ func (e *Env) drawIn(run *store.Run, dice *rand.Rand, st boardState, band diffic
 		holder, keyed *world.Server
 	}
 	var deliveries []delivery
+	// Money is moved out of an account a bank holds, in the bank's band.
+	type hack struct {
+		server  *world.Server
+		account world.Account
+	}
+	var hacks []hack
 	keyedBy := map[string][]*world.Server{}
 	for _, s := range e.World.Servers {
 		if s.Key != nil {
@@ -585,6 +595,11 @@ func (e *Env) drawIn(run *store.Run, dice *rand.Rand, st boardState, band diffic
 			s.Security < band.minSecurity || s.Security > band.maxSecurity ||
 			(st.kit != nil && !st.kit.opens(s)) {
 			continue
+		}
+		if s.Accounts != nil {
+			for _, a := range s.Accounts.List {
+				hacks = append(hacks, hack{server: s, account: a})
+			}
 		}
 		if keyed := keyedBy[s.ID]; len(keyed) > 0 {
 			for _, k := range keyed {
@@ -649,7 +664,8 @@ func (e *Env) drawIn(run *store.Run, dice *rand.Rand, st boardState, band diffic
 			}
 		}
 	}
-	if len(pool) == 0 && len(changes) == 0 && len(frames) == 0 && len(plants) == 0 && len(clears) == 0 && len(deliveries) == 0 {
+	if len(pool) == 0 && len(changes) == 0 && len(frames) == 0 && len(plants) == 0 && len(clears) == 0 &&
+		len(deliveries) == 0 && len(hacks) == 0 {
 		return store.Mission{}, false
 	}
 	var pick candidate
@@ -657,6 +673,9 @@ func (e *Env) drawIn(run *store.Run, dice *rand.Rand, st boardState, band diffic
 	var framed frame
 	var laid trail
 	var delivered delivery
+	var robbed hack
+	var amount int64
+	var toAccount string
 	switch kind {
 	case "":
 		// The dice are only asked about a kind of work when there is some of
@@ -665,11 +684,26 @@ func (e *Env) drawIn(run *store.Run, dice *rand.Rand, st boardState, band diffic
 		kind = MissionSteal
 		switch {
 		case len(deliveries) > 0 &&
-			((len(pool) == 0 && len(changes) == 0 && len(frames) == 0 && len(plants)+len(clears) == 0) || dice.IntN(4) == 0):
+			((len(pool) == 0 && len(changes) == 0 && len(frames) == 0 && len(plants)+len(clears) == 0 && len(hacks) == 0) ||
+				dice.IntN(4) == 0):
 			kind = MissionDeliverKey
 			delivered = deliveries[dice.IntN(len(deliveries))]
 			f, _ := fileAt(delivered.holder, delivered.keyed.Key.Path)
 			pick = candidate{server: delivered.holder, file: f}
+		case len(hacks) > 0 &&
+			((len(pool) == 0 && len(changes) == 0 && len(frames) == 0 && len(plants)+len(clears) == 0) || dice.IntN(4) == 0):
+			kind = MissionBankHack
+			robbed = hacks[dice.IntN(len(hacks))]
+			pick = candidate{server: robbed.server}
+			// From a third of what the account holds at the start of a day
+			// to all of it, in whole hundreds where it holds that much, to
+			// an account of the client's own.
+			amount = robbed.account.Balance
+			if h := amount / 100; h > 1 {
+				low := max(h/3, 1)
+				amount = (low + int64(dice.IntN(int(h-low+1)))) * 100
+			}
+			toAccount = fmt.Sprintf("%04d-%04d", dice.IntN(10000), dice.IntN(10000))
 		case len(plants)+len(clears) > 0 &&
 			((len(pool) == 0 && len(changes) == 0 && len(frames) == 0) || dice.IntN(4) == 0):
 			trails := plants
@@ -725,9 +759,13 @@ func (e *Env) drawIn(run *store.Run, dice *rand.Rand, st boardState, band diffic
 		value, person = delivered.keyed.ID, delivered.keyed.Key.Admin
 		clientOf = append(clientOf, delivered.keyed)
 	}
+	field := wanted.field
+	if robbed.server != nil {
+		field, value = robbed.account.Number, strconv.FormatInt(amount, 10)
+	}
 	return store.Mission{
 		RunID: run.ID, Kind: kind, Target: pick.server.ID, File: pick.file.Path,
-		Field: wanted.field, Value: value,
+		Field: field, Value: value, ToAccount: toAccount,
 		Person: person, Evidence: framed.evidence.Name,
 		Client: e.client(dice, clientOf...), Difficulty: band.name, Reward: reward,
 		ReputationRequired: band.reputationRequired, ReputationGain: band.reputationGain,
@@ -884,6 +922,8 @@ func (e *Env) missionWork(m store.Mission) string {
 		return "clear the trail of " + m.Value
 	case MissionDeliverKey:
 		return "deliver the private key of " + m.Person
+	case MissionBankHack:
+		return fmt.Sprintf("move %s from %s to %s", dollars(hackAmount(m)), m.Field, m.ToAccount)
 	}
 	return "steal " + m.File
 }
@@ -1022,6 +1062,13 @@ func (e *Env) missionAccept(ctx context.Context, c cmd, m store.Mission, all []s
 			{Text: fmt.Sprintf("  Where %s keeps it is for you to find out. %s at %s keeps the staff list.",
 				m.Person, keyed.Key.Issuer.Name, keyed.Key.Issuer.IP), Kind: KindDim},
 		}
+	}
+	if m.Kind == MissionBankHack {
+		lines = append(lines, Line{
+			Text: fmt.Sprintf("  `bank hack %s %d %s` there, with root: the money goes to the client, and the reward is your cut.",
+				m.Field, hackAmount(m), m.ToAccount),
+			Kind: KindDim,
+		})
 	}
 	if m.Kind == MissionFrame {
 		// The contract names the person, not the place: where their own
@@ -1192,6 +1239,17 @@ func (e *Env) missionDone(ctx context.Context, run *store.Run, m store.Mission, 
 		}
 		return true, "", nil
 
+	case MissionBankHack:
+		sent, err := e.sentFor(ctx, run, m)
+		if err != nil {
+			return false, "", err
+		}
+		if sent < hackAmount(m) {
+			return false, fmt.Sprintf("%s of %s has reached account %s. `bank hack %s <amount> %s` on %s, with root.",
+				dollars(sent), dollars(hackAmount(m)), m.ToAccount, m.Field, m.ToAccount, e.serverName(m.Target)), nil
+		}
+		return true, "", nil
+
 	case MissionDeliverKey:
 		files, err := e.Store.GatewayFiles(ctx, run.ID)
 		if err != nil {
@@ -1270,8 +1328,37 @@ func (e *Env) lapsed(m store.Mission) bool {
 	case MissionDeliverKey:
 		_, ok := e.keyFor(m)
 		return !ok
+	case MissionBankHack:
+		if s.Accounts == nil {
+			return true
+		}
+		_, ok := s.Accounts.Account(m.Field)
+		return !ok
 	}
 	return false
+}
+
+// hackAmount is how much a contract to move money wants moved.
+func hackAmount(m store.Mission) int64 {
+	n, _ := strconv.ParseInt(m.Value, 10, 64)
+	return n
+}
+
+// sentFor is the money the run has moved for a contract to move money since
+// it was taken on: out of the account it names, to the client's.
+func (e *Env) sentFor(ctx context.Context, run *store.Run, m store.Mission) (int64, error) {
+	transfers, err := e.Store.Transfers(ctx, run.ID)
+	if err != nil {
+		return 0, err
+	}
+	var sent int64
+	for _, t := range transfers {
+		if t.Server == m.Target && t.Account == m.Field && t.ToAccount == m.ToAccount &&
+			(m.AcceptedAt == nil || !t.MadeAt.Before(*m.AcceptedAt)) {
+			sent += t.Amount
+		}
+	}
+	return sent, nil
 }
 
 // keyFor is the server a contract to deliver a key names, while its key is
@@ -1317,6 +1404,8 @@ func (e *Env) withdraw(ctx context.Context, c cmd, m store.Mission) (Result, err
 		gone = fmt.Sprintf("nothing in the log of %s leads back to %s any more", e.serverName(m.Target), m.Value)
 	case MissionDeliverKey:
 		gone = fmt.Sprintf("%s's key is not kept where it was any more", m.Person)
+	case MissionBankHack:
+		gone = fmt.Sprintf("%s holds no account %s any more", e.serverName(m.Target), m.Field)
 	}
 	return Result{Changed: true, Lines: []Line{{
 		Text: fmt.Sprintf("The client withdrew it: %s. Nothing is held against you.", gone),

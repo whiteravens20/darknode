@@ -14,9 +14,10 @@ import (
 // Bank hacks. A bank's server holds accounts for people, listed in a file of
 // its own; with root there a player reads the list and takes money out of
 // an account with `bank hack <account> <amount>`. The money lands on the
-// player's own account, dirty. An account holds what the catalogue says at
-// the start of each day of the game's clock — wages and deposits fill it
-// again — less what the run took from it that day.
+// player's own account, dirty — or, named after the amount, on the account
+// of a client whose contract asks for it. An account holds what the
+// catalogue says at the start of each day of the game's clock — wages and
+// deposits fill it again — less what the run took from it that day.
 
 // accountsToday are what the accounts of a bank's server hold now in the
 // run: the catalogue's balances less what the run took today.
@@ -52,8 +53,8 @@ func (e *Env) accountLines(ctx context.Context, run *store.Run, s *world.Server)
 
 // bankHack takes money out of an account the bank the player is on holds.
 func (e *Env) bankHack(ctx context.Context, c cmd) (Result, error) {
-	usage := errorResult("Usage: bank hack <account> <amount>")
-	if len(c.args) != 3 {
+	usage := errorResult("Usage: bank hack <account> <amount> [<client's account>]")
+	if len(c.args) != 3 && len(c.args) != 4 {
 		return usage, nil
 	}
 	amount, err := strconv.ParseInt(c.args[2], 10, 64)
@@ -79,8 +80,28 @@ func (e *Env) bankHack(ctx context.Context, c cmd) (Result, error) {
 	if !ok {
 		return errorResult(fmt.Sprintf("%s holds no account %s. `cat %s` lists them.", target.Name, c.args[1], target.Accounts.File)), nil
 	}
+	// Money goes to somebody else's account only for a client whose
+	// contract names both accounts.
+	var contract store.Mission
+	number := 0
+	if len(c.args) == 4 {
+		missions, err := e.Store.MissionsOfRun(ctx, c.run.ID)
+		if err != nil {
+			return Result{}, err
+		}
+		for i, m := range missions {
+			if m.Kind == MissionBankHack && m.State == store.MissionAccepted && m.Target == target.ID &&
+				m.Field == account.Number && m.ToAccount == c.args[3] {
+				contract, number = m, i+1
+			}
+		}
+		if number == 0 {
+			return errorResult(fmt.Sprintf("No contract of yours sends money from %s to %s. Leave the account out, and the money comes to yours.",
+				account.Number, c.args[3])), nil
+		}
+	}
 	moved, err := e.Store.Transfer(ctx, c.run.ID, store.BankTransfer{
-		Server: target.ID, Account: account.Number, Amount: amount,
+		Server: target.ID, Account: account.Number, Amount: amount, ToAccount: contract.ToAccount,
 		Day: gameDay(e.Clock.Now(e.Now())), MadeAt: e.Now(),
 	}, account.Balance)
 	if err != nil {
@@ -99,8 +120,25 @@ func (e *Env) bankHack(ctx context.Context, c cmd) (Result, error) {
 		return Result{}, err
 	}
 	live.ArmTrace(c.p.AccountID, c.run)
+	logged := Line{Text: "  The transfer is in the bank's log, like anything you do here.", Kind: KindDim}
+	if number == 0 {
+		return Result{Changed: true, Lines: []Line{
+			{Text: fmt.Sprintf("%s moved out of %s (%s) to your own account, dirty.", dollars(amount), account.Number, account.Holder), Kind: KindOK},
+			logged,
+		}}, nil
+	}
+	sent, err := e.sentFor(ctx, c.run, contract)
+	if err != nil {
+		return Result{}, err
+	}
+	progress := fmt.Sprintf("  %s of %s has reached it.", dollars(sent), dollars(hackAmount(contract)))
+	if sent >= hackAmount(contract) {
+		progress = fmt.Sprintf("  The client has all of it: `mission submit %d`.", number)
+	}
 	return Result{Changed: true, Lines: []Line{
-		{Text: fmt.Sprintf("%s moved out of %s (%s) to your own account, dirty.", dollars(amount), account.Number, account.Holder), Kind: KindOK},
-		{Text: "  The transfer is in the bank's log, like anything you do here.", Kind: KindDim},
+		{Text: fmt.Sprintf("%s moved out of %s (%s) to %s, the account of %s.",
+			dollars(amount), account.Number, account.Holder, contract.ToAccount, contract.Client), Kind: KindOK},
+		{Text: progress, Kind: KindDim},
+		logged,
 	}}, nil
 }
