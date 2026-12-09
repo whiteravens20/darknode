@@ -211,8 +211,9 @@ func TestAHomeLineIsNoServer(t *testing.T) {
 	}
 }
 
-// TestTracesAreDealtBesideOtherWork: where a band holds nothing but a trace
-// and a bank's accounts, or a trace and a key to deliver, both are dealt.
+// TestTracesAreDealtBesideOtherWork: where a band holds nothing but a bank's
+// accounts, or a key to deliver, and the server that may be traced from or
+// taken down, every kind of that work is dealt.
 func TestTracesAreDealtBesideOtherWork(t *testing.T) {
 	deal := func(w *world.World, keep ...string) map[string]int {
 		t.Helper()
@@ -234,8 +235,9 @@ func TestTracesAreDealtBesideOtherWork(t *testing.T) {
 	banked := bankWorldWith(t, func(s string) string {
 		return strings.Replace(strings.Replace(s, "security: 2", "security: 3", 1), "sensitive: true, ", "", 1)
 	})
-	if kinds := deal(banked, "savings-main"); len(kinds) != 2 || kinds[MissionBankHack] == 0 || kinds[MissionTraceHack] == 0 {
-		t.Errorf("a band of a bank and a trace dealt %v", kinds)
+	if kinds := deal(banked, "savings-main"); len(kinds) != 3 || kinds[MissionBankHack] == 0 || kinds[MissionTraceHack] == 0 ||
+		kinds[MissionShutdown] == 0 {
+		t.Errorf("a band of a bank, a trace and a shutdown dealt %v", kinds)
 	}
 	// Ada Byrne's computer in the EASY band, and the annex with nothing
 	// sensitive on it.
@@ -247,8 +249,9 @@ func TestTracesAreDealtBesideOtherWork(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if kinds := deal(keyed, "home-pc", "fort-annex"); len(kinds) != 2 || kinds[MissionDeliverKey] == 0 || kinds[MissionTraceHack] == 0 {
-		t.Errorf("a band of a key and a trace dealt %v", kinds)
+	if kinds := deal(keyed, "home-pc", "fort-annex"); len(kinds) != 3 || kinds[MissionDeliverKey] == 0 || kinds[MissionTraceHack] == 0 ||
+		kinds[MissionShutdown] == 0 {
+		t.Errorf("a band of a key, a trace and a shutdown dealt %v", kinds)
 	}
 }
 

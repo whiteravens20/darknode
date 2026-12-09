@@ -126,6 +126,7 @@ func init() {
 		{name: "gateway", usage: "gateway [rm <path> [address]]", summary: "the files on your gateway, and deleting one", needRun: true, run: (*Env).gateway},
 		{name: "bank", usage: "bank [hack <account> <amount> [<client's account>]]", summary: "your accounts, or money taken out of somebody else's", needRun: true, run: (*Env).bank},
 		{name: "launder", usage: "launder [<amount>]", summary: "dirty money turned clean, less a fee, after a while of play", needRun: true, run: (*Env).launder},
+		{name: "shutdown", usage: "shutdown", summary: "take the server you are on down for an hour", needRun: true, needConn: true, run: (*Env).shutdown},
 		{name: "shop", usage: "shop [buy …]", summary: "the programs and hardware for sale, and buying them", needRun: true, run: (*Env).shop},
 		{name: "run", usage: "run new|<program>", summary: "start a run, or set a program to work", run: (*Env).runCmd},
 		{name: "stop", usage: "stop <program>", summary: "stop a program and free the processor", needConn: true, run: (*Env).stop},
@@ -318,15 +319,22 @@ func routeText(route []ServerView) string {
 	return fmt.Sprintf("%d relay(s): %s", len(route), strings.Join(names, " → "))
 }
 
-func (e *Env) servers(_ context.Context, c cmd) (Result, error) {
+func (e *Env) servers(ctx context.Context, c cmd) (Result, error) {
+	down, err := e.downNow(ctx, c.run)
+	if err != nil {
+		return Result{}, err
+	}
 	var rows [][]string
-	for _, k := range e.knownViews(c.run) {
+	for _, k := range e.knownViews(c.run, down) {
 		known := "not probed"
 		if p := k.Probe; p != nil {
 			known = fmt.Sprintf("%s, security %d, %s", p.Type, p.Security, p.layersText())
 		}
 		if k.Root {
 			known += fmt.Sprintf(" — you hold root here, %s of play left", FormatGameDuration(rootLeft(c.run, k.server)))
+		}
+		if k.Down != "" {
+			known += fmt.Sprintf(" — down, back in %s", k.Down)
 		}
 		rows = append(rows, []string{k.IP, k.Name, known})
 	}
@@ -425,12 +433,17 @@ func (e *Env) lookup(_ context.Context, c cmd) (Result, error) {
 	return errorResult(fmt.Sprintf("Nothing you know matches %q.", c.args[0])), nil
 }
 
-func (e *Env) probe(_ context.Context, c cmd) (Result, error) {
+func (e *Env) probe(ctx context.Context, c cmd) (Result, error) {
 	if len(c.args) != 1 {
 		return errorResult("Usage: probe <ip>, probe all, or probe stop"), nil
 	}
 	if !hasTool(c.run, probeTool) {
 		return e.missingTool(probeTool), nil
+	}
+	// A server that is down answers no probe.
+	down, err := e.downNow(ctx, c.run)
+	if err != nil {
+		return Result{}, err
 	}
 	live, err := e.live()
 	if err != nil {
@@ -454,7 +467,7 @@ func (e *Env) probe(_ context.Context, c cmd) (Result, error) {
 		var servers []*world.Server
 		for _, s := range e.World.Servers {
 			for _, k := range c.run.Known {
-				if k.Server == s.ID && !k.Probed {
+				if k.Server == s.ID && !k.Probed && down[s.ID] <= 0 {
 					servers = append(servers, s)
 				}
 			}
@@ -474,6 +487,9 @@ func (e *Env) probe(_ context.Context, c cmd) (Result, error) {
 	s, out := e.knownServer(c.run, c.args[0])
 	if s == nil {
 		return out, nil
+	}
+	if left := down[s.ID]; left > 0 {
+		return downAnswer(s, left), nil
 	}
 	if err := live.StartProbe(c.p.AccountID, c.run.ID, []*world.Server{s}); errors.Is(err, ErrProbeBusy) {
 		return e.probeBusy(live, c.p.AccountID), nil
@@ -573,6 +589,17 @@ func (e *Env) connect(ctx context.Context, c cmd) (Result, error) {
 	target, out := e.knownServer(c.run, c.args[0])
 	if target == nil {
 		return out, nil
+	}
+	// A server that is down answers nothing, and a route through one
+	// carries nothing.
+	down, err := e.downNow(ctx, c.run)
+	if err != nil {
+		return Result{}, err
+	}
+	for _, s := range append(live.Route(c.p.AccountID), target) {
+		if left := down[s.ID]; left > 0 {
+			return downAnswer(s, left), nil
+		}
 	}
 	conn, err := live.Connect(c.p.AccountID, target, c.run)
 	if err == nil && target.Encryption {

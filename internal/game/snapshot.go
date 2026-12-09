@@ -162,6 +162,9 @@ type KnownView struct {
 	// 100: the map shows the servers the run knows, and only those.
 	X float64 `json:"x"`
 	Y float64 `json:"y"`
+	// Down is how long the server is down yet, in the game's time, or empty
+	// while it is up.
+	Down string `json:"down,omitempty"`
 	// server is the server's id, for the terminal's own use.
 	server string
 }
@@ -201,7 +204,7 @@ func (p *ProbeView) layersText() string {
 // knownViews are the servers the run has the address of. The `servers` list
 // is written from the same views, so the terminal and the panel never tell a
 // server differently.
-func (e *Env) knownViews(r *store.Run) []KnownView {
+func (e *Env) knownViews(r *store.Run, down map[string]int64) []KnownView {
 	out := make([]KnownView, 0, len(r.Known))
 	for _, k := range r.Known {
 		s, ok := e.World.ServerByID(k.Server)
@@ -214,6 +217,9 @@ func (e *Env) knownViews(r *store.Run) []KnownView {
 		}
 		if k.Probed {
 			v.Probe = probeView(s)
+		}
+		if left := down[s.ID]; left > 0 {
+			v.Down = FormatGameDuration(left)
 		}
 		out = append(out, v)
 	}
@@ -405,7 +411,6 @@ func (e *Env) RunState(ctx context.Context, p Player) (*RunView, error) {
 			StorageMB: r.Gateway.StorageMB, NICCount: r.Gateway.NICCount, Security: r.Gateway.Security,
 		},
 		Software:  []SoftwareView{},
-		Known:     e.knownViews(r),
 		Accounts:  e.bankViews(r),
 		Shop:      e.shopViews(r),
 		Upgrades:  e.upgradeViews(r),
@@ -414,6 +419,11 @@ func (e *Env) RunState(ctx context.Context, p Player) (*RunView, error) {
 	if v.GatewayFiles, err = e.gatewayFileViews(ctx, r); err != nil {
 		return nil, err
 	}
+	down, err := e.downNow(ctx, r)
+	if err != nil {
+		return nil, err
+	}
+	v.Known = e.knownViews(r, down)
 	if v.Money, err = e.moneyView(ctx, r); err != nil {
 		return nil, err
 	}

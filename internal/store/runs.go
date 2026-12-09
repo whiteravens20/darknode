@@ -904,6 +904,31 @@ func (s *Store) Transfers(ctx context.Context, runID int64) ([]BankTransfer, err
 		})
 }
 
+// Shutdown is a server the run took down, and the run's play time from which
+// it is down and at which it is back.
+type Shutdown struct {
+	Server     string
+	MadeAt     time.Time
+	Down, Back int64
+}
+
+// ShutDown writes down that the run took a server down.
+func (s *Store) ShutDown(ctx context.Context, runID int64, d Shutdown) error {
+	_, err := s.pool.Exec(ctx, `INSERT INTO run_shutdown (run_id, server, made_at, down, back)
+		VALUES ($1, $2, $3, $4, $5)`, runID, d.Server, d.MadeAt, d.Down, d.Back)
+	return err
+}
+
+// Shutdowns returns the servers the run took down, oldest first.
+func (s *Store) Shutdowns(ctx context.Context, runID int64) ([]Shutdown, error) {
+	return collect(ctx, s, `SELECT server, made_at, down, back FROM run_shutdown
+		WHERE run_id = $1 ORDER BY id`, runID, func(row pgx.CollectableRow) (Shutdown, error) {
+		var d Shutdown
+		err := row.Scan(&d.Server, &d.MadeAt, &d.Down, &d.Back)
+		return d, err
+	})
+}
+
 // Laundering is dirty money on its way back clean.
 type Laundering struct {
 	ID    int64

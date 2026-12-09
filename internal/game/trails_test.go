@@ -150,7 +150,7 @@ func TestTrailWorkIsOfferedFromMediumUp(t *testing.T) {
 		if !ok {
 			t.Fatalf("seed %d: no MEDIUM work at all", seed)
 		}
-		if m.Kind == MissionTraceHack {
+		if m.Kind == MissionTraceHack || m.Kind == MissionShutdown {
 			continue // the other work MEDIUM servers carry
 		}
 		if m.Kind != MissionPlantTrail || m.Target != "home-bank" {

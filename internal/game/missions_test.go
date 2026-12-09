@@ -72,6 +72,13 @@ func TestTheBoardDrawsWorkFromTheCatalogue(t *testing.T) {
 			t.Errorf("two contracts point at %s at once", m.Target)
 		}
 		seen[m.Target] = true
+		// Taking a server down is work on the server, not on a file.
+		if m.Kind == MissionShutdown {
+			if m.File != "" {
+				t.Errorf("contract %d takes a server down and names %q", m.ID, m.File)
+			}
+			continue
+		}
 		// A trace is work on the catalogue's servers, not on a file: the
 		// way it names runs through servers of the world, and ends where
 		// none answers.

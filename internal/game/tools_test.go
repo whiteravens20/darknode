@@ -775,7 +775,7 @@ func TestRootLapsesAfterADayOfPlay(t *testing.T) {
 	}
 	listed := func() bool {
 		t.Helper()
-		for _, k := range env.knownViews(mustRun(t, env, account)) {
+		for _, k := range env.knownViews(mustRun(t, env, account), nil) {
 			if k.server == relay.ID {
 				return k.Root
 			}

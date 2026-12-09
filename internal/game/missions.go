@@ -61,6 +61,9 @@ const (
 	// moment came from in the end: an address no server answers on, its
 	// value, never shown. The servers they came through are its route.
 	MissionTraceHack = "TRACE_HACK"
+	// MissionShutdown asks that the target be taken down for an hour of the
+	// game's clock.
+	MissionShutdown = "DENIAL_OF_SERVICE"
 )
 
 // trailSecurity is the least security of the servers trail contracts are
@@ -294,6 +297,14 @@ func (e *Env) fillBoard(ctx context.Context, run *store.Run) ([]store.Mission, b
 			st.taken[m.Target] = true
 		}
 	}
+	// Nothing is offered on a server that is down: it answers nothing.
+	down, err := e.downNow(ctx, run)
+	if err != nil {
+		return nil, false, err
+	}
+	for id := range down {
+		st.taken[id] = true
+	}
 	// Nothing is offered on a file this run has already destroyed: it is not
 	// there to take or to destroy again.
 	if st.gone, err = e.Store.GoneFiles(ctx, run.ID, BackupAfter); err != nil {
@@ -372,6 +383,9 @@ func (e *Env) fillBoard(ctx context.Context, run *store.Run) ([]store.Mission, b
 			if m.State == store.MissionAccepted && !e.lapsed(m) {
 				safe.taken[m.Target] = true
 			}
+		}
+		for id := range down {
+			safe.taken[id] = true
 		}
 		dice := rand.New(rand.NewPCG(uint64(run.ID), uint64(len(missions)+len(fresh)+1)))
 		if m, ok := e.drawWorkable(run, dice, safe, k); ok {
@@ -606,12 +620,14 @@ func (e *Env) drawIn(run *store.Run, dice *rand.Rand, st boardState, band diffic
 	var ways []*world.Server
 	if hops > 0 {
 		for _, s := range e.World.Servers {
-			if tracedAt(s) && s.Security <= band.maxSecurity && (st.kit == nil || st.kit.opens(s)) {
+			if forHire(s) && s.Security <= band.maxSecurity && (st.kit == nil || st.kit.opens(s)) {
 				ways = append(ways, s)
 			}
 		}
 	}
 	var traces []*world.Server
+	// A server is taken down from the EASY band up.
+	var shutdowns []*world.Server
 	keyedBy := map[string][]*world.Server{}
 	for _, s := range e.World.Servers {
 		if s.Key != nil {
@@ -624,7 +640,10 @@ func (e *Env) drawIn(run *store.Run, dice *rand.Rand, st boardState, band diffic
 			(st.kit != nil && !st.kit.opens(s)) {
 			continue
 		}
-		if hops > 0 && tracedAt(s) {
+		if band.name != difficulties[0].name && forHire(s) {
+			shutdowns = append(shutdowns, s)
+		}
+		if hops > 0 && forHire(s) {
 			others := len(ways)
 			if slices.Contains(ways, s) {
 				others--
@@ -702,7 +721,7 @@ func (e *Env) drawIn(run *store.Run, dice *rand.Rand, st boardState, band diffic
 		}
 	}
 	if len(pool) == 0 && len(changes) == 0 && len(frames) == 0 && len(plants) == 0 && len(clears) == 0 &&
-		len(deliveries) == 0 && len(hacks) == 0 && len(traces) == 0 {
+		len(deliveries) == 0 && len(hacks) == 0 && len(traces) == 0 && len(shutdowns) == 0 {
 		return store.Mission{}, false
 	}
 	var pick candidate
@@ -726,14 +745,14 @@ func (e *Env) drawIn(run *store.Run, dice *rand.Rand, st boardState, band diffic
 		switch {
 		case len(deliveries) > 0 &&
 			((len(pool) == 0 && len(changes) == 0 && len(frames) == 0 && len(plants)+len(clears) == 0 && len(hacks) == 0 &&
-				len(traces) == 0) || dice.IntN(4) == 0):
+				len(traces) == 0 && len(shutdowns) == 0) || dice.IntN(4) == 0):
 			kind = MissionDeliverKey
 			delivered = deliveries[dice.IntN(len(deliveries))]
 			f, _ := fileAt(delivered.holder, delivered.keyed.Key.Path)
 			pick = candidate{server: delivered.holder, file: f}
 		case len(hacks) > 0 &&
-			((len(pool) == 0 && len(changes) == 0 && len(frames) == 0 && len(plants)+len(clears) == 0 && len(traces) == 0) ||
-				dice.IntN(4) == 0):
+			((len(pool) == 0 && len(changes) == 0 && len(frames) == 0 && len(plants)+len(clears) == 0 && len(traces) == 0 &&
+				len(shutdowns) == 0) || dice.IntN(4) == 0):
 			kind = MissionBankHack
 			robbed = hacks[dice.IntN(len(hacks))]
 			pick = candidate{server: robbed.server}
@@ -747,7 +766,8 @@ func (e *Env) drawIn(run *store.Run, dice *rand.Rand, st boardState, band diffic
 			}
 			toAccount = fmt.Sprintf("%04d-%04d", dice.IntN(10000), dice.IntN(10000))
 		case len(traces) > 0 &&
-			((len(pool) == 0 && len(changes) == 0 && len(frames) == 0 && len(plants)+len(clears) == 0) || dice.IntN(4) == 0):
+			((len(pool) == 0 && len(changes) == 0 && len(frames) == 0 && len(plants)+len(clears) == 0 && len(shutdowns) == 0) ||
+				dice.IntN(4) == 0):
 			kind = MissionTraceHack
 			traced = traces[dice.IntN(len(traces))]
 			pick = candidate{server: traced}
@@ -760,6 +780,10 @@ func (e *Env) drawIn(run *store.Run, dice *rand.Rand, st boardState, band diffic
 			// ago.
 			at := e.Clock.Now(e.Now()).Add(-time.Duration(120+dice.IntN(46*60)) * time.Minute).Truncate(time.Second)
 			moment = &at
+		case len(shutdowns) > 0 &&
+			((len(pool) == 0 && len(changes) == 0 && len(frames) == 0 && len(plants)+len(clears) == 0) || dice.IntN(4) == 0):
+			kind = MissionShutdown
+			pick = candidate{server: shutdowns[dice.IntN(len(shutdowns))]}
 		case len(plants)+len(clears) > 0 &&
 			((len(pool) == 0 && len(changes) == 0 && len(frames) == 0) || dice.IntN(4) == 0):
 			trails := plants
@@ -987,6 +1011,8 @@ func (e *Env) missionWork(m store.Mission) string {
 		if m.Moment != nil {
 			return "trace who broke in at " + FormatWorldTime(*m.Moment)
 		}
+	case MissionShutdown:
+		return "take it down for an hour"
 	}
 	return "steal " + m.File
 }
@@ -1126,6 +1152,13 @@ func (e *Env) missionAccept(ctx context.Context, c cmd, m store.Mission, all []s
 			{Text: fmt.Sprintf("  Where %s keeps it is for you to find out. %s at %s keeps the staff list.",
 				m.Person, keyed.Key.Issuer.Name, keyed.Key.Issuer.IP), Kind: KindDim},
 		}
+	}
+	if m.Kind == MissionShutdown {
+		number := slices.IndexFunc(all, func(x store.Mission) bool { return x.ID == m.ID }) + 1
+		lines = append(lines, Line{
+			Text: fmt.Sprintf("  With root there, `shutdown` takes it down. Hand it in once it has been down an hour: `mission submit %d`.", number),
+			Kind: KindDim,
+		})
 	}
 	if m.Kind == MissionTraceHack {
 		number := slices.IndexFunc(all, func(x store.Mission) bool { return x.ID == m.ID }) + 1
@@ -1339,6 +1372,28 @@ func (e *Env) missionDone(ctx context.Context, run *store.Run, m store.Mission, 
 
 	case MissionTraceHack:
 		return false, fmt.Sprintf("Hand it in with the address they came from in the end: `mission submit %d <address>`.", number), nil
+
+	case MissionShutdown:
+		// Down since the contract was taken on, and for the whole hour.
+		list, err := e.Store.Shutdowns(ctx, run.ID)
+		if err != nil {
+			return false, "", err
+		}
+		var since *store.Shutdown
+		for i, d := range list {
+			if d.Server != m.Target || (m.AcceptedAt != nil && d.MadeAt.Before(*m.AcceptedAt)) {
+				continue
+			}
+			if run.ExposureSeconds >= d.Back {
+				return true, "", nil
+			}
+			since = &list[i]
+		}
+		if since == nil {
+			return false, fmt.Sprintf("%s has not gone down since you took the contract on. `shutdown` there, with root.", e.serverName(m.Target)), nil
+		}
+		return false, fmt.Sprintf("%s is down, and the client wants it down a whole hour: back in %s of play.",
+			e.serverName(m.Target), FormatGameDuration(since.Back-run.ExposureSeconds)), nil
 
 	case MissionBankHack:
 		sent, err := e.sentFor(ctx, run, m)

@@ -26,6 +26,7 @@ const (
 	ActionPlant    = "PLANT"
 	ActionDecrypt  = "DECRYPT"
 	ActionTransfer = "TRANSFER"
+	ActionShutdown = "SHUTDOWN"
 )
 
 // logWiper is the program that clears a log, and its version decides how

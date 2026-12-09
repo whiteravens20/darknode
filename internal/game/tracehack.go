@@ -36,10 +36,10 @@ const (
 	traceNoise = 35 * time.Minute
 )
 
-// tracedAt reports whether a server may be on the way of a traced visitor,
-// or broken into by one: not a public service, nor the practice machine,
-// nor anybody's home computer.
-func tracedAt(s *world.Server) bool {
+// forHire reports whether a contract may name a server — as the one a
+// visitor broke into or came through, or the one to take down: not a public
+// service, nor the practice machine, nor anybody's home computer.
+func forHire(s *world.Server) bool {
 	t := s.Type()
 	return !t.Public() && t != world.TypeDarkNodeTest && t != world.TypeLANHost
 }
