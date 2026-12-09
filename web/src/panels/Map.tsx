@@ -38,6 +38,111 @@ function onScreen({ x, y }: Point, { w, h }: Size): Point {
   return { x: (w - 100 * scale) / 2 + x * scale, y: (h - 100 * scale) / 2 + y * scale };
 }
 
+/** Anchor is which end of a name stands at the point it is written at. */
+type Anchor = 'start' | 'middle' | 'end';
+
+/** Name is where a name is written on the map: its baseline, in the world's units. */
+interface Name {
+  x: number;
+  y: number;
+  anchor: Anchor;
+}
+
+/** Box is a stretch of the map, in the world's units. */
+interface Box {
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+}
+
+/**
+ * LETTER is about how wide a letter of a name on the map is, for the size it
+ * is written in: a little more than most of them, so that a name is not
+ * thought clear of something it touches.
+ */
+const LETTER = 0.55;
+
+/**
+ * boxOf is about where a name written on the map lies. The map does not
+ * measure what it writes: its letters are near enough one width.
+ */
+function boxOf(text: string, at: Name, font: number): Box {
+  const w = text.length * font * LETTER;
+  const x0 = at.anchor === 'start' ? at.x : at.anchor === 'end' ? at.x - w : at.x - w / 2;
+  return { x0, x1: x0 + w, y0: at.y - font * 0.8, y1: at.y + font * 0.25 };
+}
+
+/** around is the stretch of the map within reach of a point. */
+function around({ x, y }: Point, reach: number): Box {
+  return { x0: x - reach, x1: x + reach, y0: y - reach, y1: y + reach };
+}
+
+function meets(a: Box, b: Box): boolean {
+  return a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1;
+}
+
+/**
+ * cheaper compares two costs, the first number weighing most; where they
+ * are the same, the one already chosen stays.
+ */
+function cheaper(a: number[], b: number[]): boolean {
+  const at = a.findIndex((value, k) => value !== b[k]);
+  return at >= 0 && (a[at] ?? 0) < (b[at] ?? 0);
+}
+
+/**
+ * layNames finds where the names on the map go. A server is named over its
+ * dot, or where that would cover the gateway, another name or a dot, under
+ * it, to its right or to its left — whichever covers least, the gateway
+ * counting most. The gateway's own name goes on its right, its left, under or
+ * over it, whichever covers no server's name or dot, and its right where
+ * every side does. The server connected to is named first. px is a pixel in
+ * the world's units.
+ */
+function layNames(gateway: Point, servers: KnownServer[], named: KnownServer[], px: number) {
+  const font = 12 * px;
+  const gap = 1.5 + 5 * px;
+  const square = around(gateway, 1.9);
+  const written: Box[] = [];
+  const names = named.map((server) => {
+    const over: Name = {
+      x: server.x,
+      y: server.y - gap,
+      anchor: server.x > 70 ? 'end' : server.x < 30 ? 'start' : 'middle',
+    };
+    const spots: Name[] = [
+      over,
+      { ...over, y: server.y + gap + font * 0.8 },
+      { x: server.x + gap, y: server.y + font * 0.3, anchor: 'start' },
+      { x: server.x - gap, y: server.y + font * 0.3, anchor: 'end' },
+    ];
+    const dots = servers.filter((s) => s.ip !== server.ip).map((s) => around(s, 1.2));
+    const cost = (at: Name) => {
+      const box = boxOf(server.name, at, font);
+      return [
+        meets(box, square) ? 1 : 0,
+        written.filter((b) => meets(box, b)).length,
+        dots.filter((b) => meets(box, b)).length,
+      ];
+    };
+    const at = spots.reduce((best, spot) => (cheaper(cost(spot), cost(best)) ? spot : best));
+    written.push(boxOf(server.name, at, font));
+    return { server, at };
+  });
+  const taken = [...written, ...servers.map((s) => around(s, 1.2))];
+  const right: Name = { x: gateway.x + 1.4 + 6 * px, y: gateway.y + 4 * px, anchor: 'start' };
+  const sides: Name[] = [
+    right,
+    { x: gateway.x - 1.4 - 6 * px, y: gateway.y + 4 * px, anchor: 'end' },
+    { x: gateway.x, y: gateway.y + 2.4 + 4 * px + font * 0.8, anchor: 'middle' },
+    { x: gateway.x, y: gateway.y - 2.4 - 4 * px, anchor: 'middle' },
+  ];
+  const own =
+    sides.find((at) => !taken.some((box) => meets(boxOf('Gateway', at, font), box))) ?? right;
+  return { names, gateway: own };
+}
+
 /**
  * MapPane draws the servers the run knows where the world puts them, the
  * route the next connection takes, and the connection when one is up. It
@@ -95,6 +200,17 @@ export function MapPane({
   // A pixel in the world's units: what is written on the map keeps its size
   // on the screen, however large the map is drawn.
   const px = size ? 100 / Math.max(1, Math.min(size.w, size.h)) : 0.4;
+  // The server pointed at and the one connected to are named on the map.
+  const laid = layNames(
+    gateway,
+    run.known,
+    run.known
+      .filter((s) => s.ip === pointed || s.ip === connection?.target.ip)
+      .sort(
+        (a, b) => Number(b.ip === connection?.target.ip) - Number(a.ip === connection?.target.ip),
+      ),
+    px,
+  );
 
   return (
     <section
@@ -179,8 +295,9 @@ export function MapPane({
               className="fill-emerald-400"
             />
             <text
-              x={gateway.x + 1.4 + 6 * px}
-              y={gateway.y + 4 * px}
+              x={laid.gateway.x}
+              y={laid.gateway.y}
+              textAnchor={laid.gateway.anchor}
               fontSize={12 * px}
               fontWeight={500}
               strokeWidth={3 * px}
@@ -210,25 +327,23 @@ export function MapPane({
               hides under a dot drawn after it, and a dot is only its circle.
               The card of a picked server says its name, so only the server
               pointed at and the one connected to are named on the map. */}
-          {run.known
-            .filter((s) => s.ip === pointed || s.ip === connection?.target.ip)
-            .map((server) => (
-              <text
-                key={server.ip}
-                x={server.x}
-                y={server.y - 1.5 - 5 * px}
-                fontSize={12 * px}
-                fontWeight={500}
-                strokeWidth={3 * px}
-                strokeLinejoin="round"
-                paintOrder="stroke"
-                textAnchor={server.x > 70 ? 'end' : server.x < 30 ? 'start' : 'middle'}
-                pointerEvents="none"
-                className="fill-neutral-100 stroke-neutral-950"
-              >
-                {server.name}
-              </text>
-            ))}
+          {laid.names.map(({ server, at }) => (
+            <text
+              key={server.ip}
+              x={at.x}
+              y={at.y}
+              fontSize={12 * px}
+              fontWeight={500}
+              strokeWidth={3 * px}
+              strokeLinejoin="round"
+              paintOrder="stroke"
+              textAnchor={at.anchor}
+              pointerEvents="none"
+              className="fill-neutral-100 stroke-neutral-950"
+            >
+              {server.name}
+            </text>
+          ))}
         </svg>
         {selected && size && (
           <Card
@@ -308,10 +423,6 @@ function place(dot: Point, card: Size, size: Size, servers: Point[], clear: Poin
     under(spot, clear),
     Math.hypot(spot.x + card.w / 2 - dot.x, spot.y + card.h / 2 - dot.y),
   ];
-  const cheaper = (a: number[], b: number[]) => {
-    const at = a.findIndex((value, k) => value !== b[k]);
-    return at >= 0 && (a[at] ?? 0) < (b[at] ?? 0);
-  };
   return spots.reduce((best, spot) => (cheaper(cost(spot), cost(best)) ? spot : best));
 }
 
