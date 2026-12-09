@@ -327,6 +327,8 @@ export interface RunState {
 export interface Contract {
   /** number is the contract's number for `mission accept <#>` and the rest. */
   number: number;
+  /** kind is the kind of work, for a contract that is the player's: a TRACE_HACK is handed in with the address the visitor came from. */
+  kind?: string;
   work: string;
   target: string;
   reward: number;

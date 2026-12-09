@@ -421,7 +421,10 @@ func (e *Env) refillBoard(ctx context.Context, account int64) error {
 // it asks — and the address and the time left come with taking it on.
 type ContractView struct {
 	// Number is the contract's number for `mission accept <#>` and the rest.
-	Number     int    `json:"number"`
+	Number int `json:"number"`
+	// Kind is the kind of work, for a contract that is the player's: one to
+	// trace somebody is handed in with the address they came from.
+	Kind       string `json:"kind,omitempty"`
 	Work       string `json:"work"`
 	Target     string `json:"target"`
 	Reward     int64  `json:"reward"`
@@ -481,7 +484,7 @@ func (e *Env) contractViews(ctx context.Context, run *store.Run, missions []stor
 		case store.MissionAvailable:
 			offered = append(offered, v)
 		case store.MissionAccepted:
-			v.Yours = true
+			v.Yours, v.Kind = true, m.Kind
 			if s, ok := e.World.ServerByID(m.Target); ok {
 				v.Address = s.IP.String()
 			}

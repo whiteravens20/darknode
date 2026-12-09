@@ -4,6 +4,7 @@ package game
 
 import (
 	"context"
+	"encoding/json"
 	"math/rand/v2"
 	"slices"
 	"strings"
@@ -274,6 +275,16 @@ func TestATraceIsFollowedThroughTheLogs(t *testing.T) {
 	if out := say(t, env, p, ctx, "mission submit 1"); !strings.Contains(out,
 		"Hand it in with the address they came from in the end: `mission submit 1 <address>`.") {
 		t.Errorf("handing it in without an address:\n%s", out)
+	}
+	// The panel is told it is a trace, and nothing of where it ends.
+	if v, err := env.RunState(ctx, p); err != nil || len(v.Contracts) == 0 {
+		t.Fatalf("no contracts in the panel (%v)", err)
+	} else {
+		shown, _ := json.Marshal(v.Contracts)
+		if !slices.ContainsFunc(v.Contracts, func(c ContractView) bool { return c.Number == 1 && c.Kind == MissionTraceHack }) ||
+			strings.Contains(string(shown), "198.51.100.77") {
+			t.Errorf("the panel is given %s", shown)
+		}
 	}
 	if out := say(t, env, p, ctx, "mission submit 1 nowhere"); !strings.Contains(out, `"nowhere" is not an address.`) {
 		t.Errorf("handing it in with something that is not an address:\n%s", out)

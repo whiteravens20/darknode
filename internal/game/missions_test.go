@@ -602,8 +602,8 @@ func TestThePanelSeesTheBoardMissionsWouldShow(t *testing.T) {
 
 // TestAnOfferSaysOnlyWhatTheBoardPrints: an offer goes out with what the
 // board prints of it — the work, the target's name, the pay and the
-// reputation it asks — and the address and the time left only once the
-// contract is the player's.
+// reputation it asks — and the address, the time left and the kind of work
+// only once the contract is the player's.
 func TestAnOfferSaysOnlyWhatTheBoardPrints(t *testing.T) {
 	env, p, ctx := start(t)
 	say(t, env, p, ctx, "missions")
@@ -639,7 +639,7 @@ func TestAnOfferSaysOnlyWhatTheBoardPrints(t *testing.T) {
 		}
 		want := []string{"number", "reputation", "reward", "target", "work", "yours"}
 		if c.Yours {
-			want = []string{"address", "left", "number", "reputation", "reward", "target", "work", "yours"}
+			want = []string{"address", "kind", "left", "number", "reputation", "reward", "target", "work", "yours"}
 		}
 		got := slices.Sorted(maps.Keys(keys))
 		if !slices.Equal(got, want) {
