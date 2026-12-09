@@ -1,0 +1,90 @@
+# The national criminal index: every conviction for a crime the state
+# prosecutes itself, wherever in the country it was handed down. Better
+# defended than any police force, and put back each night from an archive
+# of its own, a step less defended, which the index's own files name. No
+# agent starts with either address: a contract that wants a record cleared
+# comes with the index's.
+
+id: national-index
+name: National Criminal Index
+type: CRIMINAL_DATABASE
+faction: GOVERNMENT
+location: { x: 86, y: 18 }
+servers:
+  - id: national-index
+    name: National Criminal Index
+    ip: 172.16.41.1
+    security: 7
+    encryption: true
+    proxy: true
+    firewall: true
+    monitor: true
+    # A file of each day's business, the same for everybody, kept for a
+    # week of the game's clock.
+    daily:
+      - path: /index/entries-{date}.log
+        size_mb: 3
+        sensitive: true
+        content: |
+          Convictions entered on {date}, by court, with the clerk who
+          entered each one.
+    files:
+      - path: /pub/notice.txt
+        size_mb: 1
+        content: |
+          National Criminal Index. Entries are made by the courts and
+          removed by them. Any other change to the index is an offence
+          against it, and is entered in it.
+      - path: /index/criminal.db
+        size_mb: 40
+        sensitive: true
+        content: Every conviction for a crime the state prosecutes, and who it is against.
+      - path: /etc/replication.cfg
+        size_mb: 1
+        content: |
+          The index is restored nightly from the archive copy; manual edits
+          do not persist. Archive: National Criminal Index, Archive.
+        reveals: [national-index-archive]
+      - path: /home/mbeck/audit.txt
+        size_mb: 1
+        content: |
+          Quarterly audit: entries checked against the courts' own registers,
+          none out of place. Next audit in March.
+    criminal:
+      file: /index/criminal.db
+      backup: { server: national-index-archive, file: /archive/criminal.db }
+      list:
+        - person: Viktor Haldane
+          entries: ['2041-10 armed robbery', '2046-04 conspiracy']
+        - person: Mira Castell
+          entries: ['2045-02 embezzlement']
+        - person: Dorian Fell
+          entries: ['2043-06 extortion', '2047-09 money laundering']
+        - person: Ruth Kaplan
+          entries: ['2044-12 smuggling']
+        - person: Teodor Ilic
+          entries: ['2042-01 arson', '2046-11 insurance fraud']
+  - id: national-index-archive
+    name: National Criminal Index, Archive
+    ip: 172.16.41.9
+    security: 6
+    proxy: true
+    firewall: true
+    location: { x: 93, y: 27 }
+    daily:
+      - path: /archive/restore-{date}.log
+        size_mb: 1
+        sensitive: true
+        content: |
+          The restore of {date}: the index checked against this copy, entry
+          by entry, and what was put back.
+    files:
+      - path: /archive/criminal.db
+        size_mb: 40
+        sensitive: true
+        content: The copy the index is put back from each night.
+      - path: /etc/restore.cfg
+        size_mb: 1
+        content: |
+          Restore target: National Criminal Index, nightly. This copy is the
+          one that counts.

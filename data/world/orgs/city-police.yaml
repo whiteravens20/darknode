@@ -1,0 +1,89 @@
+# The city police's records terminal: everybody the city has convicted, and
+# what of. Each night it is put back from the force's own archive, a step
+# less defended, which the terminal's own files name, so a record cleared on
+# the terminal alone is back the next day. No agent starts with either
+# address: a contract that wants a record cleared comes with the terminal's.
+
+id: city-police
+name: City Police
+type: CRIMINAL_DATABASE
+faction: GOVERNMENT
+location: { x: 84, y: 58 }
+servers:
+  - id: city-police-records
+    name: City Police, Records
+    ip: 172.16.40.1
+    security: 5
+    firewall: true
+    monitor: true
+    # A file of each day's business, the same for everybody, kept for a
+    # week of the game's clock.
+    daily:
+      - path: /records/bookings-{date}.log
+        size_mb: 2
+        sensitive: true
+        content: |
+          Arrests booked on {date}: who was brought in, by which officer,
+          and what they were charged with.
+    files:
+      - path: /pub/notice.txt
+        size_mb: 1
+        content: |
+          City Police. A record is corrected by a court order served at the
+          front desk, and in no other way. The records terminal answers to
+          the desk sergeant.
+      - path: /records/criminal.db
+        size_mb: 12
+        sensitive: true
+        content: Everybody the city has convicted, and what of.
+      - path: /sys/backup.cfg
+        size_mb: 1
+        content: |
+          Nightly restore, 04:00: the records are put back from the archive,
+          so that nothing changed by hand survives the night. Archive server:
+          City Police, Archive.
+        reveals: [city-police-archive]
+      - path: /home/okafor/shift.txt
+        size_mb: 1
+        content: |
+          Desk, nights this week. Two corrections came in with court orders;
+          both entered, both signed off by the sergeant.
+    criminal:
+      file: /records/criminal.db
+      backup: { server: city-police-archive, file: /backup/criminal.db }
+      list:
+        - person: Marek Dunmore
+          entries: ['2046-05 burglary', '2048-02 receiving stolen goods']
+        - person: Lena Quist
+          entries: ['2047-11 fraud']
+        - person: Joss Hartley
+          entries: ['2045-08 assault', '2047-01 assault', '2048-09 affray']
+        - person: Priya Okonjo
+          entries: ['2048-06 possession of stolen data']
+        - person: Nils Corrigan
+          entries: ['2044-03 theft of a vehicle']
+        - person: Sara Whitlock
+          entries: ['2047-07 forgery', '2048-12 forgery']
+  - id: city-police-archive
+    name: City Police, Archive
+    ip: 172.16.40.7
+    security: 4
+    firewall: true
+    location: { x: 90, y: 68 }
+    daily:
+      - path: /backup/restore-{date}.log
+        size_mb: 1
+        sensitive: true
+        content: |
+          The restore of {date}: every record on the terminal checked against
+          the archive, and what was put back.
+    files:
+      - path: /backup/criminal.db
+        size_mb: 12
+        sensitive: true
+        content: The copy the records terminal is put back from each night.
+      - path: /sys/restore.cfg
+        size_mb: 1
+        content: |
+          Restore target: City Police, Records, nightly at 04:00. This copy
+          is the one that counts.

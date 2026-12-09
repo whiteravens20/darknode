@@ -270,3 +270,34 @@ func TestTheShippedBankAccountsAreMediumWork(t *testing.T) {
 		t.Errorf("the shipped accounts hold $%d a day in all, want about $15,000", total)
 	}
 }
+
+// TestTheShippedRecordsAreMediumAndHardWork: in the world that ships, the
+// criminal records are kept on a server of the MEDIUM band and on one of the
+// HARD band, each backed up to a server of its own organisation a step less
+// defended, which a file of the records server gives the address of.
+func TestTheShippedRecordsAreMediumAndHardWork(t *testing.T) {
+	w, err := world.Load(os.DirFS("../../data/world"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	bands := map[string]int{}
+	for _, s := range w.Servers {
+		if s.Criminal == nil {
+			continue
+		}
+		for _, d := range difficulties {
+			if s.Security >= d.minSecurity && s.Security <= d.maxSecurity {
+				bands[d.name]++
+			}
+		}
+		if b := s.Criminal.Backup; b.Security != s.Security-1 {
+			t.Errorf("%s at security %d is backed up to %s at %d, want a step less", s.ID, s.Security, b.ID, b.Security)
+		}
+		if !slices.ContainsFunc(s.Files, func(f world.File) bool { return slices.Contains(f.Reveals, s.Criminal.Backup) }) {
+			t.Errorf("no file of %s gives the address of its backup, %s", s.ID, s.Criminal.Backup.ID)
+		}
+	}
+	if len(bands) != 2 || bands["MEDIUM"] != 1 || bands["HARD"] != 1 {
+		t.Errorf("records are kept in the bands %v, want one MEDIUM and one HARD", bands)
+	}
+}
