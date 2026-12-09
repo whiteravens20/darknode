@@ -16,15 +16,16 @@ import (
 // down where the traffic came from; the target writes down the connection and
 // each privileged act after it.
 const (
-	ActionRelay   = "RELAY"
-	ActionConnect = "CONNECT"
-	ActionRoot    = "ROOT"
-	ActionRead    = "READ"
-	ActionCopy    = "COPY"
-	ActionDelete  = "DELETE"
-	ActionEdit    = "EDIT"
-	ActionPlant   = "PLANT"
-	ActionDecrypt = "DECRYPT"
+	ActionRelay    = "RELAY"
+	ActionConnect  = "CONNECT"
+	ActionRoot     = "ROOT"
+	ActionRead     = "READ"
+	ActionCopy     = "COPY"
+	ActionDelete   = "DELETE"
+	ActionEdit     = "EDIT"
+	ActionPlant    = "PLANT"
+	ActionDecrypt  = "DECRYPT"
+	ActionTransfer = "TRANSFER"
 )
 
 // logWiper is the program that clears a log, and its version decides how

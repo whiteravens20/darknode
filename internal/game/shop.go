@@ -359,7 +359,13 @@ func (e *Env) bankViews(run *store.Run) []BankAccountView {
 	return out
 }
 
-func (e *Env) bank(_ context.Context, c cmd) (Result, error) {
+func (e *Env) bank(ctx context.Context, c cmd) (Result, error) {
+	if len(c.args) > 0 {
+		if strings.ToLower(c.args[0]) != "hack" {
+			return errorResult("Usage: bank, or bank hack <account> <amount>"), nil
+		}
+		return e.bankHack(ctx, c)
+	}
 	var rows [][]string
 	for _, a := range e.bankViews(c.run) {
 		name := a.Bank

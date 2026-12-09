@@ -124,7 +124,7 @@ func init() {
 		{name: "mission", usage: "mission …", summary: "accept, submit or abandon a contract, or buy its evidence again", needRun: true, run: (*Env).missionCmd},
 		{name: "tools", usage: "tools", summary: "the programs on your gateway", needRun: true, run: (*Env).tools},
 		{name: "gateway", usage: "gateway [rm <path> [address]]", summary: "the files on your gateway, and deleting one", needRun: true, run: (*Env).gateway},
-		{name: "bank", usage: "bank", summary: "your accounts and what is in them", needRun: true, run: (*Env).bank},
+		{name: "bank", usage: "bank [hack <account> <amount>]", summary: "your accounts, or money taken out of somebody else's", needRun: true, run: (*Env).bank},
 		{name: "shop", usage: "shop [buy …]", summary: "the programs and hardware for sale, and buying them", needRun: true, run: (*Env).shop},
 		{name: "run", usage: "run new|<program>", summary: "start a run, or set a program to work", run: (*Env).runCmd},
 		{name: "stop", usage: "stop <program>", summary: "stop a program and free the processor", needConn: true, run: (*Env).stop},
@@ -752,6 +752,14 @@ func (e *Env) cat(ctx context.Context, c cmd) (Result, error) {
 		lines, err := e.fileLines(ctx, c.run, c.conn.Target, f.File)
 		if err != nil {
 			return Result{}, err
+		}
+		// A bank's list of accounts shows what each holds today.
+		if a := c.conn.Target.Accounts; a != nil && f.Path == a.File {
+			listed, err := e.accountLines(ctx, c.run, c.conn.Target)
+			if err != nil {
+				return Result{}, err
+			}
+			lines = append(lines, listed...)
 		}
 		// A file that names a machine gives its address: a staff list with
 		// where people live is how an administrator's own machine is found.

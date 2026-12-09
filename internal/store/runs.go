@@ -771,6 +771,77 @@ func collect2[T any](ctx context.Context, s *Store, sql string, a, b any, scan p
 }
 
 // GatewayFile is a copy of somebody's file, on the player's own machine.
+// BankTransfer is money a run moved out of an account a bank holds: from
+// which account, how much, where to — empty for the run's own account — on
+// which day of the game's clock, and when.
+type BankTransfer struct {
+	Server    string
+	Account   string
+	Amount    int64
+	ToAccount string
+	Day       time.Time
+	MadeAt    time.Time
+}
+
+// Transfer moves money out of an account a bank holds, if the account still
+// has that much today: what the catalogue says it holds at the start of the
+// day, less what the run took from it that day. Money for the run's own
+// account lands there dirty. The run's account is held while it happens, so
+// two transfers made at once cannot take the same money twice. It reports
+// whether the money moved.
+func (s *Store) Transfer(ctx context.Context, runID int64, t BankTransfer, holds int64) (bool, error) {
+	moved := false
+	err := s.tx(ctx, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `SELECT 1 FROM bank_account WHERE run_id = $1 AND is_primary FOR UPDATE`, runID); err != nil {
+			return err
+		}
+		var taken int64
+		if err := tx.QueryRow(ctx, `SELECT COALESCE(sum(amount), 0) FROM run_bank_transfer
+			WHERE run_id = $1 AND server = $2 AND account = $3 AND day = $4`,
+			runID, t.Server, t.Account, t.Day).Scan(&taken); err != nil {
+			return err
+		}
+		if holds-taken < t.Amount {
+			return nil
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO run_bank_transfer (run_id, server, account, amount, to_account, day, made_at)
+			VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+			runID, t.Server, t.Account, t.Amount, t.ToAccount, t.Day, t.MadeAt); err != nil {
+			return err
+		}
+		if t.ToAccount == "" {
+			if _, err := tx.Exec(ctx, `UPDATE bank_account SET balance_dirty = balance_dirty + $2
+				WHERE run_id = $1 AND is_primary`, runID, t.Amount); err != nil {
+				return err
+			}
+		}
+		moved = true
+		return nil
+	})
+	return moved, err
+}
+
+// TakenOn returns what the run took from the accounts of a bank's server on
+// a day of the game's clock, by account.
+func (s *Store) TakenOn(ctx context.Context, runID int64, server string, day time.Time) (map[string]int64, error) {
+	rows, err := s.pool.Query(ctx, `SELECT account, sum(amount) FROM run_bank_transfer
+		WHERE run_id = $1 AND server = $2 AND day = $3 GROUP BY account`, runID, server, day)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]int64{}
+	for rows.Next() {
+		var account string
+		var amount int64
+		if err := rows.Scan(&account, &amount); err != nil {
+			return nil, err
+		}
+		out[account] = amount
+	}
+	return out, rows.Err()
+}
+
 type GatewayFile struct {
 	Server   string
 	Path     string
