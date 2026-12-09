@@ -77,7 +77,14 @@ servers:
           you are inside with no rights at all.
 
           The way in has layers, and the server decides their order: the proxy
-          first, then the firewall, then the password. `tools` lists your
+          first, then the firewall, then the password. The best-defended
+          servers put an encrypted login before all of them, and trace you
+          from the moment you connect: `cipher` shows what it reads as. Every
+          letter is shifted along the alphabet by the same number, and the
+          words are new on every connection. Work them out and
+          `cipher <plaintext>` opens it, or let Decipher break it: the longer
+          the key, the longer that takes. Three wrong answers and the server
+          cuts you off. `tools` lists your
           programs and `run <program>` sets one to work. The password layer is
           what gives you root, and root is what lets you read, copy, change,
           plant and destroy.
