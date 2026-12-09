@@ -57,6 +57,10 @@ const (
 	// holds — the contract's field, the amount its value — to the client's
 	// own account, its to-account. The reward is the player's cut.
 	MissionBankHack = "BANK_HACK"
+	// MissionTraceHack asks where somebody who broke into the target at a
+	// moment came from in the end: an address no server answers on, its
+	// value, never shown. The servers they came through are its route.
+	MissionTraceHack = "TRACE_HACK"
 )
 
 // trailSecurity is the least security of the servers trail contracts are
@@ -195,6 +199,14 @@ func (e *Env) workable(run *store.Run, k kit, m store.Mission) bool {
 	}
 	if m.Kind == MissionPlantTrail || m.Kind == MissionClearTrail {
 		return k.editor >= s.Security
+	}
+	if m.Kind == MissionTraceHack {
+		for _, id := range m.Route {
+			if h, ok := e.World.ServerByID(id); !ok || !k.opens(h) {
+				return false
+			}
+		}
+		return true
 	}
 	if m.Kind == MissionDeliverKey {
 		keyed, ok := e.keyFor(m)
@@ -584,6 +596,19 @@ func (e *Env) drawIn(run *store.Run, dice *rand.Rand, st boardState, band diffic
 		account world.Account
 	}
 	var hacks []hack
+	// A visitor is traced from a server of the band, from EASY up, through
+	// as many servers of the band or below as the band asks — each one the
+	// programs open, where the board keeps to them.
+	hops := traceHops[band.name]
+	var ways []*world.Server
+	if hops > 0 {
+		for _, s := range e.World.Servers {
+			if tracedAt(s) && s.Security <= band.maxSecurity && (st.kit == nil || st.kit.opens(s)) {
+				ways = append(ways, s)
+			}
+		}
+	}
+	var traces []*world.Server
 	keyedBy := map[string][]*world.Server{}
 	for _, s := range e.World.Servers {
 		if s.Key != nil {
@@ -595,6 +620,15 @@ func (e *Env) drawIn(run *store.Run, dice *rand.Rand, st boardState, band diffic
 			s.Security < band.minSecurity || s.Security > band.maxSecurity ||
 			(st.kit != nil && !st.kit.opens(s)) {
 			continue
+		}
+		if hops > 0 && tracedAt(s) {
+			others := len(ways)
+			if slices.Contains(ways, s) {
+				others--
+			}
+			if others >= hops {
+				traces = append(traces, s)
+			}
 		}
 		if s.Accounts != nil {
 			for _, a := range s.Accounts.List {
@@ -665,7 +699,7 @@ func (e *Env) drawIn(run *store.Run, dice *rand.Rand, st boardState, band diffic
 		}
 	}
 	if len(pool) == 0 && len(changes) == 0 && len(frames) == 0 && len(plants) == 0 && len(clears) == 0 &&
-		len(deliveries) == 0 && len(hacks) == 0 {
+		len(deliveries) == 0 && len(hacks) == 0 && len(traces) == 0 {
 		return store.Mission{}, false
 	}
 	var pick candidate
@@ -676,6 +710,10 @@ func (e *Env) drawIn(run *store.Run, dice *rand.Rand, st boardState, band diffic
 	var robbed hack
 	var amount int64
 	var toAccount string
+	var traced *world.Server
+	var route []string
+	var origin string
+	var moment *time.Time
 	switch kind {
 	case "":
 		// The dice are only asked about a kind of work when there is some of
@@ -684,14 +722,15 @@ func (e *Env) drawIn(run *store.Run, dice *rand.Rand, st boardState, band diffic
 		kind = MissionSteal
 		switch {
 		case len(deliveries) > 0 &&
-			((len(pool) == 0 && len(changes) == 0 && len(frames) == 0 && len(plants)+len(clears) == 0 && len(hacks) == 0) ||
-				dice.IntN(4) == 0):
+			((len(pool) == 0 && len(changes) == 0 && len(frames) == 0 && len(plants)+len(clears) == 0 && len(hacks) == 0 &&
+				len(traces) == 0) || dice.IntN(4) == 0):
 			kind = MissionDeliverKey
 			delivered = deliveries[dice.IntN(len(deliveries))]
 			f, _ := fileAt(delivered.holder, delivered.keyed.Key.Path)
 			pick = candidate{server: delivered.holder, file: f}
 		case len(hacks) > 0 &&
-			((len(pool) == 0 && len(changes) == 0 && len(frames) == 0 && len(plants)+len(clears) == 0) || dice.IntN(4) == 0):
+			((len(pool) == 0 && len(changes) == 0 && len(frames) == 0 && len(plants)+len(clears) == 0 && len(traces) == 0) ||
+				dice.IntN(4) == 0):
 			kind = MissionBankHack
 			robbed = hacks[dice.IntN(len(hacks))]
 			pick = candidate{server: robbed.server}
@@ -704,6 +743,20 @@ func (e *Env) drawIn(run *store.Run, dice *rand.Rand, st boardState, band diffic
 				amount = (low + int64(dice.IntN(int(h-low+1)))) * 100
 			}
 			toAccount = fmt.Sprintf("%04d-%04d", dice.IntN(10000), dice.IntN(10000))
+		case len(traces) > 0 &&
+			((len(pool) == 0 && len(changes) == 0 && len(frames) == 0 && len(plants)+len(clears) == 0) || dice.IntN(4) == 0):
+			kind = MissionTraceHack
+			traced = traces[dice.IntN(len(traces))]
+			pick = candidate{server: traced}
+			others := slices.DeleteFunc(slices.Clone(ways), func(s *world.Server) bool { return s == traced })
+			for _, i := range dice.Perm(len(others))[:hops] {
+				route = append(route, others[i].ID)
+			}
+			origin = e.homeLine(dice).String()
+			// Somewhere between two hours and two days of the world's clock
+			// ago.
+			at := e.Clock.Now(e.Now()).Add(-time.Duration(120+dice.IntN(46*60)) * time.Minute).Truncate(time.Second)
+			moment = &at
 		case len(plants)+len(clears) > 0 &&
 			((len(pool) == 0 && len(changes) == 0 && len(frames) == 0) || dice.IntN(4) == 0):
 			trails := plants
@@ -763,9 +816,12 @@ func (e *Env) drawIn(run *store.Run, dice *rand.Rand, st boardState, band diffic
 	if robbed.server != nil {
 		field, value = robbed.account.Number, strconv.FormatInt(amount, 10)
 	}
+	if traced != nil {
+		value = origin
+	}
 	return store.Mission{
 		RunID: run.ID, Kind: kind, Target: pick.server.ID, File: pick.file.Path,
-		Field: field, Value: value, ToAccount: toAccount,
+		Field: field, Value: value, ToAccount: toAccount, Moment: moment, Route: route,
 		Person: person, Evidence: framed.evidence.Name,
 		Client: e.client(dice, clientOf...), Difficulty: band.name, Reward: reward,
 		ReputationRequired: band.reputationRequired, ReputationGain: band.reputationGain,
@@ -924,6 +980,10 @@ func (e *Env) missionWork(m store.Mission) string {
 		return "deliver the private key of " + m.Person
 	case MissionBankHack:
 		return fmt.Sprintf("move %s from %s to %s", dollars(hackAmount(m)), m.Field, m.ToAccount)
+	case MissionTraceHack:
+		if m.Moment != nil {
+			return "trace who broke in at " + FormatWorldTime(*m.Moment)
+		}
 	}
 	return "steal " + m.File
 }
@@ -960,8 +1020,9 @@ func (e *Env) serverName(id string) string {
 }
 
 func (e *Env) missionCmd(ctx context.Context, c cmd) (Result, error) {
-	if len(c.args) != 2 {
-		return errorResult("Usage: mission accept <#>, mission submit <#>, mission abandon <#>, mission evidence <#>"), nil
+	// Only a hand-in carries more: the address a traced visitor came from.
+	if len(c.args) != 2 && (len(c.args) != 3 || strings.ToLower(c.args[0]) != "submit") {
+		return errorResult("Usage: mission accept <#>, mission submit <#> [<address>], mission abandon <#>, mission evidence <#>"), nil
 	}
 	number, err := strconv.Atoi(c.args[1])
 	if err != nil || number < 1 {
@@ -1001,7 +1062,7 @@ func (e *Env) missionCmd(ctx context.Context, c cmd) (Result, error) {
 	case "evidence":
 		return e.missionEvidence(ctx, c, m, number)
 	default:
-		return errorResult("Usage: mission accept <#>, mission submit <#>, mission abandon <#>, mission evidence <#>"), nil
+		return errorResult("Usage: mission accept <#>, mission submit <#> [<address>], mission abandon <#>, mission evidence <#>"), nil
 	}
 }
 
@@ -1063,6 +1124,13 @@ func (e *Env) missionAccept(ctx context.Context, c cmd, m store.Mission, all []s
 				m.Person, keyed.Key.Issuer.Name, keyed.Key.Issuer.IP), Kind: KindDim},
 		}
 	}
+	if m.Kind == MissionTraceHack {
+		number := slices.IndexFunc(all, func(x store.Mission) bool { return x.ID == m.ID }) + 1
+		lines = append(lines, Line{
+			Text: fmt.Sprintf("  Its log says where they came from. Follow them back to an address no server answers on, and hand that in: `mission submit %d <address>`. A wrong one loses the contract.", number),
+			Kind: KindDim,
+		})
+	}
 	if m.Kind == MissionBankHack {
 		lines = append(lines, Line{
 			Text: fmt.Sprintf("  `bank hack %s %d %s` there, with root: the money goes to the client, and the reward is your cut.",
@@ -1097,17 +1165,44 @@ func (e *Env) missionSubmit(ctx context.Context, c cmd, m store.Mission, number 
 		return e.closeLate(ctx, c, m)
 	}
 
-	done, why, err := e.missionDone(ctx, c.run, m, number)
-	if err != nil {
-		return Result{}, err
+	if len(c.args) == 3 && m.Kind != MissionTraceHack {
+		return errorResult(fmt.Sprintf("Only a contract to trace somebody is handed in with an address: `mission submit %d`.", number)), nil
 	}
-	if !done {
-		return errorResult(why), nil
+	if len(c.args) == 3 {
+		// A contract to trace somebody is done by the address they came
+		// from, and the client gives one answer its chance.
+		ip, ok := addr(c.args[2])
+		if !ok {
+			return errorResult(fmt.Sprintf("%q is not an address.", c.args[2])), nil
+		}
+		if ip.String() != m.Value {
+			err := e.Store.FailMission(ctx, c.run.ID, m.ID)
+			if errors.Is(err, store.ErrMissionMoved) {
+				return errorResult("That contract is not one of yours."), nil
+			}
+			if err != nil {
+				return Result{}, err
+			}
+			if err := e.refillBoard(ctx, c.p.AccountID); err != nil {
+				return Result{}, err
+			}
+			return Result{Changed: true, Lines: []Line{{
+				Text: fmt.Sprintf("Nobody came from %s that night. The client takes the contract back.", ip), Kind: KindError,
+			}}}, nil
+		}
+	} else {
+		done, why, err := e.missionDone(ctx, c.run, m, number)
+		if err != nil {
+			return Result{}, err
+		}
+		if !done {
+			return errorResult(why), nil
+		}
 	}
 	// Closing the contract and paying for it are one step, and the contract
 	// has to still be open for it: a second submit of the same work finds it
 	// closed and is paid nothing.
-	err = e.Store.CompleteMission(ctx, c.run.ID, m.ID, m.Reward, m.ReputationGain)
+	err := e.Store.CompleteMission(ctx, c.run.ID, m.ID, m.Reward, m.ReputationGain)
 	if errors.Is(err, store.ErrMissionMoved) {
 		return errorResult("That contract is not one of yours."), nil
 	}
@@ -1239,6 +1334,9 @@ func (e *Env) missionDone(ctx context.Context, run *store.Run, m store.Mission, 
 		}
 		return true, "", nil
 
+	case MissionTraceHack:
+		return false, fmt.Sprintf("Hand it in with the address they came from in the end: `mission submit %d <address>`.", number), nil
+
 	case MissionBankHack:
 		sent, err := e.sentFor(ctx, run, m)
 		if err != nil {
@@ -1334,6 +1432,11 @@ func (e *Env) lapsed(m store.Mission) bool {
 		}
 		_, ok := s.Accounts.Account(m.Field)
 		return !ok
+	case MissionTraceHack:
+		return slices.ContainsFunc(m.Route, func(id string) bool {
+			_, ok := e.World.ServerByID(id)
+			return !ok
+		})
 	}
 	return false
 }
@@ -1406,6 +1509,8 @@ func (e *Env) withdraw(ctx context.Context, c cmd, m store.Mission) (Result, err
 		gone = fmt.Sprintf("%s's key is not kept where it was any more", m.Person)
 	case MissionBankHack:
 		gone = fmt.Sprintf("%s holds no account %s any more", e.serverName(m.Target), m.Field)
+	case MissionTraceHack:
+		gone = "the way the visitor came is not there any more"
 	}
 	return Result{Changed: true, Lines: []Line{{
 		Text: fmt.Sprintf("The client withdrew it: %s. Nothing is held against you.", gone),

@@ -112,6 +112,11 @@ func (e *Env) logCmd(ctx context.Context, c cmd) (Result, error) {
 			{Text: fmt.Sprintf("Nothing in the log on %s.", c.conn.Target.Name), Kind: KindOK},
 		}}, nil
 	}
+	// A server a line came from is one more address the run knows.
+	noted, err := e.noteAddresses(ctx, c.run, entries)
+	if err != nil {
+		return Result{}, err
+	}
 	var rows [][]string
 	others := false
 	for _, entry := range entries {
@@ -141,6 +146,8 @@ func (e *Env) logCmd(ctx context.Context, c cmd) (Result, error) {
 			Kind: KindDim,
 		})
 	}
+	out.Lines = append(out.Lines, noted...)
+	out.Changed = len(noted) > 0
 	return out, nil
 }
 

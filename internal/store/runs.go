@@ -1219,7 +1219,12 @@ type Mission struct {
 	EvidenceCopies int
 	// ToAccount is, for a contract to move money out of a bank, the
 	// client's own account, where the money is to go.
-	ToAccount          string
+	ToAccount string
+	// Moment and Route are, for a contract to trace a hacker, when they
+	// broke into the target, and the servers they came through, the nearest
+	// first.
+	Moment             *time.Time
+	Route              []string
 	Client             string
 	Difficulty         string
 	Reward             int64
@@ -1238,10 +1243,11 @@ type Mission struct {
 func (s *Store) AddMissions(ctx context.Context, missions []Mission) error {
 	for _, m := range missions {
 		if _, err := s.pool.Exec(ctx, `INSERT INTO mission (run_id, kind, target, file, field, value, person,
-				evidence, client, difficulty, reward, reputation_required, reputation_gain, deadline, state, created_at, to_account)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)`,
+				evidence, client, difficulty, reward, reputation_required, reputation_gain, deadline, state, created_at, to_account,
+				moment, route)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)`,
 			m.RunID, m.Kind, m.Target, m.File, m.Field, m.Value, m.Person, m.Evidence, m.Client, m.Difficulty, m.Reward,
-			m.ReputationRequired, m.ReputationGain, m.Deadline, m.State, m.CreatedAt, m.ToAccount); err != nil {
+			m.ReputationRequired, m.ReputationGain, m.Deadline, m.State, m.CreatedAt, m.ToAccount, m.Moment, route(m.Route)); err != nil {
 			return err
 		}
 	}
@@ -1253,15 +1259,23 @@ func (s *Store) AddMissions(ctx context.Context, missions []Mission) error {
 func (s *Store) MissionsOfRun(ctx context.Context, runID int64) ([]Mission, error) {
 	return collect(ctx, s, `SELECT id, run_id, kind, target, file, field, value, person, evidence, evidence_copies, client, difficulty, reward,
 			reputation_required, reputation_gain, deadline, state, accepted_at_exposure,
-			accepted_at, created_at, to_account
+			accepted_at, created_at, to_account, moment, route
 		FROM mission WHERE run_id = $1 ORDER BY id`, runID,
 		func(row pgx.CollectableRow) (Mission, error) {
 			var m Mission
 			err := row.Scan(&m.ID, &m.RunID, &m.Kind, &m.Target, &m.File, &m.Field, &m.Value, &m.Person, &m.Evidence, &m.EvidenceCopies, &m.Client, &m.Difficulty,
 				&m.Reward, &m.ReputationRequired, &m.ReputationGain, &m.Deadline, &m.State,
-				&m.AcceptedAtExposure, &m.AcceptedAt, &m.CreatedAt, &m.ToAccount)
+				&m.AcceptedAtExposure, &m.AcceptedAt, &m.CreatedAt, &m.ToAccount, &m.Moment, &m.Route)
 			return m, err
 		})
+}
+
+// route is a contract's route as the database keeps it: never null.
+func route(servers []string) []string {
+	if servers == nil {
+		return []string{}
+	}
+	return servers
 }
 
 // FieldEdit is a value this run wrote into a field of a record.

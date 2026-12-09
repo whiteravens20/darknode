@@ -190,9 +190,15 @@ func (e *Env) logOn(ctx context.Context, run *store.Run, s *world.Server) ([]Log
 	if err != nil {
 		return nil, err
 	}
+	missions, err := e.Store.MissionsOfRun(ctx, run.ID)
+	if err != nil {
+		return nil, err
+	}
 	out := []LogLineView{}
-	// What somebody else left comes first: it was there before the run.
-	for _, line := range s.Log {
+	// What somebody else left comes first: it was there before the run —
+	// in the catalogue, or on the way of somebody a contract asks the run
+	// to trace.
+	for _, line := range append(slices.Clone(s.Log), e.traceLines(run, missions, s)...) {
 		v := LogLineView{
 			When: line.When, Action: line.Action, From: line.From.String(), State: LineStands,
 			ref: logRef{world: line.When},

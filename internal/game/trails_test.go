@@ -150,6 +150,9 @@ func TestTrailWorkIsOfferedFromMediumUp(t *testing.T) {
 		if !ok {
 			t.Fatalf("seed %d: no MEDIUM work at all", seed)
 		}
+		if m.Kind == MissionTraceHack {
+			continue // the other work MEDIUM servers carry
+		}
 		if m.Kind != MissionPlantTrail || m.Target != "home-bank" {
 			t.Errorf("seed %d: MEDIUM work is %s on %s", seed, m.Kind, m.Target)
 		}
@@ -209,19 +212,26 @@ func TestTrailWorkIsOfferedFromMediumUp(t *testing.T) {
 	st := board()
 	k := kit{reach: map[Layer]int{LayerProxy: 99, LayerFirewall: 99, LayerPassword: 99}}
 	st.kit = &k
-	if m, ok := env.drawIn(run, rand.New(rand.NewPCG(1, 1)), st, difficulties[2], ""); ok &&
-		(m.Kind == MissionPlantTrail || m.Kind == MissionClearTrail) {
-		t.Errorf("a kit without a LogEditor was dealt %s", m.Kind)
+	trails := func() int {
+		n := 0
+		for seed := range uint64(40) {
+			if m, ok := env.drawIn(run, rand.New(rand.NewPCG(seed, 1)), st, difficulties[2], ""); ok &&
+				(m.Kind == MissionPlantTrail || m.Kind == MissionClearTrail) {
+				n++
+			}
+		}
+		return n
+	}
+	if n := trails(); n != 0 {
+		t.Errorf("a kit without a LogEditor was dealt trail work %d times", n)
 	}
 	k.editor = 4
-	if m, ok := env.drawIn(run, rand.New(rand.NewPCG(1, 1)), st, difficulties[2], ""); ok &&
-		(m.Kind == MissionPlantTrail || m.Kind == MissionClearTrail) {
-		t.Errorf("a LogEditor reaching security 4 was dealt %s on security 5", m.Kind)
+	if n := trails(); n != 0 {
+		t.Errorf("a LogEditor reaching security 4 was dealt trail work on security 5 %d times", n)
 	}
 	k.editor = 7
-	if m, ok := env.drawIn(run, rand.New(rand.NewPCG(1, 1)), st, difficulties[2], ""); !ok ||
-		(m.Kind != MissionPlantTrail && m.Kind != MissionClearTrail) {
-		t.Errorf("a LogEditor reaching security 7 was dealt %+v", m)
+	if n := trails(); n == 0 {
+		t.Error("a LogEditor reaching security 7 was never dealt trail work")
 	}
 }
 

@@ -72,6 +72,22 @@ func TestTheBoardDrawsWorkFromTheCatalogue(t *testing.T) {
 			t.Errorf("two contracts point at %s at once", m.Target)
 		}
 		seen[m.Target] = true
+		// A trace is work on the catalogue's servers, not on a file: the
+		// way it names runs through servers of the world, and ends where
+		// none answers.
+		if m.Kind == MissionTraceHack {
+			origin, ok := addr(m.Value)
+			_, answers := env.World.ServerByIP(origin)
+			if m.Moment == nil || len(m.Route) == 0 || !ok || answers {
+				t.Errorf("contract %d traces %+v", m.ID, m)
+			}
+			for _, id := range m.Route {
+				if _, ok := env.World.ServerByID(id); !ok {
+					t.Errorf("contract %d traces a visitor through %q, which is not in the world", m.ID, id)
+				}
+			}
+			continue
+		}
 		found := false
 		for _, f := range target.Files {
 			if f.Path == m.File && f.Sensitive {

@@ -616,11 +616,20 @@ func (e *Env) connect(ctx context.Context, c cmd) (Result, error) {
 	}
 	if conn.Root {
 		// Root won earlier outlives the connection, and it is all that
-		// reading, copying and the rest ask for.
-		return Result{Lines: append(lines,
+		// reading, copying and the rest ask for — the log included, whose
+		// servers are noted.
+		entries, err := e.logOn(ctx, c.run, target)
+		if err != nil {
+			return Result{}, err
+		}
+		noted, err := e.noteAddresses(ctx, c.run, entries)
+		if err != nil {
+			return Result{}, err
+		}
+		return Result{Changed: len(noted) > 0, Lines: append(append(lines,
 			Line{Text: fmt.Sprintf("Connected. You hold root here still, %s of play left.",
 				FormatGameDuration(rootLeft(c.run, target.ID))), Kind: KindOK},
-			Line{Text: "  `ls` lists what is here.", Kind: KindDim})}, nil
+			Line{Text: "  `ls` lists what is here.", Kind: KindDim}), noted...)}, nil
 	}
 	lines = append(lines,
 		Line{Text: fmt.Sprintf("Connected without root. In the way: %s.", probeView(target).layersText()), Kind: KindOK},
