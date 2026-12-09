@@ -244,3 +244,29 @@ func TestEveryShippedLayerHasAProgramThatReachesIt(t *testing.T) {
 		}
 	}
 }
+
+// TestTheShippedBankAccountsAreMediumWork: in the world that ships, the
+// accounts a bank holds are on a bank's server of the MEDIUM band only —
+// none where a new agent starts — and all of them together hold about
+// $15,000 at the start of a day.
+func TestTheShippedBankAccountsAreMediumWork(t *testing.T) {
+	w, err := world.Load(os.DirFS("../../data/world"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var total int64
+	for _, s := range w.Servers {
+		if s.Accounts == nil {
+			continue
+		}
+		if s.Security < difficulties[2].minSecurity || s.Security > difficulties[2].maxSecurity {
+			t.Errorf("%s holds accounts at security %d, outside the MEDIUM band", s.ID, s.Security)
+		}
+		for _, a := range s.Accounts.List {
+			total += a.Balance
+		}
+	}
+	if total < 14000 || total > 16000 {
+		t.Errorf("the shipped accounts hold $%d a day in all, want about $15,000", total)
+	}
+}
