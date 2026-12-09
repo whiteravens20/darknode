@@ -289,6 +289,16 @@ servers:
           better-defended servers only, and like the rest they count only if
           done after you took the contract on.
 
+          A client may want to know who broke into a server. The contract
+          names the server and the moment. Its log says where the visitor came
+          from, and the log of that server where they came from before; a log
+          you read notes the servers its lines came from. Others pass through
+          the same servers, so read the times: the visitor's line is the one
+          just before they reached the next server. At the end is an address
+          no server answers on, their own line. Hand the contract in with it,
+          `mission submit <#> <address>`: one wrong address, and the client
+          takes it back.
+
           A bank keeps a list of its customers' accounts. With root on its
           server, `cat` the list, and `bank hack <account> <amount>` takes
           money out of one, as much as it holds that day; it fills again the
