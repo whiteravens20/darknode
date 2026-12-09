@@ -202,6 +202,8 @@ export interface Layer {
   open: boolean;
   /** key, for a key layer, is whose private key it takes and the file it is. */
   key?: { admin: string; path: string };
+  /** cipher, for an encrypted login still shut, is what it reads as and the wrong answers it takes. */
+  cipher?: { text: string; left: number };
 }
 
 /** Tool is a program at work on the connection. */

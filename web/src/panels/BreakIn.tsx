@@ -1,15 +1,16 @@
 // Copyright (C) 2026 White Ravens. AGPL-3.0-only with an additional term; see LICENSE and NOTICE.
 
-import type { ReactNode } from 'react';
+import { type ReactNode, useState } from 'react';
 import { Icon, type IconName } from '../icons/Icon';
 import type { Connection, Layer, RunState, Software, Tool } from '../api';
-import type { Command } from './ui';
+import { type Command, PanelButton } from './ui';
 
 /** The layers in the way, in the order the server has them opened. */
-const ENTRY = ['proxy', 'firewall', 'password', 'key'];
+const ENTRY = ['encryption', 'proxy', 'firewall', 'password', 'key'];
 
 /** What each layer is drawn with, shut and open. */
 const LAYER_ICON: Record<string, [IconName, IconName]> = {
+  encryption: ['lock-code', 'lock-code'],
   proxy: ['arrows-exchange', 'arrows-exchange'],
   firewall: ['wall', 'wall'],
   password: ['lock', 'lock-open'],
@@ -71,6 +72,7 @@ export function BreakInDiagram({
       tool={connection.tools.find((t) => toolLayer(t) === layer.name)}
       beyond={beyondReach(run, connection, layer.name)}
       keyReady={keyReady(layer)}
+      connecting={connecting}
       onCommand={onCommand}
     />
   );
@@ -153,6 +155,7 @@ function toolLayer(tool: Tool): string {
   return (
     (
       {
+        decipher: 'encryption',
         proxy_bypass: 'proxy',
         firewall_bypass: 'firewall',
         pass_breaker: 'password',
@@ -246,6 +249,7 @@ function LayerBlock({
   tool,
   beyond,
   keyReady,
+  connecting,
   onCommand,
 }: {
   layer: Layer;
@@ -253,6 +257,7 @@ function LayerBlock({
   tool: Tool | undefined;
   beyond: boolean;
   keyReady: boolean;
+  connecting: boolean;
   onCommand: Command;
 }) {
   const monitor = layer.name === 'monitor';
@@ -338,6 +343,9 @@ function LayerBlock({
       ) : (
         <div className="flex items-center gap-2.5 px-2.5 py-2">{body}</div>
       )}
+      {layer.cipher && !layer.open && (
+        <CipherForm cipher={layer.cipher} connecting={connecting} onCommand={onCommand} />
+      )}
       {tool && !layer.open && (
         <span
           aria-hidden
@@ -346,5 +354,59 @@ function LayerBlock({
         />
       )}
     </div>
+  );
+}
+
+/**
+ * CipherForm is an encrypted login worked out by hand: what it reads as, and
+ * the plaintext typed back, with how many wrong answers the server still
+ * takes before it cuts the connection.
+ */
+function CipherForm({
+  cipher,
+  connecting,
+  onCommand,
+}: {
+  cipher: { text: string; left: number };
+  /** connecting is a connection still coming up, which takes no answer yet. */
+  connecting: boolean;
+  onCommand: Command;
+}) {
+  const [answer, setAnswer] = useState('');
+  const ready = !connecting && answer.trim() !== '';
+  return (
+    <form
+      className="flex flex-wrap items-center gap-2 border-t border-white/5 px-2.5 py-2 text-xs"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (!ready) return;
+        onCommand(`cipher ${answer.trim()}`);
+        setAnswer('');
+      }}
+    >
+      {/* What the login reads as, and what a wrong answer still costs; the
+          answer below gets the whole width. */}
+      <span className="flex w-full items-baseline justify-between gap-2">
+        <span className="font-mono tracking-wider text-amber-200">{cipher.text}</span>
+        <span className={`shrink-0 ${cipher.left === 1 ? 'text-rose-300' : 'text-neutral-500'}`}>
+          {cipher.left} wrong answer{cipher.left === 1 ? '' : 's'} left
+        </span>
+      </span>
+      <label htmlFor="cipher-answer" className="sr-only">
+        Plaintext
+      </label>
+      <input
+        id="cipher-answer"
+        value={answer}
+        onChange={(event) => setAnswer(event.target.value)}
+        placeholder="the plaintext"
+        autoComplete="off"
+        spellCheck={false}
+        className="min-w-0 flex-1 border border-neutral-700 bg-neutral-950 px-1 text-sky-300 uppercase placeholder:normal-case placeholder:text-neutral-600 focus:border-sky-500 focus:outline-none"
+      />
+      <PanelButton type="submit" disabled={!ready}>
+        Answer
+      </PanelButton>
+    </form>
   );
 }

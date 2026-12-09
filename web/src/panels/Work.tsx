@@ -91,6 +91,7 @@ const ANIMATIONS: Record<string, (progress: number, frame: number) => ReactNode>
   log_wiper: erase,
   log_editor: rewrite,
   private_key: pins,
+  decipher: bits,
 };
 
 const PASSWORD = 'abcdefghijkmnopqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789#$%&*?@';
@@ -381,6 +382,37 @@ function pins(progress: number, frame: number): ReactNode {
           />
         );
       })}
+    </div>
+  );
+}
+
+/**
+ * bits is Decipher: the key it searches for, bit by bit — the ones it has
+ * found in place, the rest still flickering through the key space.
+ */
+function bits(progress: number, frame: number): ReactNode {
+  const rows = 2;
+  const perRow = 32;
+  const n = rows * perRow;
+  const found = Math.floor(progress * n);
+  return (
+    <div className="space-y-[2px]">
+      {cells(rows).map((row) => (
+        <div key={row} className="flex">
+          {cells(perRow).map((col) => {
+            const at = row * perRow + col;
+            const settled = at < found;
+            return (
+              <span
+                key={col}
+                className={`w-[0.45rem] ${settled ? 'text-emerald-300' : 'text-emerald-500/35'}`}
+              >
+                {noise(43, at, settled ? 0 : frame) > 0.5 ? '1' : '0'}
+              </span>
+            );
+          })}
+        </div>
+      ))}
     </div>
   );
 }
