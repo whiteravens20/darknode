@@ -299,6 +299,19 @@ servers:
           `mission submit <#> <address>`: one wrong address, and the client
           takes it back.
 
+          With root, `services` lists what runs on the server you are on,
+          and `kill <service>` stops one: each takes a while of your processor
+          while the trace runs, and each is a line in the log. A watchdog
+          starts again what you stop while it runs, so it goes first; from
+          security 7 two watchdogs start each other again, and only stopping
+          both at once keeps them down. The server goes down with its last
+          service, for an hour of the game's clock, and your connection goes
+          with it; leave before that, and all you stopped starts again. While
+          it is down it answers nothing: no connection, no probe, no route
+          through it, and contracts on it wait. A contract to take a server
+          down is done once it has been down that hour; hand it in after. A
+          public service is not yours to take down.
+
           A bank keeps a list of its customers' accounts. With root on its
           server, `cat` the list, and `bank hack <account> <amount>` takes
           money out of one, as much as it holds that day; it fills again the
