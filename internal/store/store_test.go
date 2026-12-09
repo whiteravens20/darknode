@@ -97,6 +97,9 @@ func TestLaunchedAtIsStable(t *testing.T) {
 	}
 }
 
+// watch is the bank's watch on dirty money spent, as the game sets it.
+var watch = store.Watch{Unit: 5000, Limit: 3, Percent: 30, Cap: 20000}
+
 func newAccount(name string) store.NewAccount {
 	return store.NewAccount{
 		Username:       name,
@@ -650,7 +653,7 @@ func TestPlantedEvidenceStaysWithItsRun(t *testing.T) {
 }
 
 // TestAnotherCopyIsPaidOnlyForAContractHeld: a copy of the evidence is paid
-// for with clean money the player has, and only while the contract is held;
+// for with money the player has, and only while the contract is held;
 // a contract moved meanwhile costs nothing.
 func TestAnotherCopyIsPaidOnlyForAContractHeld(t *testing.T) {
 	s := storetest.Open(t)
@@ -709,16 +712,16 @@ func TestAnotherCopyIsPaidOnlyForAContractHeld(t *testing.T) {
 		return missions[0].EvidenceCopies
 	}
 
-	if paid, err := s.AnotherCopy(ctx, run, id, 200); err != nil || paid || clean() != 100 || copies() != 1 {
+	if paid, _, err := s.AnotherCopy(ctx, run, id, 200, watch); err != nil || paid || clean() != 100 || copies() != 1 {
 		t.Errorf("without the money: paid %v (%v), $%d left, %d copies", paid, err, clean(), copies())
 	}
-	if paid, err := s.AnotherCopy(ctx, run, id, 60); err != nil || !paid || clean() != 40 || copies() != 2 {
+	if paid, _, err := s.AnotherCopy(ctx, run, id, 60, watch); err != nil || !paid || clean() != 40 || copies() != 2 {
 		t.Errorf("with the money: paid %v (%v), $%d left, %d copies", paid, err, clean(), copies())
 	}
 	if err := s.FailMission(ctx, run, id); err != nil {
 		t.Fatal(err)
 	}
-	if paid, err := s.AnotherCopy(ctx, run, id, 10); !errors.Is(err, store.ErrMissionMoved) || paid || clean() != 40 || copies() != 2 {
+	if paid, _, err := s.AnotherCopy(ctx, run, id, 10, watch); !errors.Is(err, store.ErrMissionMoved) || paid || clean() != 40 || copies() != 2 {
 		t.Errorf("for a contract dropped: paid %v (%v), $%d left, %d copies", paid, err, clean(), copies())
 	}
 }
@@ -812,13 +815,22 @@ func TestAPurchaseMadeManyTimesAtOnceIsPaidForOnce(t *testing.T) {
 		id      string
 		version int
 	}{{"log_wiper", 2}, {"log_wiper", 3}, {"pass_breaker", 2}, {"informant", 1}, {"informant", 2}} {
-		rounds = append(rounds, round{p.id, func() (store.Purchase, error) { return s.BuySoftware(ctx, run, p.id, p.version, 1000) }})
+		rounds = append(rounds, round{p.id, func() (store.Purchase, error) {
+			got, _, err := s.BuySoftware(ctx, run, p.id, p.version, 1000, watch)
+			return got, err
+		}})
 	}
 	for _, mhz := range []int{3000, 4000, 6000, 10000} {
-		rounds = append(rounds, round{"a processor", func() (store.Purchase, error) { return s.BuyCPU(ctx, run, mhz, 1000) }})
+		rounds = append(rounds, round{"a processor", func() (store.Purchase, error) {
+			got, _, err := s.BuyCPU(ctx, run, mhz, 1000, watch)
+			return got, err
+		}})
 	}
 	for _, mb := range []int{8192, 16384} {
-		rounds = append(rounds, round{"memory", func() (store.Purchase, error) { return s.BuyRAM(ctx, run, mb, 1000) }})
+		rounds = append(rounds, round{"memory", func() (store.Purchase, error) {
+			got, _, err := s.BuyRAM(ctx, run, mb, 1000, watch)
+			return got, err
+		}})
 	}
 	for _, c := range rounds {
 		got := make([]store.Purchase, 16)
@@ -856,5 +868,114 @@ func TestAPurchaseMadeManyTimesAtOnceIsPaidForOnce(t *testing.T) {
 	}
 	if r.Accounts[0].Clean != 50000-11*1000 || r.Gateway.CPUMHz != 10000 || r.Gateway.RAMMB != 16384 {
 		t.Errorf("after eleven purchases of $1,000: $%d, %d MHz and %d MB", r.Accounts[0].Clean, r.Gateway.CPUMHz, r.Gateway.RAMMB)
+	}
+}
+
+// payingRun is a run whose own account holds clean and dirty money, and a
+// way to read that account as it stands.
+func payingRun(t *testing.T, s *store.Store, clean, dirty int64) (int64, func() store.BankAccount) {
+	t.Helper()
+	ctx := context.Background()
+	a, err := s.CreateAccount(ctx, newAccount("player"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	run, err := s.CreateRun(ctx, store.NewRun{
+		AccountID: a.ID,
+		Gateway:   store.Gateway{CPUMHz: 2000, RAMMB: 4096, ModemMbps: 100, StorageMB: 256000, NICCount: 2, Security: 1},
+		Bank:      "home-bank",
+		Balance:   clean,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Credit(ctx, run, 0, dirty); err != nil {
+		t.Fatal(err)
+	}
+	return run, func() store.BankAccount {
+		t.Helper()
+		r, err := s.ActiveRun(ctx, a.ID)
+		if err != nil || r == nil {
+			t.Fatalf("no run (%v)", err)
+		}
+		return r.Accounts[0]
+	}
+}
+
+// TestDirtyMoneyIsWatched: a payment takes clean money first and dirty only
+// for what the clean cannot pay, a debt included; each payment with dirty
+// money in it adds a point for every $5,000 of it and for any part of one;
+// heat past 3 costs 30% of the dirty money spent since it last started from
+// nothing, at most $20,000, dirty money first and then clean, and it starts
+// again.
+func TestDirtyMoneyIsWatched(t *testing.T) {
+	s := storetest.Open(t)
+	ctx := context.Background()
+	run, own := payingRun(t, s, 1000, 100000)
+	version := 0
+	buy := func(price int64) store.Paid {
+		t.Helper()
+		version++
+		got, paid, err := s.BuySoftware(ctx, run, "log_wiper", version, price, watch)
+		if err != nil || got != store.Bought {
+			t.Fatalf("$%d: %v (%v)", price, got, err)
+		}
+		return paid
+	}
+	same := func(what string, got, want store.Paid) {
+		t.Helper()
+		if got != want {
+			t.Errorf("%s: %+v, want %+v", what, got, want)
+		}
+		if a := own(); a.Clean != want.LeftClean || a.Dirty != want.LeftDirty || a.Heat != want.Heat {
+			t.Errorf("%s: the account holds $%d clean and $%d dirty at heat %d", what, a.Clean, a.Dirty, a.Heat)
+		}
+	}
+	same("clean money enough", buy(800), store.Paid{Clean: 800, LeftClean: 200, LeftDirty: 100000})
+	same("clean money short", buy(5000), store.Paid{Clean: 200, Dirty: 4800, Heat: 1, LeftDirty: 95200})
+	same("a unit and a dollar", buy(5001), store.Paid{Dirty: 5001, Heat: 3, LeftDirty: 90199})
+	same("past the limit", buy(1), store.Paid{Dirty: 1, Fine: 2940, LeftDirty: 87258})
+	for i := range 3 {
+		same("after the fine", buy(1), store.Paid{Dirty: 1, Heat: i + 1, LeftDirty: 87257 - int64(i)})
+	}
+	same("past the limit again", buy(1), store.Paid{Dirty: 1, Fine: 1, LeftDirty: 87253})
+	same("past the limit by far", buy(70000), store.Paid{Dirty: 70000, Fine: 20000, LeftClean: -2747})
+
+	// Owing money, dirty money still pays.
+	if err := s.Credit(ctx, run, 0, 1000); err != nil {
+		t.Fatal(err)
+	}
+	same("in debt", buy(600), store.Paid{Dirty: 600, Heat: 1, LeftClean: -2747, LeftDirty: 400})
+	if got, paid, err := s.BuySoftware(ctx, run, "log_wiper", 99, 401, watch); err != nil || got != store.TooDear || paid != (store.Paid{}) {
+		t.Errorf("more than the dirty money: %v %+v (%v)", got, paid, err)
+	}
+	if a := own(); a.Clean != -2747 || a.Dirty != 400 || a.Heat != 1 {
+		t.Errorf("a purchase refused took money: %+v", a)
+	}
+}
+
+// TestPaymentsAtOnceAreWatchedOnce: ten payments of $5,000 dirty made at
+// once are each seen by the bank, and the two times its attention goes past
+// the limit are each fined once.
+func TestPaymentsAtOnceAreWatchedOnce(t *testing.T) {
+	s := storetest.Open(t)
+	ctx := context.Background()
+	run, own := payingRun(t, s, 0, 100000)
+	var wg sync.WaitGroup
+	begin := make(chan struct{})
+	for v := range 10 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			<-begin
+			if got, _, err := s.BuySoftware(ctx, run, "log_wiper", v+1, 5000, watch); err != nil || got != store.Bought {
+				t.Errorf("version %d: %v (%v)", v+1, got, err)
+			}
+		}()
+	}
+	close(begin)
+	wg.Wait()
+	if a := own(); a.Clean != 0 || a.Dirty != 100000-10*5000-2*6000 || a.Heat != 2 {
+		t.Errorf("after ten payments of $5,000 dirty the account holds $%d clean and $%d dirty at heat %d", a.Clean, a.Dirty, a.Heat)
 	}
 }

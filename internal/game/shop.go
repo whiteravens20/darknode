@@ -14,8 +14,9 @@ import (
 
 // The shop sells the programs and the processors of the catalogue, at the
 // prices the catalogue names. Money earned through the mission board is clean,
-// and clean money is what the shop takes: what a player takes from a bank is
-// not spent here until it has been laundered, which is a system of its own.
+// and clean money is what the shop takes first; what a player takes from a
+// bank is dirty, spent once the clean runs out, and their own bank notices it
+// (heat.go).
 func (e *Env) shop(ctx context.Context, c cmd) (Result, error) {
 	if len(c.args) > 0 {
 		return e.shopBuy(ctx, c)
@@ -64,9 +65,13 @@ func (e *Env) shop(ctx context.Context, c cmd) (Result, error) {
 		out.Lines = append(out.Lines, Line{Text: ""})
 		out.Lines = append(out.Lines, tableLines([]string{"HARDWARE", "YOURS", "FOR SALE"}, KindHead, hardware)...)
 	}
+	own := ownAccount(c.run)
+	have := dollars(own.Clean) + " clean"
+	if own.Dirty > 0 {
+		have += " and " + dollars(own.Dirty) + " dirty, spent once the clean runs out"
+	}
 	out.Lines = append(out.Lines, Line{
-		Text: fmt.Sprintf("  You have %s clean. `shop buy <program> [version]`, `shop buy cpu [MHz]`, `shop buy ram [MB]`.",
-			dollars(balance(c.run))),
+		Text: fmt.Sprintf("  You have %s. `shop buy <program> [version]`, `shop buy cpu [MHz]`, `shop buy ram [MB]`.", have),
 		Kind: KindDim,
 	})
 	return out, nil
@@ -94,7 +99,7 @@ type hardwareKind struct {
 	thing func(int) string
 	// nothing, best, already and unknown are the shop's answers.
 	nothing, best, already, unknown string
-	buy                             func(*store.Store, context.Context, int64, int, int64) (store.Purchase, error)
+	buy                             func(*store.Store, context.Context, int64, int, int64, store.Watch) (store.Purchase, store.Paid, error)
 	// keptByConnection says a connection keeps the part it opened with.
 	keptByConnection bool
 }
@@ -176,19 +181,20 @@ func (e *Env) shopBuy(ctx context.Context, c cmd) (Result, error) {
 		}
 	}
 
-	switch got, err := e.Store.BuySoftware(ctx, c.run.ID, sw.ID, version, int64(v.Price)); {
+	got, paid, err := e.Store.BuySoftware(ctx, c.run.ID, sw.ID, version, int64(v.Price), watch)
+	switch {
 	case err != nil:
 		return Result{}, err
 	case got == store.AlreadyOwned:
 		return errorResult(fmt.Sprintf("You already have %s v%d.", sw.Name, version)), nil
 	case got == store.TooDear:
+		own := ownAccount(c.run)
 		return errorResult(fmt.Sprintf("%s v%d costs $%s and you have %s.",
-			sw.Name, version, money(int64(v.Price)), dollars(balance(c.run)))), nil
+			sw.Name, version, money(int64(v.Price)), holdings(own.Clean, own.Dirty))), nil
 	}
-	return Result{Changed: true, Lines: []Line{
-		{Text: fmt.Sprintf("%s v%d installed. $%s left.", sw.Name, version,
-			money(balance(c.run)-int64(v.Price))), Kind: KindOK},
-	}}, nil
+	return Result{Changed: true, Lines: append([]Line{
+		{Text: fmt.Sprintf("%s v%d installed. %s left.", sw.Name, version, holdings(paid.LeftClean, paid.LeftDirty)), Kind: KindOK},
+	}, paidLines(paid)...)}, nil
 }
 
 // buyHardware puts a bigger part in the gateway: the model asked for, or
@@ -222,20 +228,21 @@ func (e *Env) buyHardware(ctx context.Context, c cmd, h hardwareKind) (Result, e
 		}
 	}
 
-	switch got, err := h.buy(e.Store, ctx, c.run.ID, want.Size, int64(want.Price)); {
+	got, paid, err := h.buy(e.Store, ctx, c.run.ID, want.Size, int64(want.Price), watch)
+	switch {
 	case err != nil:
 		return Result{}, err
 	case got == store.AlreadyOwned:
 		return errorResult(fmt.Sprintf(h.already, h.size(want.Size))), nil
 	case got == store.TooDear:
+		own := ownAccount(c.run)
 		return errorResult(fmt.Sprintf("%s costs $%s and you have %s.",
-			h.thing(want.Size), money(int64(want.Price)), dollars(balance(c.run)))), nil
+			h.thing(want.Size), money(int64(want.Price)), holdings(own.Clean, own.Dirty))), nil
 	}
-	lines := []Line{{
-		Text: fmt.Sprintf("%s is in your gateway. $%s left.", h.thing(want.Size),
-			money(balance(c.run)-int64(want.Price))),
+	lines := append([]Line{{
+		Text: fmt.Sprintf("%s is in your gateway. %s left.", h.thing(want.Size), holdings(paid.LeftClean, paid.LeftDirty)),
 		Kind: KindOK,
-	}}
+	}}, paidLines(paid)...)
 	if live, err := e.live(); err == nil && h.keptByConnection && live.Connection(c.p.AccountID) != nil {
 		lines = append(lines, Line{
 			Text: "  The connection you are on keeps the old one; the next sets its pace with this.",
@@ -375,6 +382,12 @@ func (e *Env) bank(ctx context.Context, c cmd) (Result, error) {
 		rows = append(rows, []string{name, dollars(a.Clean), dollars(a.Dirty)})
 	}
 	out := Result{Lines: tableLines([]string{"BANK", "CLEAN", "DIRTY"}, KindHead, rows, 1, 2)}
+	if own := ownAccount(c.run); own.Dirty > 0 || own.Heat > 0 {
+		out.Lines = append(out.Lines, Line{
+			Text: fmt.Sprintf("  %s Each $%s of dirty money spent, or part of it, adds 1.", attention(own.Heat), money(HeatUnit)),
+			Kind: KindDim,
+		})
+	}
 	if balance(c.run) < 0 {
 		out.Lines = append(out.Lines, Line{
 			Text: "  You owe money. Interest runs while you play.",
@@ -386,12 +399,7 @@ func (e *Env) bank(ctx context.Context, c cmd) (Result, error) {
 
 // balance is the clean money in the run's primary account.
 func balance(run *store.Run) int64 {
-	for _, a := range run.Accounts {
-		if a.Primary {
-			return a.Clean
-		}
-	}
-	return 0
+	return ownAccount(run).Clean
 }
 
 // money writes an amount the way the terminal shows it, in thousands.

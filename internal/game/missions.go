@@ -1472,20 +1472,21 @@ func (e *Env) missionEvidence(ctx context.Context, c cmd, m store.Mission, numbe
 		return errorResult(fmt.Sprintf("%s is among %s's own files already. Hand the contract in.", m.Evidence, m.Person)), nil
 	}
 	price := evidencePrice(m)
-	paid, err := e.Store.AnotherCopy(ctx, c.run.ID, m.ID, price)
+	bought, paid, err := e.Store.AnotherCopy(ctx, c.run.ID, m.ID, price, watch)
 	if errors.Is(err, store.ErrMissionMoved) {
 		return errorResult("That contract is not one of yours."), nil
 	}
 	if err != nil {
 		return Result{}, err
 	}
-	if !paid {
+	if !bought {
+		own := ownAccount(c.run)
 		return errorResult(fmt.Sprintf("Another copy of %s costs $%s and you have %s.",
-			m.Evidence, money(price), dollars(balance(c.run)))), nil
+			m.Evidence, money(price), holdings(own.Clean, own.Dirty))), nil
 	}
-	return Result{Changed: true, Lines: []Line{
+	return Result{Changed: true, Lines: append([]Line{
 		{Text: fmt.Sprintf("The client sends another %s for $%s. It is on your gateway.", m.Evidence, money(price)), Kind: KindOK},
-	}}, nil
+	}, paidLines(paid)...)}, nil
 }
 
 func (e *Env) missionAbandon(ctx context.Context, c cmd, m store.Mission) (Result, error) {

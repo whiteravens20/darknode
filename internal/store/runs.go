@@ -45,6 +45,9 @@ type BankAccount struct {
 	Clean   int64
 	Dirty   int64
 	Primary bool
+	// Heat is the attention the bank pays to the dirty money spent from the
+	// account.
+	Heat int
 }
 
 // NewRun is what a new run starts with.
@@ -144,11 +147,11 @@ func (s *Store) ActiveRun(ctx context.Context, accountID int64) (*Run, error) {
 		return nil, err
 	}
 
-	r.Accounts, err = collect(ctx, s, `SELECT bank_server, balance_clean, balance_dirty, is_primary
+	r.Accounts, err = collect(ctx, s, `SELECT bank_server, balance_clean, balance_dirty, is_primary, heat
 		FROM bank_account WHERE run_id = $1 ORDER BY is_primary DESC, id`, r.ID,
 		func(row pgx.CollectableRow) (BankAccount, error) {
 			var b BankAccount
-			err := row.Scan(&b.Server, &b.Clean, &b.Dirty, &b.Primary)
+			err := row.Scan(&b.Server, &b.Clean, &b.Dirty, &b.Primary, &b.Heat)
 			return b, err
 		})
 	if err != nil {
@@ -501,22 +504,90 @@ type Purchase int
 const (
 	// Bought is a purchase paid for and delivered.
 	Bought Purchase = iota
-	// TooDear is one the clean balance could not pay for. Nothing changed.
+	// TooDear is one the clean and dirty money together could not pay for.
+	// Nothing changed.
 	TooDear
 	// AlreadyOwned is one of something the run has already, or better.
 	// Nothing changed.
 	AlreadyOwned
 )
 
+// Watch is how a run's own bank watches the dirty money spent from it. A
+// payment with dirty money in it adds a point of heat for every Unit of it
+// and for any part of one; heat past Limit costs a fine of Percent of the
+// dirty money spent since the heat last started from nothing, at most Cap,
+// and the heat starts again.
+type Watch struct {
+	Unit    int64
+	Limit   int
+	Percent int64
+	Cap     int64
+}
+
+// Paid is what a payment took from the run's own account, and what it left.
+type Paid struct {
+	Clean, Dirty int64
+	// Heat is the bank's attention after the payment.
+	Heat int
+	// Fine is what the bank took when the heat went past its limit: dirty
+	// money first, then clean, and past both a debt.
+	Fine int64
+	// LeftClean and LeftDirty are what the account holds afterwards.
+	LeftClean, LeftDirty int64
+}
+
+// account is the run's own account, held by a purchase until it ends.
+type account struct {
+	runID               int64
+	clean, dirty, spent int64
+	heat                int
+}
+
+// holdAccount reads the run's own account and holds it until the
+// transaction ends, so that two payments made at once are taken one after
+// the other.
+func holdAccount(ctx context.Context, tx pgx.Tx, runID int64) (account, error) {
+	a := account{runID: runID}
+	err := tx.QueryRow(ctx, `SELECT balance_clean, balance_dirty, heat, dirty_spent FROM bank_account
+		WHERE run_id = $1 AND is_primary FOR UPDATE`, runID).Scan(&a.clean, &a.dirty, &a.heat, &a.spent)
+	return a, err
+}
+
+// pay takes a price out of the held account: clean money first, and dirty
+// when the clean runs out. It reports false, with nothing taken, when the
+// two together fall short.
+func (a account) pay(ctx context.Context, tx pgx.Tx, price int64, w Watch) (Paid, bool, error) {
+	p := Paid{Clean: min(max(a.clean, 0), price), Heat: a.heat}
+	p.Dirty = price - p.Clean
+	if p.Dirty > a.dirty {
+		return Paid{}, false, nil
+	}
+	p.LeftClean, p.LeftDirty = a.clean-p.Clean, a.dirty-p.Dirty
+	spent := a.spent
+	if p.Dirty > 0 {
+		p.Heat += int((p.Dirty + w.Unit - 1) / w.Unit)
+		spent += p.Dirty
+		if p.Heat > w.Limit {
+			p.Fine = min(spent*w.Percent/100, w.Cap)
+			dirty := min(p.Fine, p.LeftDirty)
+			p.LeftDirty -= dirty
+			p.LeftClean -= p.Fine - dirty
+			p.Heat, spent = 0, 0
+		}
+	}
+	_, err := tx.Exec(ctx, `UPDATE bank_account SET balance_clean = $2, balance_dirty = $3, heat = $4, dirty_spent = $5
+		WHERE run_id = $1 AND is_primary`, a.runID, p.LeftClean, p.LeftDirty, p.Heat, spent)
+	return p, err == nil, err
+}
+
 // BuySoftware installs a version of a program and pays for it, in one step.
 // The run's account is held while it happens, so two purchases of the same
 // version made at once charge for it once.
-func (s *Store) BuySoftware(ctx context.Context, runID int64, id string, version int, price int64) (Purchase, error) {
-	out := Bought
+func (s *Store) BuySoftware(ctx context.Context, runID int64, id string, version int, price int64, w Watch) (Purchase, Paid, error) {
+	out, paid := Bought, Paid{}
 	err := s.tx(ctx, func(tx pgx.Tx) error {
-		var balance int64
-		if err := tx.QueryRow(ctx, `SELECT balance_clean FROM bank_account
-			WHERE run_id = $1 AND is_primary FOR UPDATE`, runID).Scan(&balance); err != nil {
+		a, err := holdAccount(ctx, tx, runID)
+		if err != nil {
 			return err
 		}
 		var owned bool
@@ -524,23 +595,21 @@ func (s *Store) BuySoftware(ctx context.Context, runID int64, id string, version
 			WHERE run_id = $1 AND software = $2 AND version = $3)`, runID, id, version).Scan(&owned); err != nil {
 			return err
 		}
-		switch {
-		case owned:
+		if owned {
 			out = AlreadyOwned
 			return nil
-		case balance < price:
-			out = TooDear
-			return nil
 		}
-		if _, err := tx.Exec(ctx, `UPDATE bank_account SET balance_clean = balance_clean - $2
-			WHERE run_id = $1 AND is_primary`, runID, price); err != nil {
+		p, ok, err := a.pay(ctx, tx, price, w)
+		if err != nil || !ok {
+			out = TooDear
 			return err
 		}
-		_, err := tx.Exec(ctx, `INSERT INTO run_software (run_id, software, version) VALUES ($1, $2, $3)`,
+		paid = p
+		_, err = tx.Exec(ctx, `INSERT INTO run_software (run_id, software, version) VALUES ($1, $2, $3)`,
 			runID, id, version)
 		return err
 	})
-	return out, err
+	return out, paid, err
 }
 
 // gatewayPart is a part of the gateway the shop replaces: the queries that
@@ -560,20 +629,20 @@ var (
 )
 
 // BuyCPU puts a processor of the given MHz in the run's gateway and pays for it.
-func (s *Store) BuyCPU(ctx context.Context, runID int64, mhz int, price int64) (Purchase, error) {
-	return s.buyPart(ctx, runID, cpuPart, mhz, price)
+func (s *Store) BuyCPU(ctx context.Context, runID int64, mhz int, price int64, w Watch) (Purchase, Paid, error) {
+	return s.buyPart(ctx, runID, cpuPart, mhz, price, w)
 }
 
 // BuyRAM puts memory of the given MB in the run's gateway and pays for it.
-func (s *Store) BuyRAM(ctx context.Context, runID int64, mb int, price int64) (Purchase, error) {
-	return s.buyPart(ctx, runID, ramPart, mb, price)
+func (s *Store) BuyRAM(ctx context.Context, runID int64, mb int, price int64, w Watch) (Purchase, Paid, error) {
+	return s.buyPart(ctx, runID, ramPart, mb, price, w)
 }
 
 // buyPart replaces a part of the gateway and pays for it, in one step. The
 // gateway is held while it happens, so two purchases made at once are never
 // both charged for one part, and a part is never swapped for one no bigger.
-func (s *Store) buyPart(ctx context.Context, runID int64, part gatewayPart, size int, price int64) (Purchase, error) {
-	out := Bought
+func (s *Store) buyPart(ctx context.Context, runID int64, part gatewayPart, size int, price int64, w Watch) (Purchase, Paid, error) {
+	out, paid := Bought, Paid{}
 	err := s.tx(ctx, func(tx pgx.Tx) error {
 		var current int
 		if err := tx.QueryRow(ctx, part.read, runID).Scan(&current); err != nil {
@@ -583,19 +652,20 @@ func (s *Store) buyPart(ctx context.Context, runID int64, part gatewayPart, size
 			out = AlreadyOwned
 			return nil
 		}
-		tag, err := tx.Exec(ctx, `UPDATE bank_account SET balance_clean = balance_clean - $2
-			WHERE run_id = $1 AND is_primary AND balance_clean >= $2`, runID, price)
+		a, err := holdAccount(ctx, tx, runID)
 		if err != nil {
 			return err
 		}
-		if tag.RowsAffected() != 1 {
+		p, ok, err := a.pay(ctx, tx, price, w)
+		if err != nil || !ok {
 			out = TooDear
-			return nil
+			return err
 		}
+		paid = p
 		_, err = tx.Exec(ctx, part.set, runID, size)
 		return err
 	})
-	return out, err
+	return out, paid, err
 }
 
 // Credit pays money into the run's primary account. Clean money is what work
@@ -1187,25 +1257,31 @@ func (s *Store) CompleteMission(ctx context.Context, runID, id, reward int64, re
 	})
 }
 
-// AnotherCopy buys another copy of a contract's evidence with clean money,
-// and reports whether there was enough. The contract has to be held still:
-// one moved meanwhile is ErrMissionMoved, and nothing is paid.
-func (s *Store) AnotherCopy(ctx context.Context, runID, id, price int64) (bool, error) {
-	paid := false
+// AnotherCopy buys another copy of a contract's evidence, and reports
+// whether there was money enough. The contract has to be held still: one
+// moved meanwhile is ErrMissionMoved, and nothing is paid.
+func (s *Store) AnotherCopy(ctx context.Context, runID, id, price int64, w Watch) (bool, Paid, error) {
+	bought, paid := false, Paid{}
 	err := s.tx(ctx, func(tx pgx.Tx) error {
-		tag, err := tx.Exec(ctx, `UPDATE bank_account SET balance_clean = balance_clean - $2
-			WHERE run_id = $1 AND is_primary AND balance_clean >= $2`, runID, price)
-		if err != nil || tag.RowsAffected() != 1 {
+		a, err := holdAccount(ctx, tx, runID)
+		if err != nil {
+			return err
+		}
+		p, ok, err := a.pay(ctx, tx, price, w)
+		if err != nil || !ok {
 			return err
 		}
 		if err := moveMission(ctx, tx, `UPDATE mission SET evidence_copies = evidence_copies + 1
 			WHERE id = $1 AND run_id = $2 AND state = $3`, id, runID, MissionAccepted); err != nil {
 			return err
 		}
-		paid = true
+		bought, paid = true, p
 		return nil
 	})
-	return paid, err
+	if err != nil {
+		return false, Paid{}, err
+	}
+	return bought, paid, nil
 }
 
 // moveMission runs one guarded change of a contract's state and reports

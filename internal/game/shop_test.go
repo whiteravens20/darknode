@@ -239,7 +239,7 @@ ram:
 }
 
 // TestAProcessorIsBoughtOnlyFaster: the shop sells processors faster than the
-// gateway's, for clean money it has, the next one up or the one named; what
+// gateway's, for money it has, the next one up or the one named; what
 // is no faster, or not sold at all, is refused clearly.
 func TestAProcessorIsBoughtOnlyFaster(t *testing.T) {
 	env, _, accounts := engineEnvIn(t, processorWorld(t), "agent")

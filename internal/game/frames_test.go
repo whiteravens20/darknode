@@ -344,9 +344,10 @@ func TestEvidenceGoesWithAContractDropped(t *testing.T) {
 }
 
 // TestAnotherCopyOfEvidenceCostsAQuarter: once every copy the client sent is
-// planted, another costs a quarter of what the contract pays, in clean money
-// the player has; it is not sold while a copy waits on the gateway, nor once
-// one is where it should be. A copy can go where a destroyed one stood.
+// planted, another costs a quarter of what the contract pays, in money the
+// player has, dirty money when the clean runs out; it is not sold while a
+// copy waits on the gateway, nor once one is where it should be. A copy can
+// go where a destroyed one stood.
 func TestAnotherCopyOfEvidenceCostsAQuarter(t *testing.T) {
 	env, now, accounts := engineEnv(t, "agent")
 	e := NewEngine(env, &recorder{}, quietLogger())
@@ -411,7 +412,15 @@ func TestAnotherCopyOfEvidenceCostsAQuarter(t *testing.T) {
 	}
 	say(t, env, p, ctx, "rm /home/aclerk/payments.csv")
 	*now = now.Add(Tick)
-	say(t, env, p, ctx, "mission evidence 1")
+	holding(t, env, p, 0, 100)
+	if out := say(t, env, p, ctx, "mission evidence 1"); !strings.Contains(out, "costs $200 and you have $0 clean and $100 dirty.") {
+		t.Errorf("buying a copy without the money, dirty money held:\n%s", out)
+	}
+	holding(t, env, p, 0, 500)
+	if out := say(t, env, p, ctx, "mission evidence 1"); !strings.Contains(out, "The client sends another payments.csv for $200.") ||
+		!strings.Contains(out, "$200 of it was dirty money. Your bank's attention: 1.") {
+		t.Errorf("buying a copy with dirty money:\n%s", out)
+	}
 	*now = now.Add(Tick)
 	if out := say(t, env, p, ctx, "plant payments.csv /home/aclerk"); !strings.Contains(out, "is in /home/aclerk now") {
 		t.Errorf("planting where a destroyed copy stood:\n%s", out)

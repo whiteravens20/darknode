@@ -91,10 +91,10 @@ func equip(t *testing.T, env *Env, p Player, mhz, mb int) {
 	t.Helper()
 	ctx := context.Background()
 	run := mustRun(t, env, p.AccountID)
-	if _, err := env.Store.BuyCPU(ctx, run.ID, mhz, 0); err != nil {
+	if _, _, err := env.Store.BuyCPU(ctx, run.ID, mhz, 0, watch); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := env.Store.BuyRAM(ctx, run.ID, mb, 0); err != nil {
+	if _, _, err := env.Store.BuyRAM(ctx, run.ID, mb, 0, watch); err != nil {
 		t.Fatal(err)
 	}
 }
