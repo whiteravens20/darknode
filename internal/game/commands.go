@@ -335,7 +335,7 @@ func (e *Env) servers(ctx context.Context, c cmd) (Result, error) {
 			known += fmt.Sprintf(" — you hold root here, %s of play left", FormatGameDuration(rootLeft(c.run, k.server)))
 		}
 		if k.Down != "" {
-			known += fmt.Sprintf(" — down, back in %s", k.Down)
+			known += fmt.Sprintf(" — down, back in %s, recovery in progress by sysadmin", k.Down)
 		}
 		rows = append(rows, []string{k.IP, k.Name, known})
 	}

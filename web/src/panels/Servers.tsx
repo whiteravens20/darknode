@@ -84,7 +84,12 @@ export function ServerCard({
         {knownText(server)}
         {server.root && <span className="text-emerald-400"> · root</span>}
         {onRoute && <span className="text-amber-300"> · on your route</span>}
-        {server.down && <span className="text-rose-300"> · down, back in {server.down}</span>}
+        {server.down && (
+          <span className="text-rose-300">
+            {' '}
+            · down, back in {server.down} · recovery in progress by sysadmin
+          </span>
+        )}
       </p>
       <div className="mt-1 flex flex-wrap items-center gap-2">
         {looking ? (

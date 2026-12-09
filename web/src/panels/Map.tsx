@@ -559,7 +559,7 @@ function Node({
     onRoute && 'on your route',
     connected && 'connected',
     traced && 'the trace is here',
-    server.down && `down, back in ${server.down}`,
+    server.down && `down, back in ${server.down}, recovery in progress by sysadmin`,
   ].filter(Boolean);
   const fill = connected
     ? 'fill-amber-300'

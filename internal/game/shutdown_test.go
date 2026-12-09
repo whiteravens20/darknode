@@ -154,7 +154,7 @@ func TestAServerGoesDownWithItsLastService(t *testing.T) {
 		t.Errorf("connecting through it:\n%s", out)
 	}
 	say(t, env, p, ctx, "bounce clear")
-	if out := say(t, env, p, ctx, "servers"); !strings.Contains(out, "down, back in 0d 01h 00m") {
+	if out := say(t, env, p, ctx, "servers"); !strings.Contains(out, "down, back in 0d 01h 00m, recovery in progress by sysadmin") {
 		t.Errorf("`servers`:\n%s", out)
 	}
 	known := func() KnownView {
