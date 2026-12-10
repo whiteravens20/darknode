@@ -71,7 +71,7 @@ func (e *Env) shop(ctx context.Context, c cmd) (Result, error) {
 		have += " and " + dollars(own.Dirty) + " dirty, spent once the clean runs out"
 	}
 	out.Lines = append(out.Lines, Line{
-		Text: fmt.Sprintf("  You have %s. `shop buy <program> [version]`, `shop buy cpu [MHz]`, `shop buy ram [MB]`, `shop buy disk [TB]`, `shop buy modem [Gbps]`.", have),
+		Text: fmt.Sprintf("  You have %s. `shop buy <program> [version]`, `shop buy cpu [MHz]`, `shop buy ram [MB]`, `shop buy disk [TB]`, `shop buy modem [Gbps]`, `shop buy nic [cards]`.", have),
 		Kind: KindDim,
 	})
 	return out, nil
@@ -149,6 +149,16 @@ var hardwareSold = []hardwareKind{
 		already: "Your modem is no slower than %s already.", unknown: "The shop sells no %d Gbps modem.",
 		buy: (*store.Store).BuyModem,
 	},
+	{
+		word: "nic", unit: "cards",
+		parts:   func(w *world.World) []world.Part { return w.NICs },
+		has:     func(g store.Gateway) int { return g.NICCount },
+		size:    func(n int) string { return fmt.Sprintf("%d cards", n) },
+		thing:   func(n int) string { return fmt.Sprintf("A set of %d network cards", n) },
+		nothing: "nothing more to buy", best: "Your gateway has the most network cards the shop sells.",
+		already: "Your gateway has no fewer than %s already.", unknown: "The shop sells no set of %d network cards.",
+		buy: (*store.Store).BuyNIC,
+	},
 }
 
 // offers are the models of a part bigger than the gateway's own, smallest
@@ -165,7 +175,7 @@ func (h hardwareKind) offers(w *world.World, run *store.Run) []PartView {
 
 func (e *Env) shopBuy(ctx context.Context, c cmd) (Result, error) {
 	if len(c.args) < 2 || strings.ToLower(c.args[0]) != "buy" || len(c.args) > 3 {
-		return errorResult("Usage: shop, shop buy <program> [version], or shop buy cpu [MHz], ram [MB], disk [TB], modem [Gbps]"), nil
+		return errorResult("Usage: shop, shop buy <program> [version], or shop buy cpu [MHz], ram [MB], disk [TB], modem [Gbps], nic [cards]"), nil
 	}
 	id := strings.ToLower(c.args[1])
 	for _, h := range hardwareSold {
@@ -290,12 +300,13 @@ type PartView struct {
 
 // UpgradesView are the parts the shop sells that are bigger than the
 // gateway's own, smallest first: processors by MHz, memory and disks by MB,
-// modems by Mbps.
+// modems by Mbps, network cards by how many.
 type UpgradesView struct {
 	CPU   []PartView `json:"cpu"`
 	RAM   []PartView `json:"ram"`
 	Disk  []PartView `json:"disk"`
 	Modem []PartView `json:"modem"`
+	NIC   []PartView `json:"nic"`
 }
 
 // upgradeViews are the parts the shop sells this run. `shop` writes its lines
@@ -304,6 +315,7 @@ func (e *Env) upgradeViews(run *store.Run) UpgradesView {
 	return UpgradesView{
 		CPU: hardwareSold[0].offers(e.World, run), RAM: hardwareSold[1].offers(e.World, run),
 		Disk: hardwareSold[2].offers(e.World, run), Modem: hardwareSold[3].offers(e.World, run),
+		NIC: hardwareSold[4].offers(e.World, run),
 	}
 }
 

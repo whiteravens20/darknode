@@ -647,6 +647,10 @@ var (
 		read: `SELECT modem_mbps FROM gateway WHERE run_id = $1 FOR UPDATE`,
 		set:  `UPDATE gateway SET modem_mbps = $2 WHERE run_id = $1`,
 	}
+	nicPart = gatewayPart{
+		read: `SELECT nic_count FROM gateway WHERE run_id = $1 FOR UPDATE`,
+		set:  `UPDATE gateway SET nic_count = $2 WHERE run_id = $1`,
+	}
 )
 
 // BuyCPU puts a processor of the given MHz in the run's gateway and pays for it.
@@ -668,6 +672,12 @@ func (s *Store) BuyDisk(ctx context.Context, runID int64, mb int, price int64, w
 // BuyModem puts a modem of the given Mbps in the run's gateway and pays for it.
 func (s *Store) BuyModem(ctx context.Context, runID int64, mbps int, price int64, w Watch) (Purchase, Paid, error) {
 	return s.buyPart(ctx, runID, modemPart, mbps, price, w)
+}
+
+// BuyNIC puts the given number of network cards in the run's gateway and pays
+// for them.
+func (s *Store) BuyNIC(ctx context.Context, runID int64, cards int, price int64, w Watch) (Purchase, Paid, error) {
+	return s.buyPart(ctx, runID, nicPart, cards, price, w)
 }
 
 // buyPart replaces a part of the gateway and pays for it, in one step. The

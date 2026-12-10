@@ -456,3 +456,50 @@ modem:
 		t.Errorf("with the biggest of each the panel is still offered %+v", v.Upgrades)
 	}
 }
+
+// TestNetworkCardsMakeRoomForRelays: each network card carries one relay of a
+// route. Two, a new gateway's, take two relays and no third; the shop sells
+// more, and with four a route takes four.
+func TestNetworkCardsMakeRoomForRelays(t *testing.T) {
+	files := testCatalogue()
+	files["hardware.yaml"] = &fstest.MapFile{Data: []byte(`
+nic:
+  - { cards: 4, price: 8000 }
+  - { cards: 8, price: 25000 }
+`)}
+	w, err := world.Load(files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	env, _, accounts := engineEnvIn(t, w, "agent")
+	NewEngine(env, &recorder{}, quietLogger())
+	p := Player{AccountID: accounts[0], Username: "agent"}
+	ctx := context.Background()
+	add := func(ip string) string { return say(t, env, p, ctx, "bounce add "+ip) }
+	add("203.0.113.50")
+	add("203.0.113.51")
+	if out := add("203.0.113.52"); !strings.Contains(out, "Your gateway has 2 network card(s); that is the longest route it can hold.") {
+		t.Errorf("a third relay on two cards:\n%s", out)
+	}
+	if row := rowOf(say(t, env, p, ctx, "shop"), "nic "); !strings.Contains(row, "2 cards") || !strings.Contains(row, "4 cards $8,000 · 8 cards $25,000") {
+		t.Errorf("the shop lists network cards as %q", row)
+	}
+	if err := env.Store.Credit(ctx, mustRun(t, env, p.AccountID).ID, 10000, 0); err != nil {
+		t.Fatal(err)
+	}
+	if out := say(t, env, p, ctx, "shop buy nic 3"); !strings.Contains(out, "The shop sells no set of 3 network cards.") {
+		t.Errorf("buying a set the shop does not sell:\n%s", out)
+	}
+	if out := say(t, env, p, ctx, "shop buy nic 4"); !strings.Contains(out, "A set of 4 network cards is in your gateway.") {
+		t.Fatalf("buying network cards:\n%s", out)
+	}
+	if out := add("203.0.113.52"); strings.Contains(out, "longest route") {
+		t.Errorf("a third relay on four cards:\n%s", out)
+	}
+	if out := add("172.16.0.1"); strings.Contains(out, "longest route") {
+		t.Errorf("a fourth relay on four cards:\n%s", out)
+	}
+	if out := add("172.16.0.9"); !strings.Contains(out, "Your gateway has 4 network card(s); that is the longest route it can hold.") {
+		t.Errorf("a fifth relay on four cards:\n%s", out)
+	}
+}
