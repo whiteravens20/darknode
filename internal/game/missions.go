@@ -1365,8 +1365,9 @@ func (e *Env) missionDone(ctx context.Context, run *store.Run, m store.Mission, 
 			if f.Server != m.Target || f.Path != m.File {
 				continue
 			}
-			if m.AcceptedAt != nil && f.CopiedAt.Before(*m.AcceptedAt) {
-				return false, "You had that copy before you took the contract. Take it again.", nil
+			if takenBefore(f, m) {
+				return false, fmt.Sprintf("You had that copy before you took the contract. Take it again: `cp %s` on %s replaces it.",
+					m.File, e.serverName(m.Target)), nil
 			}
 			return true, "", nil
 		}
@@ -1517,8 +1518,9 @@ func (e *Env) missionDone(ctx context.Context, run *store.Run, m store.Mission, 
 			if f.Server != m.Target || f.Path != m.File {
 				continue
 			}
-			if m.AcceptedAt != nil && f.CopiedAt.Before(*m.AcceptedAt) {
-				return false, fmt.Sprintf("Your copy of %s's key was taken before the contract. Take it again.", m.Person), nil
+			if takenBefore(f, m) {
+				return false, fmt.Sprintf("Your copy of %s's key was taken before the contract. Take it again: `cp %s` on %s replaces it.",
+					m.Person, m.File, e.serverName(m.Target)), nil
 			}
 			if !keyFresh(f, run) {
 				return false, fmt.Sprintf("Your copy of %s's key no longer works: there is a new one. Take it again.", m.Person), nil
@@ -1689,6 +1691,19 @@ func (e *Env) withdraw(ctx context.Context, c cmd, m store.Mission) (Result, err
 		Text: fmt.Sprintf("The client withdrew it: %s. Nothing is held against you.", gone),
 		Kind: KindError,
 	}}}, nil
+}
+
+// takenBefore reports whether a copy on the gateway was taken before the
+// contract that wants it was taken on: it does not count for that contract,
+// and taking it again replaces it with one that does.
+func takenBefore(f store.GatewayFile, m store.Mission) bool {
+	return m.AcceptedAt != nil && f.CopiedAt.Before(*m.AcceptedAt)
+}
+
+// doneByCopy reports whether a contract is done by a copy on the gateway: one
+// to take a file, or a private key.
+func doneByCopy(m store.Mission) bool {
+	return m.Kind == MissionSteal || m.Kind == MissionDeliverKey
 }
 
 // outOfTime reports whether a contract held has run past its deadline on the

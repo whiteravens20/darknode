@@ -466,7 +466,8 @@ func TestAKeyIsDeliveredFromWhereItIsKept(t *testing.T) {
 	}
 	missions, _ = env.Store.MissionsOfRun(ctx, run.ID)
 	say(t, env, p, ctx, "mission accept "+itoa(len(missions)))
-	if out := say(t, env, p, ctx, "mission submit "+itoa(len(missions))); !strings.Contains(out, "was taken before the contract") {
+	if out := say(t, env, p, ctx, "mission submit "+itoa(len(missions))); !strings.Contains(out,
+		"Your copy of Ada Byrne's key was taken before the contract. Take it again: `cp /keys/fort.key` on ") {
 		t.Errorf("handing in a key taken before the contract:\n%s", out)
 	}
 }

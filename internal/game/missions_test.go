@@ -264,8 +264,77 @@ func TestWhatWasAlreadyDoneDoesNotCount(t *testing.T) {
 		t.Fatal(err)
 	}
 	say(t, env, p, ctx, "mission accept 1")
-	if out := say(t, env, p, ctx, "mission submit 1"); !strings.Contains(out, "before you took the contract") {
+	if out := say(t, env, p, ctx, "mission submit 1"); !strings.Contains(out,
+		"You had that copy before you took the contract. Take it again: `cp /data/ledger.db` on Fort Holdings replaces it.") {
 		t.Errorf("submitting work done beforehand:\n%s", out)
+	}
+
+	// The copy on the gateway says why it does not count, in the panel and
+	// in `ls`, and the panel offers to take it again, which replaces it with
+	// one that does.
+	early := func() bool {
+		t.Helper()
+		target, _ := env.World.ServerByID("fort-main")
+		files, err := env.filesOn(ctx, mustRun(t, env, account), target, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		i := slices.IndexFunc(files, func(f FileView) bool { return f.Path == "/data/ledger.db" })
+		if i < 0 || !files[i].OnGateway {
+			t.Fatalf("the ledger is not on the gateway: %+v", files)
+		}
+		return files[i].BeforeContract
+	}
+	if !early() {
+		t.Error("the panel does not say the copy was taken before the contract")
+	}
+	if out := say(t, env, p, ctx, "ls"); !strings.Contains(out, "on your gateway, taken before the contract") {
+		t.Errorf("ls does not say the copy was taken before the contract:\n%s", out)
+	}
+	*now = now.Add(time.Second)
+	say(t, env, p, ctx, "cp /data/ledger.db")
+	tickFor(env, e, now, time.Second)
+	if early() {
+		t.Error("the copy taken again still shows as taken before the contract")
+	}
+	if out := say(t, env, p, ctx, "mission submit 1"); !strings.Contains(out, "Delivered") {
+		t.Errorf("submitting the copy taken again:\n%s", out)
+	}
+
+	// Only a contract held, and one a copy does, makes the copy one taken
+	// too early: neither a contract to destroy the file nor one dropped.
+	take := func(kind string) string {
+		t.Helper()
+		*now = now.Add(time.Second)
+		if err := env.Store.AddMissions(ctx, []store.Mission{{
+			RunID: run.ID, Kind: kind, Target: "fort-main", File: "/data/ledger.db",
+			Client: "Somebody", Difficulty: "TRIVIAL", Reward: 900, ReputationGain: 1,
+			State: store.MissionAvailable, CreatedAt: env.Now(),
+		}}); err != nil {
+			t.Fatal(err)
+		}
+		missions, err := env.Store.MissionsOfRun(ctx, run.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		number := itoa(len(missions))
+		if out := say(t, env, p, ctx, "mission accept "+number); !strings.Contains(out, "Taken on") {
+			t.Fatalf("taking on a contract to %s:\n%s", kind, out)
+		}
+		return number
+	}
+	number := take(MissionDestroy)
+	if early() {
+		t.Error("a contract to destroy the file makes the copy one taken too early")
+	}
+	say(t, env, p, ctx, "mission abandon "+number)
+	number = take(MissionSteal)
+	if !early() {
+		t.Error("a second contract to take the file does not make the copy one taken too early")
+	}
+	say(t, env, p, ctx, "mission abandon "+number)
+	if early() {
+		t.Error("a contract dropped still makes the copy one taken too early")
 	}
 }
 

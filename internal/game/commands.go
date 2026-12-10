@@ -746,7 +746,12 @@ func (e *Env) ls(ctx context.Context, c cmd) (Result, error) {
 		if !f.Readable {
 			marks = append(marks, "needs root")
 		}
-		if f.OnGateway {
+		switch {
+		case f.OnGateway && f.Replaced:
+			marks = append(marks, "on your gateway, replaced since")
+		case f.OnGateway && f.BeforeContract:
+			marks = append(marks, "on your gateway, taken before the contract")
+		case f.OnGateway:
 			marks = append(marks, "on your gateway")
 		}
 		if f.Planted {

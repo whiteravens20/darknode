@@ -45,6 +45,10 @@ type FileView struct {
 	// worth taking again.
 	OnGateway bool `json:"on_gateway"`
 	Replaced  bool `json:"replaced"`
+	// BeforeContract says the copy was taken before a contract the player
+	// holds on the file was taken on: it does not count for it, and is
+	// worth taking again.
+	BeforeContract bool `json:"before_contract"`
 	// EditedAt is when this run last wrote into a field of the record, null
 	// for a record it never changed and for any other file. A panel showing
 	// the record can tell from it that what it shows is out of date.
@@ -152,6 +156,23 @@ func (e *Env) filesOn(ctx context.Context, run *store.Run, s *world.Server, root
 			}
 		}
 	}
+	// A copy taken before the contract that wants it was taken on does not
+	// count for it: the panel offers to take it again.
+	missions, err := e.Store.MissionsOfRun(ctx, run.ID)
+	if err != nil {
+		return nil, err
+	}
+	early := map[string]bool{}
+	for _, m := range missions {
+		if m.State != store.MissionAccepted || !doneByCopy(m) || m.Target != s.ID {
+			continue
+		}
+		for _, g := range taken {
+			if g.Server == s.ID && g.Path == m.File && takenBefore(g, m) {
+				early[g.Path] = true
+			}
+		}
+	}
 	edited, err := e.recordsEdited(ctx, run, s)
 	if err != nil {
 		return nil, err
@@ -162,6 +183,7 @@ func (e *Env) filesOn(ctx context.Context, run *store.Run, s *world.Server, root
 			Path: f.Path, SizeMB: f.SizeMB, Sensitive: f.Sensitive, Encrypted: f.Encrypted,
 			Readable: readable(s, root, f.File), OnGateway: !f.Planted && copied[f.Path], Planted: f.Planted,
 			Replaced: !f.Planted && replaced[f.Path], Decrypted: f.Decrypted,
+			BeforeContract: !f.Planted && early[f.Path],
 		}
 		if at, ok := edited[f.Path]; ok && !f.Planted {
 			v.EditedAt = &at
