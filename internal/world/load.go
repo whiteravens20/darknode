@@ -154,6 +154,16 @@ type hardwareFile struct {
 		MB    int `yaml:"mb"`
 		Price int `yaml:"price"`
 	} `yaml:"ram"`
+	// Disks are written in TB and modems in Gbps, the units they are sold
+	// in; the game keeps them in MB and Mbps, as it keeps every size.
+	Disk []struct {
+		TB    int `yaml:"tb"`
+		Price int `yaml:"price"`
+	} `yaml:"disk"`
+	Modem []struct {
+		Gbps  int `yaml:"gbps"`
+		Price int `yaml:"price"`
+	} `yaml:"modem"`
 }
 
 // Load reads the catalogue from fsys: world.yaml, software.yaml, hardware.yaml
@@ -876,8 +886,16 @@ func (v *validator) hardware(w *World, hf *hardwareFile) {
 	for _, r := range hf.RAM {
 		w.RAM = append(w.RAM, Part{Size: r.MB, Price: r.Price})
 	}
+	for _, d := range hf.Disk {
+		w.Disks = append(w.Disks, Part{Size: d.TB * MBPerTB, Price: d.Price})
+	}
+	for _, m := range hf.Modem {
+		w.Modems = append(w.Modems, Part{Size: m.Gbps * MbpsPerGbps, Price: m.Price})
+	}
 	v.parts("cpu", "MHz", w.CPUs)
 	v.parts("ram", "MB", w.RAM)
+	v.parts("disk", "MB", w.Disks)
+	v.parts("modem", "Mbps", w.Modems)
 }
 
 // parts checks one list of hardware: every model costs something, and each is

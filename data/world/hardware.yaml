@@ -1,8 +1,8 @@
-# The hardware the shop sells, and what it costs: processors and memory so
-# far. The processor sets the pace of every program, so a faster one is the
-# way to the best-defended servers; memory decides how many programs run at
-# once, and what the heaviest of them need. Each model must be bigger than the
-# one before it.
+# The hardware the shop sells, and what it costs: processors, memory, disks
+# and modems. The processor sets the pace of every program, so a faster one
+# is the way to the best-defended servers; memory decides how many programs
+# run at once, and what the heaviest of them need. Each model must be bigger
+# than the one before it.
 cpu:
   - { mhz: 3000, price: 4000 }
   - { mhz: 4000, price: 9000 }
@@ -11,3 +11,17 @@ cpu:
 ram:
   - { mb: 8192, price: 6000 }
   - { mb: 16384, price: 16000 }
+# The disk holds the programs, the copies taken and the evidence clients
+# send; a new gateway's is small enough that copies have to be deleted, or a
+# bigger one bought. A faster modem brings a copy down sooner, which is the
+# time the trace runs against it.
+disk:
+  - { tb: 8, price: 2000 }
+  - { tb: 32, price: 6000 }
+  - { tb: 128, price: 15000 }
+  - { tb: 512, price: 35000 }
+modem:
+  - { gbps: 250, price: 3000 }
+  - { gbps: 1000, price: 9000 }
+  - { gbps: 2500, price: 20000 }
+  - { gbps: 10000, price: 45000 }

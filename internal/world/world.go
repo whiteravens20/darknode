@@ -439,6 +439,13 @@ type Start struct {
 	Software []SoftwareRef
 }
 
+// The game keeps every size in MB and every speed in Mbps; disks are sold in
+// TB and modems in Gbps.
+const (
+	MBPerTB     = 1_000_000
+	MbpsPerGbps = 1000
+)
+
 // World is the whole catalogue.
 type World struct {
 	// Epoch is the world date at the moment the instance was first started.
@@ -451,9 +458,13 @@ type World struct {
 	Software []*Software
 	// CPUs and RAM are the processors and the memory for sale, smallest
 	// first.
-	CPUs  []Part
-	RAM   []Part
-	Start Start
+	CPUs []Part
+	RAM  []Part
+	// Disks and Modems are the disks and the modems for sale, smallest and
+	// slowest first, in MB and in Mbps.
+	Disks  []Part
+	Modems []Part
+	Start  Start
 	// Police is the server that keeps the record of an agent the police
 	// booked for a small offence; nil in a world with no police, where
 	// every catch ends the run.
