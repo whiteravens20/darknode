@@ -76,6 +76,45 @@ func socialRoll(runID int64, server, person string, try int) int {
 	return rand.New(rand.NewPCG(uint64(runID), h.Sum64()+uint64(try))).IntN(100)
 }
 
+// drawnPerson is somebody as a run meets them: what they are like and fall
+// for, drawn with the run's own dice and leaning on what the world's data
+// says of them — their written personality half the time, either of the
+// other two a quarter, and one to three weak points, the written ones twice
+// as likely as the rest. The same run always meets the same person.
+func drawnPerson(runID int64, server string, p world.Person) world.Person {
+	h := fnv.New64a()
+	h.Write([]byte(server + "\x00" + strings.ToLower(p.Name) + "\x00who"))
+	dice := rand.New(rand.NewPCG(uint64(runID), h.Sum64()))
+	others := slices.DeleteFunc([]string{world.Gullible, world.Cautious, world.Paranoid}, func(s string) bool { return s == p.Personality })
+	if r := dice.IntN(4); r >= 2 {
+		p.Personality = others[r-2]
+	}
+	pool := world.WeakPoints()
+	weight := func(w string) int {
+		if slices.Contains(p.Weak, w) {
+			return 2
+		}
+		return 1
+	}
+	var weak []string
+	for range 1 + dice.IntN(3) {
+		total := 0
+		for _, w := range pool {
+			total += weight(w)
+		}
+		r := dice.IntN(total)
+		for i, w := range pool {
+			if r -= weight(w); r < 0 {
+				weak = append(weak, w)
+				pool = slices.Delete(pool, i, i+1)
+				break
+			}
+		}
+	}
+	p.Weak = weak
+	return p
+}
+
 // staffOf are the people of a server who can be worked on.
 func staffOf(s *world.Server) []world.Person {
 	var out []world.Person
@@ -112,21 +151,22 @@ func weakText(p world.Person) string {
 	return strings.Join(names, ", ")
 }
 
-// staffLines are a server's staff as `social` lists them: each person, what
-// they are like and fall for once the run has looked into them, and the
+// staffLines are a server's staff as `social` lists them: each person, and
+// once the run has looked into them, what they are like and fall for and the
 // chance each approach has now.
 func staffLines(run *store.Run, s *world.Server, staff []world.Person, known map[string]store.Social) []Line {
 	var rows [][]string
 	var silent []Line
 	for _, p := range staff {
 		o := known[strings.ToLower(p.Name)]
-		personality, weak := "?", "?"
+		row := []string{p.Name, p.Role, "?", "?", "?", "?"}
 		if o.Analyzed {
-			personality, weak = p.Personality, weakText(p)
+			p = drawnPerson(run.ID, s.ID, p)
+			row = []string{p.Name, p.Role, p.Personality, weakText(p),
+				fmt.Sprintf("%d%%", socialChance(p, approachPhish, true, o.Tries)),
+				fmt.Sprintf("%d%%", socialChance(p, approachPretext, true, o.Tries))}
 		}
-		rows = append(rows, []string{p.Name, p.Role, personality, weak,
-			fmt.Sprintf("%d%%", socialChance(p, approachPhish, o.Analyzed, o.Tries)),
-			fmt.Sprintf("%d%%", socialChance(p, approachPretext, o.Analyzed, o.Tries))})
+		rows = append(rows, row)
 		if left := o.SilentUntil - run.ExposureSeconds; left > 0 {
 			silent = append(silent, Line{Text: fmt.Sprintf("  %s will not talk to you for %s of play.", p.Name, FormatGameDuration(left)), Kind: KindDim})
 		}
@@ -134,7 +174,7 @@ func staffLines(run *store.Run, s *world.Server, staff []world.Person, known map
 	lines := tableLines([]string{"NAME", "ROLE", "PERSONALITY", "WEAK POINTS", "PHISH", "PRETEXT"}, KindHead, rows)
 	lines = append(lines, silent...)
 	return append(lines, Line{
-		Text: "  `social analyze <name>` finds what somebody is like; `social phish <name>` or `social pretext <name>` tries them for the password.",
+		Text: "  `social analyze <name>` finds what somebody is like this time, and their chances; `social phish <name>` or `social pretext <name>` tries them for the password.",
 		Kind: KindDim,
 	})
 }
@@ -164,7 +204,7 @@ func (e *Env) social(ctx context.Context, c cmd) (Result, error) {
 	if i < 0 {
 		return errorResult(fmt.Sprintf("Nobody called %s works on %s. `social` lists the staff.", name, target.Name)), nil
 	}
-	p := staff[i]
+	p := drawnPerson(c.run.ID, target.ID, staff[i])
 	o := known[strings.ToLower(p.Name)]
 	live, err := e.live()
 	if err != nil {

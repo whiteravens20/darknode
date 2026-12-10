@@ -169,6 +169,9 @@ var weakPoints = []string{"curious", "trusts_it", "overworked", "new", "talkativ
 // have.
 func WeakPoint(name string) bool { return slices.Contains(weakPoints, name) }
 
+// WeakPoints are all the weak points somebody may have, in their order.
+func WeakPoints() []string { return slices.Clone(weakPoints) }
+
 // Holds reports whether a path is among the person's own files.
 func (p Person) Holds(path string) bool { return strings.HasPrefix(path, p.Home+"/") }
 

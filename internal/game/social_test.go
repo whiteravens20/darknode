@@ -168,13 +168,10 @@ func TestTheStaffAreListedWithTheirChances(t *testing.T) {
 	env, e, now, p, _ := acmeSetup(t, same)
 	ctx := context.Background()
 	out := say(t, env, p, ctx, "social")
-	for _, row := range [][]string{{"Gil Gull", "clerk", "?", "?", "95%", "80%"}, {"Cara Care", "office manager", "?", "?", "45%", "60%"},
-		{"Pam Para", "administrator", "?", "?", "15%", "35%"}} {
-		line := rowOf(out, row[0])
-		for _, col := range row {
-			if !strings.Contains(line, col) {
-				t.Errorf("%s's row lacks %q: %q", row[0], col, line)
-			}
+	for name, role := range map[string]string{"Gil Gull": "clerk", "Cara Care": "office manager", "Pam Para": "administrator"} {
+		if cols := strings.Fields(strings.TrimPrefix(rowOf(out, name), name)); !strings.HasPrefix(rowOf(out, name), name) ||
+			!strings.Contains(rowOf(out, name), role) || strings.Count(rowOf(out, name), "?") != 4 || strings.Contains(rowOf(out, name), "%") {
+			t.Errorf("%s's row before a look: %q", name, cols)
 		}
 	}
 	if strings.Contains(out, "Ned Driver") {
@@ -209,16 +206,21 @@ func TestALookIntoSomebody(t *testing.T) {
 		t.Errorf("a second look at once:\n%s", out)
 	}
 	work(e, now, 3*time.Second)
-	if got := alertTexts(rec, p.AccountID); !strings.Contains(got, "Pam Para is paranoid, and falls for being new, talkative. Phishing 30%, a pretext call 50%.") {
-		t.Errorf("what the look found:\n%s", got)
+	office, _ := env.World.ServerByID("acme-main")
+	written, _ := office.Person("Pam Para")
+	pam := drawnPerson(mustRun(t, env, p.AccountID).ID, "acme-main", written)
+	phish, pretext := socialChance(pam, approachPhish, true, 0), socialChance(pam, approachPretext, true, 0)
+	found := fmt.Sprintf("Pam Para is %s, and falls for being %s. Phishing %d%%, a pretext call %d%%.", pam.Personality, weakText(pam), phish, pretext)
+	if got := alertTexts(rec, p.AccountID); !strings.Contains(got, found) {
+		t.Errorf("what the look found:\n%s\nwant %q", got, found)
 	}
 	line := rowOf(say(t, env, p, ctx, "social"), "Pam Para")
-	for _, col := range []string{"paranoid", "new, talkative", "30%", "50%"} {
+	for _, col := range []string{pam.Personality, weakText(pam), fmt.Sprintf("%d%%", phish), fmt.Sprintf("%d%%", pretext)} {
 		if !strings.Contains(line, col) {
 			t.Errorf("Pam Para's row lacks %q: %q", col, line)
 		}
 	}
-	if out := say(t, env, p, ctx, "social analyze Pam Para"); !strings.Contains(out, "Pam Para is paranoid, and falls for being new, talkative.") || strings.Contains(out, "Looking into") {
+	if out := say(t, env, p, ctx, "social analyze Pam Para"); !strings.Contains(out, found) || strings.Contains(out, "Looking into") {
 		t.Errorf("a second look at somebody known:\n%s", out)
 	}
 	if tr, _ := e.Trace(p.AccountID); tr != nil {
@@ -255,15 +257,39 @@ func TestASuccessGivesThePassword(t *testing.T) {
 	ctx := context.Background()
 	run := mustRun(t, env, p.AccountID)
 	office, _ := env.World.ServerByID("acme-main")
-	gil, _ := office.Person("Gil Gull")
-	k := triesFor(t, env, run, gil, approachPretext, false, true)
-	want := fmt.Sprintf("A call to Gil Gull as somebody they would trust: %d%% that they believe it — about 4.0 s.",
-		socialChance(gil, approachPretext, false, k))
-	if out := say(t, env, p, ctx, "social pretext Gil Gull"); !strings.Contains(out, want) {
+	// Whoever of the staff, by whichever approach, falls for it soonest in
+	// this run.
+	var who world.Person
+	approach, k := "", -1
+	for _, name := range []string{"Gil Gull", "Cara Care", "Pam Para"} {
+		written, _ := office.Person(name)
+		drawn := drawnPerson(run.ID, "acme-main", written)
+		for _, a := range []string{approachPhish, approachPretext} {
+			for try := range 12 {
+				if socialRoll(run.ID, "acme-main", drawn.Name, try) < socialChance(drawn, a, false, try) && (k < 0 || try < k) {
+					who, approach, k = drawn, a, try
+				}
+			}
+		}
+	}
+	if k < 0 {
+		t.Fatal("nobody falls for anything in this run")
+	}
+	for range k {
+		if _, err := env.Store.Try(ctx, run.ID, "acme-main", who.Name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	chance := socialChance(who, approach, false, k)
+	want := fmt.Sprintf("A call to %s as somebody they would trust: %d%% that they believe it — about 4.0 s.", who.Name, chance)
+	if approach == approachPhish {
+		want = fmt.Sprintf("An e-mail to %s that should not be opened: %d%% that it is — about 4.0 s.", who.Name, chance)
+	}
+	if out := say(t, env, p, ctx, "social "+approach+" "+who.Name); !strings.Contains(out, want) {
 		t.Fatalf("a try begun:\n%s\nwant %q", out, want)
 	}
 	work(e, now, 4*time.Second)
-	if got := alertTexts(rec, p.AccountID); !strings.Contains(got, "Gil Gull gave you the password.") {
+	if got := alertTexts(rec, p.AccountID); !strings.Contains(got, who.Name+" gave you the password.") {
 		t.Fatalf("the try's end:\n%s", got)
 	}
 	if out := say(t, env, p, ctx, "cat /home/ggull/todo.txt"); !strings.Contains(out, "Lunch.") {
@@ -279,15 +305,42 @@ func TestASuccessGivesThePassword(t *testing.T) {
 	}
 }
 
+// TestAFailedTryCounts: a try through the command is counted, whatever it
+// cost: the next one has less.
+func TestAFailedTryCounts(t *testing.T) {
+	env, e, now, p, _ := acmeSetup(t, same)
+	ctx := context.Background()
+	run := mustRun(t, env, p.AccountID)
+	office, _ := env.World.ServerByID("acme-main")
+	written, _ := office.Person("Gil Gull")
+	gil := drawnPerson(run.ID, "acme-main", written)
+	k := triesFor(t, env, run, gil, approachPretext, false, false)
+	say(t, env, p, ctx, "social pretext Gil Gull")
+	work(e, now, 4*time.Second)
+	social, err := env.Store.SocialOf(ctx, run.ID)
+	if err != nil || len(social) != 1 || social[0].Tries != k+1 {
+		t.Errorf("after %d tries and one more: %+v (%v)", k, social, err)
+	}
+}
+
 // TestAFailureCostsWhatThePersonIsLike: somebody gullible who does not fall
 // for it costs nothing but a lower chance; somebody cautious writes it down
 // and will not talk for a day; somebody paranoid reports it, which cuts the
-// connection and starts the walk back.
+// connection and starts the walk back. What somebody is like is set here,
+// not drawn.
 func TestAFailureCostsWhatThePersonIsLike(t *testing.T) {
-	person := func(env *Env, name string) world.Person {
-		s, _ := env.World.ServerByID("acme-main")
-		p, _ := s.Person(name)
-		return p
+	fail := func(t *testing.T, name, personality string) (*Env, *Engine, *time.Time, Player, *recorder, *store.Run) {
+		t.Helper()
+		env, e, now, p, rec := acmeSetup(t, same)
+		run := mustRun(t, env, p.AccountID)
+		office, _ := env.World.ServerByID("acme-main")
+		who, _ := office.Person(name)
+		who.Personality = personality
+		if _, err := e.StartSocial(p.AccountID, run, socialWork{person: who, approach: approachPhish}); err != nil {
+			t.Fatal(err)
+		}
+		work(e, now, 4*time.Second)
+		return env, e, now, p, rec, run
 	}
 	socialLines := func(t *testing.T, env *Env, run *store.Run) int {
 		t.Helper()
@@ -308,35 +361,21 @@ func TestAFailureCostsWhatThePersonIsLike(t *testing.T) {
 	}
 
 	t.Run("gullible", func(t *testing.T) {
-		env, e, now, p, rec := acmeSetup(t, same)
-		ctx := context.Background()
-		run := mustRun(t, env, p.AccountID)
-		gil := person(env, "Gil Gull")
-		k := triesFor(t, env, run, gil, approachPretext, false, false)
-		say(t, env, p, ctx, "social pretext Gil Gull")
-		work(e, now, 4*time.Second)
+		env, _, _, p, rec, run := fail(t, "Gil Gull", world.Gullible)
 		if got := alertTexts(rec, p.AccountID); !strings.Contains(got, "Gil Gull did not fall for it. Every try makes the next less likely.") {
 			t.Errorf("the try's end:\n%s", got)
 		}
 		if n := socialLines(t, env, run); n != 0 {
 			t.Errorf("%d SOCIAL lines in the log", n)
 		}
-		// The try counts: the next one has less.
-		if row, want := rowOf(say(t, env, p, ctx, "social"), "Gil Gull"), fmt.Sprintf("%d%%", socialChance(gil, approachPretext, false, k+1)); !strings.HasSuffix(row, want) {
-			t.Errorf("Gil Gull's row after the try: %q, want it to end %s", row, want)
-		}
-		if out := say(t, env, p, ctx, "social phish Gil Gull"); strings.Contains(out, "will not talk") {
+		if out := say(t, env, p, context.Background(), "social phish Gil Gull"); strings.Contains(out, "will not talk") {
 			t.Errorf("somebody gullible went silent:\n%s", out)
 		}
 	})
 
 	t.Run("cautious", func(t *testing.T) {
-		env, e, now, p, rec := acmeSetup(t, same)
+		env, e, _, p, rec, run := fail(t, "Cara Care", world.Cautious)
 		ctx := context.Background()
-		run := mustRun(t, env, p.AccountID)
-		triesFor(t, env, run, person(env, "Cara Care"), approachPhish, false, false)
-		say(t, env, p, ctx, "social phish Cara Care")
-		work(e, now, 4*time.Second)
 		if got := alertTexts(rec, p.AccountID); !strings.Contains(got, "Cara Care saw through it, and will not talk to you for a day of play. It is in the log.") {
 			t.Errorf("the try's end:\n%s", got)
 		}
@@ -361,12 +400,8 @@ func TestAFailureCostsWhatThePersonIsLike(t *testing.T) {
 	})
 
 	t.Run("paranoid", func(t *testing.T) {
-		env, e, now, p, rec := acmeSetup(t, same)
+		env, e, now, p, rec, run := fail(t, "Pam Para", world.Paranoid)
 		ctx := context.Background()
-		run := mustRun(t, env, p.AccountID)
-		triesFor(t, env, run, person(env, "Pam Para"), approachPhish, false, false)
-		say(t, env, p, ctx, "social phish Pam Para")
-		work(e, now, 4*time.Second)
 		got := alertTexts(rec, p.AccountID)
 		if !strings.Contains(got, "Pam Para reported you. The administrator of Acme Supplies, Office cut your connection.") ||
 			!strings.Contains(got, "It is in the log, and the walk back has begun.") {
@@ -387,4 +422,46 @@ func TestAFailureCostsWhatThePersonIsLike(t *testing.T) {
 			t.Errorf("a try at somebody who reported you:\n%s", out)
 		}
 	})
+}
+
+// TestEveryRunMeetsItsOwnStaff: what somebody is like is drawn for each run,
+// the same every time in one run, leaning on what the world's data says:
+// their written personality about half the time, and one to three weak
+// points of the five, none twice, the written ones the likelier.
+func TestEveryRunMeetsItsOwnStaff(t *testing.T) {
+	pam := world.Person{Name: "Pam Para", Personality: world.Paranoid, Weak: []string{"new", "talkative"}}
+	if a, b := drawnPerson(3, "acme-main", pam), drawnPerson(3, "acme-main", pam); a.Personality != b.Personality || !slices.Equal(a.Weak, b.Weak) {
+		t.Errorf("one run met %+v and %+v", a, b)
+	}
+	personalities, weak, sizes := map[string]int{}, map[string]int{}, map[int]int{}
+	const runs = 2000
+	for run := range int64(runs) {
+		d := drawnPerson(run+1, "acme-main", pam)
+		personalities[d.Personality]++
+		if len(d.Weak) < 1 || len(d.Weak) > 3 {
+			t.Fatalf("run %d: weak points %v", run+1, d.Weak)
+		}
+		sizes[len(d.Weak)]++
+		for i, w := range d.Weak {
+			if !world.WeakPoint(w) || slices.Contains(d.Weak[:i], w) {
+				t.Fatalf("run %d: weak points %v", run+1, d.Weak)
+			}
+			weak[w]++
+		}
+	}
+	if n := personalities[world.Paranoid]; n < runs*4/10 || n > runs*6/10 {
+		t.Errorf("paranoid in %d of %d runs, want about half: %v", n, runs, personalities)
+	}
+	if personalities[world.Gullible] < runs/6 || personalities[world.Cautious] < runs/6 {
+		t.Errorf("the others too rarely: %v", personalities)
+	}
+	if sizes[1] < runs/5 || sizes[2] < runs/5 || sizes[3] < runs/5 {
+		t.Errorf("one, two and three weak points drawn %v times", sizes)
+	}
+	if weak["new"] <= weak["curious"] || weak["talkative"] <= weak["overworked"] {
+		t.Errorf("the written weak points are not the likelier: %v", weak)
+	}
+	if pam.Personality != world.Paranoid || !slices.Equal(pam.Weak, []string{"new", "talkative"}) {
+		t.Errorf("drawing changed the world's data: %+v", pam)
+	}
 }
