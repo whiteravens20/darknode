@@ -3,20 +3,19 @@
 import type { OwnRecord, RunState } from '../api';
 import { formatSize, formatSpeed } from '../format';
 import { Icon, type IconName } from '../icons/Icon';
-import { AskFirst, type Command, dollars, Heading, Note, youHave } from './ui';
+import { AskFirst, Bar, type Command, dollars, Heading, Note, youHave } from './ui';
 
 /**
  * GatewayPanel is the player's gateway: first the hardware it has, then what
- * is on it — the copies taken, each with the server it came from and a way to
- * delete it, which asks first; and the evidence clients sent, which goes only
- * with its contract.
+ * is on its disk and how full it is, then the bigger parts the shop sells,
+ * and once the police have booked the agent, their record.
  */
 export function GatewayPanel({ run, onCommand }: { run: RunState; onCommand: Command }) {
   return (
     <div className="space-y-4">
       <Hardware gateway={run.gateway} />
-      <Upgrades run={run} onCommand={onCommand} />
       <Contents run={run} onCommand={onCommand} />
+      <Upgrades run={run} onCommand={onCommand} />
       {run.record && <Record record={run.record} />}
     </div>
   );
@@ -150,62 +149,80 @@ function Hardware({ gateway: g }: { gateway: RunState['gateway'] }) {
   );
 }
 
+/**
+ * Contents is what is on the gateway's disk, and how full it is: the copies
+ * taken, each with the server it came from and a way to delete it, which asks
+ * first; and the evidence clients sent, which goes only with its contract.
+ */
 function Contents({ run, onCommand }: { run: RunState; onCommand: Command }) {
+  const g = run.gateway;
   const files = run.gateway_files;
   const evidence = (run.contracts ?? []).filter((c) => c.yours && c.evidence?.held);
-  if (files.length === 0 && evidence.length === 0) {
-    return <Note>Nothing on your gateway but its software.</Note>;
-  }
   // A path taken from two servers is deleted by the address of the one meant.
   const twice = (path: string) => files.filter((f) => f.path === path).length > 1;
   return (
-    <section aria-labelledby="gateway-heading">
-      <Heading id="gateway-heading">On your gateway</Heading>
-      <ul className="divide-y divide-neutral-900">
-        {files.map((f) => (
-          <li key={`${f.from_ip} ${f.path}`} className="py-2">
-            <div className="flex items-baseline justify-between gap-2">
-              <span className="break-all text-neutral-100">{f.path}</span>
-              <span className="shrink-0 text-xs text-neutral-500">{formatSize(f.size_mb)}</span>
-            </div>
-            <p className="text-xs text-neutral-400">
-              from {f.from}
-              {f.opens !== '' &&
-                (f.key_left !== '' ? (
-                  <span className="text-emerald-400">
-                    {' '}
-                    · the key to {f.opens}, {f.key_left} of play left
-                  </span>
-                ) : (
-                  <span className="text-amber-300"> · the key to {f.opens}, replaced since</span>
-                ))}
-            </p>
-            <div className="mt-1 flex flex-wrap items-center gap-2">
-              <AskFirst
-                label="Delete"
-                question="Delete this copy for good?"
-                confirm="Delete"
-                onConfirm={() =>
-                  onCommand(`gateway rm ${f.path}${twice(f.path) ? ` ${f.from_ip}` : ''}`)
-                }
-              />
-            </div>
-          </li>
-        ))}
-        {evidence.map((c) => (
-          <li key={`evidence ${c.number}`} className="py-2">
-            <div className="flex items-baseline justify-between gap-2">
-              <span className="break-all text-neutral-100">{c.evidence?.name}</span>
-              <span className="shrink-0 text-xs text-neutral-500">
-                {formatSize(c.evidence?.size_mb ?? 0)}
-              </span>
-            </div>
-            <p className="text-xs text-neutral-400">
-              evidence for contract #{c.number} · {c.work}
-            </p>
-          </li>
-        ))}
-      </ul>
+    <section aria-labelledby="disk-heading">
+      <div className="flex items-baseline justify-between">
+        <Heading id="disk-heading">On disk</Heading>
+        <span className="text-xs text-neutral-500">
+          {formatSize(g.used_mb)} of {formatSize(g.storage_mb)} used
+        </span>
+      </div>
+      <Bar
+        label="Disk used"
+        value={g.used_mb / g.storage_mb}
+        tone={g.used_mb > 0.9 * g.storage_mb ? 'danger' : 'ok'}
+      />
+      {files.length === 0 && evidence.length === 0 && (
+        <Note>Nothing on your gateway but its software.</Note>
+      )}
+      {(files.length > 0 || evidence.length > 0) && (
+        <ul className="divide-y divide-neutral-900">
+          {files.map((f) => (
+            <li key={`${f.from_ip} ${f.path}`} className="py-2">
+              <div className="flex items-baseline justify-between gap-2">
+                <span className="break-all text-neutral-100">{f.path}</span>
+                <span className="shrink-0 text-xs text-neutral-500">{formatSize(f.size_mb)}</span>
+              </div>
+              <p className="text-xs text-neutral-400">
+                from {f.from}
+                {f.opens !== '' &&
+                  (f.key_left !== '' ? (
+                    <span className="text-emerald-400">
+                      {' '}
+                      · the key to {f.opens}, {f.key_left} of play left
+                    </span>
+                  ) : (
+                    <span className="text-amber-300"> · the key to {f.opens}, replaced since</span>
+                  ))}
+              </p>
+              <div className="mt-1 flex flex-wrap items-center gap-2">
+                <AskFirst
+                  label="Delete"
+                  question="Delete this copy for good?"
+                  confirm="Delete"
+                  onConfirm={() =>
+                    onCommand(`gateway rm ${f.path}${twice(f.path) ? ` ${f.from_ip}` : ''}`)
+                  }
+                />
+              </div>
+            </li>
+          ))}
+          {evidence.map((c) => (
+            <li key={`evidence ${c.number}`} className="py-2">
+              <div className="flex items-baseline justify-between gap-2">
+                <span className="break-all text-neutral-100">{c.evidence?.name}</span>
+                <span className="shrink-0 text-xs text-neutral-500">
+                  {formatSize(c.evidence?.size_mb ?? 0)}
+                </span>
+              </div>
+              <p className="text-xs text-neutral-400">
+                evidence for contract #{c.number} · {c.work}
+              </p>
+            </li>
+          ))}
+        </ul>
+      )}
     </section>
   );
 }

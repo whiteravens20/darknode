@@ -346,6 +346,8 @@ export interface RunState {
     ram_mb: number;
     modem_mbps: number;
     storage_mb: number;
+    /** used_mb is the room on the disk the programs, the copies and the evidence take. */
+    used_mb: number;
     nic_count: number;
     security: number;
   };
@@ -363,10 +365,6 @@ export interface RunState {
   /** money is what `bank` says of dirty money beside the accounts. */
   money: Money;
   shop: ShopItem[];
-  /**
-   * upgrades are the parts the shop sells bigger than the gateway's own,
-   * smallest first: processors by MHz, memory by MB.
-   */
   upgrades: { cpu: { size: number; price: number }[]; ram: { size: number; price: number }[] };
   /** gateway_at is where the run's gateway stands on the world map. */
   gateway_at: { x: number; y: number };
