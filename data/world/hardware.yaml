@@ -25,3 +25,8 @@ modem:
   - { gbps: 1000, price: 9000 }
   - { gbps: 2500, price: 20000 }
   - { gbps: 10000, price: 45000 }
+# Each network card carries one relay of a route: more relays are a slower
+# trace, and more logs to clear.
+nic:
+  - { cards: 4, price: 8000 }
+  - { cards: 8, price: 25000 }

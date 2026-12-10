@@ -164,6 +164,10 @@ type hardwareFile struct {
 		Gbps  int `yaml:"gbps"`
 		Price int `yaml:"price"`
 	} `yaml:"modem"`
+	NIC []struct {
+		Cards int `yaml:"cards"`
+		Price int `yaml:"price"`
+	} `yaml:"nic"`
 }
 
 // Load reads the catalogue from fsys: world.yaml, software.yaml, hardware.yaml
@@ -924,10 +928,14 @@ func (v *validator) hardware(w *World, hf *hardwareFile) {
 	for _, m := range hf.Modem {
 		w.Modems = append(w.Modems, Part{Size: m.Gbps * MbpsPerGbps, Price: m.Price})
 	}
+	for _, n := range hf.NIC {
+		w.NICs = append(w.NICs, Part{Size: n.Cards, Price: n.Price})
+	}
 	v.parts("cpu", "MHz", w.CPUs)
 	v.parts("ram", "MB", w.RAM)
 	v.parts("disk", "MB", w.Disks)
 	v.parts("modem", "Mbps", w.Modems)
+	v.parts("nic", "cards", w.NICs)
 }
 
 // parts checks one list of hardware: every model costs something, and each is

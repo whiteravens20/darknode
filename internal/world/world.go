@@ -480,9 +480,11 @@ type World struct {
 	CPUs []Part
 	RAM  []Part
 	// Disks and Modems are the disks and the modems for sale, smallest and
-	// slowest first, in MB and in Mbps.
+	// slowest first, in MB and in Mbps; NICs the sets of network cards, by
+	// how many, each card one relay a route may hold.
 	Disks  []Part
 	Modems []Part
+	NICs   []Part
 	Start  Start
 	// Police is the server that keeps the record of an agent the police
 	// booked for a small offence; nil in a world with no police, where
