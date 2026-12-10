@@ -81,7 +81,8 @@ type orgFile struct {
 				Value  string   `yaml:"value"`
 				Wanted []string `yaml:"wanted"`
 			} `yaml:"fields"`
-			Reveals []string `yaml:"reveals"`
+			Reveals    []string `yaml:"reveals"`
+			Transcript *string  `yaml:"transcript"`
 		} `yaml:"files"`
 		Daily []struct {
 			Path      string `yaml:"path"`
@@ -118,7 +119,8 @@ type orgFile struct {
 				Balance int64  `yaml:"balance"`
 			} `yaml:"list"`
 		} `yaml:"accounts"`
-		Criminal *criminalFile `yaml:"criminal"`
+		Criminal        *criminalFile `yaml:"criminal"`
+		TranscriptIndex string        `yaml:"transcript_index"`
 	} `yaml:"servers"`
 }
 
@@ -395,12 +397,16 @@ func (v *validator) org(w *World, orgIDs map[string]string, file string, of *org
 				}
 				file.Fields = append(file.Fields, Field{Name: fd.Name, Value: fd.Value, Wanted: fd.Wanted})
 			}
+			if f.Transcript != nil {
+				file.Transcript = v.transcript(fat, srv, file, *f.Transcript)
+			}
 			srv.Files = append(srv.Files, file)
 			if len(f.Reveals) > 0 {
 				v.reveals = append(v.reveals, pendingReveal{at: fat, server: srv, path: f.Path, ids: f.Reveals})
 			}
 		}
 		sort.Slice(srv.Files, func(a, b int) bool { return srv.Files[a].Path < srv.Files[b].Path })
+		v.transcriptIndex(at, srv, s.TranscriptIndex)
 		if a := s.Accounts; a != nil {
 			v.accounts(srv, at+".accounts", a.File, a.List)
 		}
@@ -567,6 +573,67 @@ func (v *validator) accounts(srv *Server, at, file string, list []struct {
 		out.List = append(out.List, Account{Number: a.Number, Holder: a.Holder, Balance: a.Balance})
 	}
 	srv.Accounts = out
+}
+
+// transcript checks a file that is a student's transcript, and returns the
+// student: only a university keeps transcripts, each names a student of its
+// own on the server, and its fields are at least two marks, which no
+// contract asks for by value — a contract asks for an average.
+func (v *validator) transcript(at string, srv *Server, f File, student string) string {
+	student = strings.TrimSpace(student)
+	if srv.Org.Type != TypeUniversity {
+		v.add("%s: only a university keeps transcripts", at)
+	}
+	if student == "" {
+		v.add("%s: a transcript names its student", at)
+	}
+	for _, other := range srv.Files {
+		if other.Transcript != "" && strings.EqualFold(other.Transcript, student) {
+			v.add("%s: %q has two transcripts", at, student)
+		}
+	}
+	if len(f.Fields) < 2 {
+		v.add("%s: a transcript needs at least two marks", at)
+	}
+	for _, field := range f.Fields {
+		if _, ok := MarkPoints(field.Value); !ok {
+			v.add("%s: mark %s is %q, not A, B, C, D or F", at, field.Name, field.Value)
+		}
+		if len(field.Wanted) > 0 {
+			v.add("%s: mark %s wants a value; a contract asks for an average", at, field.Name)
+		}
+	}
+	return student
+}
+
+// transcriptIndex checks where a server lists the students whose
+// transcripts it keeps: a file of its own that is no transcript, on a server
+// that keeps some; and that a server keeping transcripts lists them.
+func (v *validator) transcriptIndex(at string, srv *Server, index string) {
+	kept := slices.ContainsFunc(srv.Files, func(f File) bool { return f.Transcript != "" })
+	switch f, listed := fileOn(srv, index); {
+	case index == "" && kept:
+		v.add("%s: its transcripts need a transcript_index to list the students", at)
+	case index == "":
+	case !listed:
+		v.add("%s.transcript_index: file %q is not on the server", at, index)
+	case f.Transcript != "":
+		v.add("%s.transcript_index: %q is a transcript itself", at, index)
+	case !kept:
+		v.add("%s.transcript_index: the server keeps no transcripts", at)
+	default:
+		srv.TranscriptIndex = index
+	}
+}
+
+// fileOn returns the file at a path on a server.
+func fileOn(srv *Server, path string) (File, bool) {
+	for _, f := range srv.Files {
+		if f.Path == path {
+			return f, true
+		}
+	}
+	return File{}, false
 }
 
 // criminalFile is a server's criminal records as the catalogue writes them.

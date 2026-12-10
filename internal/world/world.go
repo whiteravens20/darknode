@@ -79,6 +79,10 @@ type File struct {
 	// Fields are the record's fields, for a file that is a record: what
 	// `cat` shows after its content, and what `edit` changes.
 	Fields []Field
+	// Transcript is the student whose transcript the file is, empty for any
+	// other file: its fields are their marks, one for each course, and the
+	// average of the marks is worked out from them.
+	Transcript string
 	// Reveals are the servers whose addresses reading the file gives.
 	Reveals []*Server
 }
@@ -89,6 +93,17 @@ type Field struct {
 	Name   string
 	Value  string
 	Wanted []string
+}
+
+// marks are the marks a transcript gives, and what each counts for in the
+// average of the marks.
+var marks = map[string]int{"A": 4, "B": 3, "C": 2, "D": 1, "F": 0}
+
+// MarkPoints is what a mark counts for in an average, and whether it is a
+// mark at all.
+func MarkPoints(mark string) (int, bool) {
+	p, ok := marks[mark]
+	return p, ok
 }
 
 // Field returns the record's field of that name.
@@ -177,6 +192,10 @@ type Server struct {
 	// whose records it keeps a copy of.
 	Criminal *Criminal
 	BacksUp  *Server
+	// TranscriptIndex, on a university's server that keeps transcripts, is
+	// the file that lists the students whose transcripts they are; empty
+	// anywhere else.
+	TranscriptIndex string
 }
 
 // Criminal are the criminal records a server keeps: the file of the
@@ -290,6 +309,17 @@ func (s *Server) Person(name string) (Person, bool) {
 		}
 	}
 	return Person{}, false
+}
+
+// TranscriptOf returns the student's transcript on the server, by name in
+// any case.
+func (s *Server) TranscriptOf(student string) (File, bool) {
+	for _, f := range s.Files {
+		if f.Transcript != "" && strings.EqualFold(f.Transcript, student) {
+			return f, true
+		}
+	}
+	return File{}, false
 }
 
 // Type is the type of the server's organisation.

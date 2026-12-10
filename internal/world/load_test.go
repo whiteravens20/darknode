@@ -724,3 +724,115 @@ func TestCriminalRecordsAreRefusedWhereTheyCannotBe(t *testing.T) {
 		})
 	}
 }
+
+// schooled is the base world with a university keeping its students'
+// transcripts on its computing server, listed in an index, with change
+// applied to the university's file.
+func schooled(change func(string) string) fstest.MapFS {
+	fsys := base()
+	fsys["orgs/university.yaml"] = &fstest.MapFile{Data: []byte(change(`
+id: university
+name: Ellis University
+type: UNIVERSITY
+faction: ACADEMIC
+location: { x: 80, y: 20 }
+servers:
+  - id: uni-cs
+    name: Ellis University, Computing
+    ip: 192.0.2.10
+    security: 3
+    transcript_index: /academic/records.db
+    files:
+      - { path: /academic/records.db, size_mb: 2, sensitive: true, content: Student records. }
+      - path: /academic/transcripts/2047-0193.rec
+        size_mb: 1
+        sensitive: true
+        content: Ivo Brandl, computing, third year.
+        transcript: Ivo Brandl
+        fields:
+          - { name: cs211, value: C }
+          - { name: cs340, value: D }
+          - { name: cs455, value: C }
+          - { name: cs480, value: B }
+      - path: /academic/transcripts/2047-0218.rec
+        size_mb: 1
+        sensitive: true
+        content: Nora Feld, computing, second year.
+        transcript: Nora Feld
+        fields:
+          - { name: cs211, value: A }
+          - { name: cs340, value: B }
+`))}
+	return fsys
+}
+
+// TestAUniversityKeepsTranscripts: a university's server keeps its
+// students' transcripts, each a record whose fields are marks, and lists
+// them in an index; a transcript is found by its student's name in any case.
+func TestAUniversityKeepsTranscripts(t *testing.T) {
+	w, err := Load(schooled(func(s string) string { return s }))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cs, _ := w.ServerByID("uni-cs")
+	if cs.TranscriptIndex != "/academic/records.db" {
+		t.Errorf("the index is %q", cs.TranscriptIndex)
+	}
+	f, ok := cs.TranscriptOf("ivo brandl")
+	if !ok || f.Path != "/academic/transcripts/2047-0193.rec" || f.Transcript != "Ivo Brandl" || len(f.Fields) != 4 {
+		t.Errorf("Ivo Brandl's transcript is %+v", f)
+	}
+	if _, ok := cs.TranscriptOf("Ada Byrne"); ok {
+		t.Error("a transcript nobody has was found")
+	}
+	if index, _ := cs.TranscriptOf(""); index.Path != "" {
+		t.Errorf("a file that is no transcript was found as one: %+v", index)
+	}
+	for mark, want := range map[string]int{"A": 4, "B": 3, "C": 2, "D": 1, "F": 0} {
+		if p, ok := MarkPoints(mark); !ok || p != want {
+			t.Errorf("%s counts for %d (%v), want %d", mark, p, ok, want)
+		}
+	}
+	for _, notMark := range []string{"E", "a", "A+", ""} {
+		if _, ok := MarkPoints(notMark); ok {
+			t.Errorf("%q is taken for a mark", notMark)
+		}
+	}
+}
+
+// TestTranscriptsAreRefusedWhereTheyCannotBe: a transcript is a
+// university's, names a student of its own, holds at least two marks from A
+// to F that no contract asks for by value; a server keeping transcripts
+// lists them in an index of its own that is no transcript, and an index
+// lists some.
+func TestTranscriptsAreRefusedWhereTheyCannotBe(t *testing.T) {
+	library := `  - id: uni-library
+    name: Ellis University, Library
+    ip: 192.0.2.11
+    security: 2
+    location: { x: 88, y: 28 }
+    transcript_index: /pub/catalogue.txt
+    files:
+      - { path: /pub/catalogue.txt, size_mb: 1, content: The catalogue. }
+`
+	for name, c := range map[string]struct{ from, to, want string }{
+		"not a university":    {"type: UNIVERSITY", "type: CORPORATE", "only a university keeps transcripts"},
+		"no student":          {"transcript: Nora Feld", "transcript: ' '", "a transcript names its student"},
+		"a student twice":     {"transcript: Nora Feld", "transcript: ivo brandl", `"ivo brandl" has two transcripts`},
+		"one mark":            {"          - { name: cs340, value: B }\n", "", "a transcript needs at least two marks"},
+		"not a mark":          {"{ name: cs340, value: B }", "{ name: cs340, value: E }", `mark cs340 is "E", not A, B, C, D or F`},
+		"a lower case mark":   {"{ name: cs340, value: B }", "{ name: cs340, value: b }", `mark cs340 is "b", not A, B, C, D or F`},
+		"a mark wanted":       {"{ name: cs340, value: B }", "{ name: cs340, value: B, wanted: [A] }", "mark cs340 wants a value; a contract asks for an average"},
+		"no index":            {"    transcript_index: /academic/records.db\n", "", "its transcripts need a transcript_index to list the students"},
+		"an index not there":  {"transcript_index: /academic/records.db", "transcript_index: /academic/none.db", `file "/academic/none.db" is not on the server`},
+		"a transcript index":  {"transcript_index: /academic/records.db", "transcript_index: /academic/transcripts/2047-0193.rec", "is a transcript itself"},
+		"an index of nothing": {"  - id: uni-cs", library + "  - id: uni-cs", "the server keeps no transcripts"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := Load(schooled(func(s string) string { return strings.Replace(s, c.from, c.to, 1) }))
+			if err == nil || !strings.Contains(err.Error(), c.want) {
+				t.Errorf("got %v, want %q", err, c.want)
+			}
+		})
+	}
+}
