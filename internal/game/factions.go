@@ -3,6 +3,7 @@
 package game
 
 import (
+	"context"
 	"fmt"
 	"maps"
 	"strings"
@@ -214,6 +215,86 @@ func (p priced) short() string {
 		return fmt.Sprintf("$%s ($%s clean)", money(p.List), money(p.Clean))
 	}
 	return "$" + money(p.List)
+}
+
+// FactionView is how a faction sees the agent, as the panel and `factions`
+// show it: the standing, from -100 to +100, what it comes to, and what it
+// does to the agent now, in a few words — empty for nothing.
+type FactionView struct {
+	Name     string `json:"name"`
+	Standing int    `json:"standing"`
+	Relation string `json:"relation"`
+	Does     string `json:"does"`
+}
+
+// factionViews are the four factions as they see the run, in the order the
+// game names them.
+func factionViews(run *store.Run) []FactionView {
+	out := make([]FactionView, 0, len(factionOrder))
+	for _, f := range factionOrder {
+		view := viewOf(run, f)
+		r := relationOf(view)
+		out = append(out, FactionView{Name: factionNames[f], Standing: view, Relation: r.String(), Does: does(run, f, r)})
+	}
+	return out
+}
+
+// does says what a faction that sees the run as it does does to the agent
+// now: what it keeps from them, and what it changes for them.
+func does(run *store.Run, f world.Faction, r relation) string {
+	var parts []string
+	if r == hostile {
+		parts = append(parts, "no work from MEDIUM up")
+	}
+	switch f {
+	case world.FactionCorporate:
+		switch r {
+		case hostile:
+			parts = append(parts, fmt.Sprintf("the shop %d%% dearer", CorporateHostileMore))
+		case friendly:
+			parts = append(parts, fmt.Sprintf("%d%% off in the shop, paid clean", CorporateFriendlyOff))
+		case allied:
+			parts = append(parts, fmt.Sprintf("%d%% off in the shop, paid clean", CorporateAlliedOff))
+		}
+	case world.FactionGovernment:
+		if pace, ok := stateTracePace[r]; ok {
+			if pace > 1 {
+				parts = append(parts, fmt.Sprintf("on its servers a trace runs %.0f%% faster, and a break-in is noticed sooner", (pace-1)*100))
+			} else {
+				parts = append(parts, fmt.Sprintf("on its servers a trace runs %.0f%% slower, and a break-in is noticed later", (1-pace)*100))
+			}
+		}
+	case world.FactionAcademic:
+		if r == friendly || r == allied {
+			parts = append(parts, fmt.Sprintf("%d%% off Decrypter and AddressProbe, paid clean", AcademicOff))
+		}
+		if r == allied && !run.GiftTaken {
+			parts = append(parts, "the next of them free, once")
+		}
+	}
+	return strings.Join(parts, "; ")
+}
+
+// factionsCmd says how each faction sees the agent, what it comes to, and
+// what it does to them now.
+func (e *Env) factionsCmd(_ context.Context, c cmd) (Result, error) {
+	var rows [][]string
+	for _, v := range factionViews(c.run) {
+		standing := fmt.Sprintf("%+d", v.Standing)
+		if v.Standing == 0 {
+			standing = "0"
+		}
+		doing := v.Does
+		if doing == "" {
+			doing = "—"
+		}
+		rows = append(rows, []string{v.Name, standing, v.Relation, doing})
+	}
+	out := Result{Lines: tableLines([]string{"FACTION", "STANDING", "", "WHAT IT DOES"}, KindHead, rows, 1)}
+	out.Lines = append(out.Lines, Line{Text: fmt.Sprintf(
+		"  Hostile below %d, friendly above %d, allied above %d. A contract done for a faction's client raises it; one against its organisations lowers it.",
+		HostileBelow, FriendlyAbove, AlliedAbove), Kind: KindDim})
+	return out, nil
 }
 
 // hostileTo is the factions hostile to the run, in the order the game names

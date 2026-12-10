@@ -529,3 +529,73 @@ func shopItem(t *testing.T, env *Env, p Player, id string) ShopItemView {
 	t.Fatalf("the shop does not sell %s", id)
 	return ShopItemView{}
 }
+
+// TestWhatEachFactionDoes: what a faction does to the agent, as `factions`
+// and the panel say it, for every faction and what it comes to.
+func TestWhatEachFactionDoes(t *testing.T) {
+	for _, c := range []struct {
+		faction world.Faction
+		view    int
+		taken   bool
+		want    string
+	}{
+		{world.FactionCorporate, 0, false, ""},
+		{world.FactionCorporate, -21, false, "no work from MEDIUM up; the shop 10% dearer"},
+		{world.FactionCorporate, 21, false, "10% off in the shop, paid clean"},
+		{world.FactionCorporate, 51, false, "20% off in the shop, paid clean"},
+		{world.FactionGovernment, -21, false, "no work from MEDIUM up; on its servers a trace runs 30% faster, and a break-in is noticed sooner"},
+		{world.FactionGovernment, 21, false, "on its servers a trace runs 20% slower, and a break-in is noticed later"},
+		{world.FactionGovernment, 51, false, "on its servers a trace runs 40% slower, and a break-in is noticed later"},
+		{world.FactionUnderground, -21, false, "no work from MEDIUM up"},
+		{world.FactionUnderground, 51, false, ""},
+		{world.FactionAcademic, -21, false, "no work from MEDIUM up"},
+		{world.FactionAcademic, 21, false, "20% off Decrypter and AddressProbe, paid clean"},
+		{world.FactionAcademic, 51, false, "20% off Decrypter and AddressProbe, paid clean; the next of them free, once"},
+		{world.FactionAcademic, 51, true, "20% off Decrypter and AddressProbe, paid clean"},
+	} {
+		run := &store.Run{Factions: map[string]int{string(c.faction): c.view}, GiftTaken: c.taken}
+		if got := does(run, c.faction, relationOf(c.view)); got != c.want {
+			t.Errorf("%s at %d: %q, want %q", c.faction, c.view, got, c.want)
+		}
+	}
+}
+
+// TestTheFactionsCommandSaysWhereTheAgentStands: `factions` lists the four
+// factions, each with its standing, what it comes to and what it does, and
+// the panel is given the same.
+func TestTheFactionsCommandSaysWhereTheAgentStands(t *testing.T) {
+	env, _, accounts := engineEnvIn(t, factionWorld(t), "agent")
+	ctx := context.Background()
+	p := Player{AccountID: accounts[0], Username: "agent"}
+	favour(t, env, p.AccountID, store.Repute{Factions: map[string]int{"CORPORATE": 12, "GOVERNMENT": -25, "ACADEMIC": 55}})
+
+	out := say(t, env, p, ctx, "factions")
+	lines := strings.Split(out, "\n")
+	for i, want := range [][]string{
+		{"FACTION", "STANDING", "WHAT IT DOES"},
+		{"Corporate", "+12", "neutral", "—"},
+		{"Government", "-25", "hostile", "no work from MEDIUM up; on its servers a trace runs 30% faster"},
+		{"Underground", " 0", "neutral", "—"},
+		{"Academic", "+55", "allied", "the next of them free, once"},
+	} {
+		for _, part := range want {
+			if i >= len(lines) || !strings.Contains(lines[i], part) {
+				t.Errorf("line %d does not say %q:\n%s", i, part, out)
+			}
+		}
+	}
+	if !strings.Contains(out, "Hostile below -20, friendly above 20, allied above 50.") {
+		t.Errorf("`factions` does not say the bands:\n%s", out)
+	}
+
+	v, err := env.RunState(ctx, p)
+	if err != nil || v == nil {
+		t.Fatalf("run state: %v", err)
+	}
+	if len(v.Factions) != 4 || v.Factions[1] != (FactionView{
+		Name: "Government", Standing: -25, Relation: "hostile",
+		Does: "no work from MEDIUM up; on its servers a trace runs 30% faster, and a break-in is noticed sooner",
+	}) || v.Factions[2] != (FactionView{Name: "Underground", Relation: "neutral"}) {
+		t.Errorf("the panel is given %+v", v.Factions)
+	}
+}

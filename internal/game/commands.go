@@ -128,6 +128,7 @@ func init() {
 		{name: "plant", usage: "plant <evidence> <directory>", summary: "leave a client's evidence on the server", needConn: true, run: (*Env).plant},
 		{name: "missions", usage: "missions", summary: "the contracts on the board and yours", needRun: true, run: (*Env).missions},
 		{name: "mission", usage: "mission …", summary: "accept, submit or abandon a contract, or buy its evidence again", needRun: true, run: (*Env).missionCmd},
+		{name: "factions", usage: "factions", summary: "how the four factions see you, and what it does", needRun: true, run: (*Env).factionsCmd},
 		{name: "tools", usage: "tools", summary: "the programs on your gateway", needRun: true, run: (*Env).tools},
 		{name: "gateway", usage: "gateway [rm <path> [address]]", summary: "the files on your gateway, and deleting one", needRun: true, run: (*Env).gateway},
 		{name: "bank", usage: "bank [hack <account> <amount> [<client's account>]]", summary: "your accounts, or money taken out of somebody else's", needRun: true, run: (*Env).bank},

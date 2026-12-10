@@ -106,6 +106,8 @@ type RunView struct {
 	// Record is the agent's own record, once the police have booked them;
 	// null before.
 	Record *OwnRecordView `json:"record"`
+	// Factions are the four factions as they see the run.
+	Factions []FactionView `json:"factions"`
 }
 
 // MapPoint is a place on the world map, each coordinate from 0 to 100.
@@ -425,6 +427,7 @@ func (e *Env) RunState(ctx context.Context, p Player) (*RunView, error) {
 		Shop:      e.shopViews(r),
 		Upgrades:  e.upgradeViews(r),
 		GatewayAt: e.gatewayAt(r.ID),
+		Factions:  factionViews(r),
 	}
 	if v.GatewayFiles, err = e.gatewayFileViews(ctx, r); err != nil {
 		return nil, err
