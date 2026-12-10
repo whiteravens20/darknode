@@ -75,7 +75,7 @@ func (e *Env) decrypt(ctx context.Context, c cmd) (Result, error) {
 	}
 	seconds := decryptWork(file.SizeMB) / (float64(c.conn.cpuMHz) / float64(running))
 	return Result{Lines: []Line{{
-		Text: fmt.Sprintf("Decrypter v%d set to work on %s (%d MB) — about %s.", version, file.Path, file.SizeMB,
+		Text: fmt.Sprintf("Decrypter v%d set to work on %s (%s) — about %s.", version, file.Path, formatSize(file.SizeMB),
 			roundSeconds(time.Duration(seconds*float64(time.Second)))),
 		Kind: KindOK,
 	}}}, nil

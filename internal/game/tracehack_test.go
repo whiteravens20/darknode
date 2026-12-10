@@ -244,7 +244,7 @@ func TestTracesAreDealtBesideOtherWork(t *testing.T) {
 	files := keyFiles(t)
 	files["orgs/home.yaml"] = &fstest.MapFile{Data: []byte(strings.Replace(string(files["orgs/home.yaml"].Data), "security: 1", "security: 3", 1))}
 	files["orgs/fort.yaml"] = &fstest.MapFile{Data: []byte(strings.Replace(string(files["orgs/fort.yaml"].Data),
-		`{ path: /data/clients.db, size_mb: 9, sensitive: true,`, `{ path: /data/clients.db, size_mb: 9,`, 1))}
+		`{ path: /data/clients.db, size_mb: 200000, sensitive: true,`, `{ path: /data/clients.db, size_mb: 200000,`, 1))}
 	keyed, err := world.Load(files)
 	if err != nil {
 		t.Fatal(err)

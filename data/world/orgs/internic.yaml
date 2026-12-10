@@ -16,6 +16,6 @@ servers:
           the register is free and nobody minds. What the register does not
           hold is what is on those machines.
       - path: /data/registry.db
-        size_mb: 12
+        size_mb: 370000
         sensitive: true
         content: The full register, including the entries their owners paid to keep off the public list.

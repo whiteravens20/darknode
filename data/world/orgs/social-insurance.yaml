@@ -22,7 +22,7 @@ servers:
     # week of the game's clock.
     daily:
       - path: /data/decisions-{date}.db
-        size_mb: 3
+        size_mb: 2300000
         sensitive: true
         content: |
           Decisions taken on {date}: the claims granted, the claims
@@ -35,7 +35,7 @@ servers:
           person, with documents. A change made any other way is a crime, and
           the office prosecutes every one it finds.
       - path: /data/index.db
-        size_mb: 30
+        size_mb: 6500000
         sensitive: true
         content: Every insurance number ever issued, with the person it was issued to.
       - path: /records/1187-2203.rec

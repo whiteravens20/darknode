@@ -1122,3 +1122,39 @@ func TestALaunderingIsSeenOnceByTheRunsOwnWalk(t *testing.T) {
 		t.Errorf("a laundering of a run that is over is due: %+v (%v)", due, err)
 	}
 }
+
+// TestEveryGatewayMovesToTerabytes: the files worth taking grew to
+// terabytes, and every run's gateway moves to the one a new run starts with:
+// a 2 TB disk and a 100 Gbps modem, whatever it had before.
+func TestEveryGatewayMovesToTerabytes(t *testing.T) {
+	ctx := context.Background()
+	s, err := store.Open(ctx, storetest.URL(t), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(s.Close)
+	if err := s.MigrateUpTo(ctx, 29); err != nil {
+		t.Fatal(err)
+	}
+	a, err := s.CreateAccount(ctx, newAccount("agent"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.CreateRun(ctx, store.NewRun{
+		AccountID: a.ID,
+		Gateway:   store.Gateway{CPUMHz: 3000, RAMMB: 8192, ModemMbps: 100, StorageMB: 256000, NICCount: 2, Security: 1},
+		Bank:      "home-bank", Balance: 100,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	run, err := s.ActiveRun(ctx, a.ID)
+	if err != nil || run == nil {
+		t.Fatal(err)
+	}
+	if g := run.Gateway; g.StorageMB != 2_000_000 || g.ModemMbps != 100_000 || g.CPUMHz != 3000 || g.RAMMB != 8192 {
+		t.Errorf("after the move the gateway is %+v, want 2 TB, 100 Gbps and its own processor and memory", g)
+	}
+}

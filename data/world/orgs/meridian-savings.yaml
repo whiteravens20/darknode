@@ -22,7 +22,7 @@ servers:
     # week of the game's clock.
     daily:
       - path: /data/transfers-{date}.db
-        size_mb: 6
+        size_mb: 690000
         sensitive: true
         content: |
           Transfers settled on {date}, with the accounts at both ends and
@@ -34,7 +34,7 @@ servers:
           Meridian Savings. Accounts opened at any branch. Our systems are
           audited twice a year and we have never lost a customer's money.
       - path: /data/accounts.db
-        size_mb: 15
+        size_mb: 1000000
         sensitive: true
         content: Every account held at the bank, with its balance and its holder.
       - path: /admin/audit-q3.doc
@@ -114,7 +114,7 @@ servers:
     # week of the game's clock.
     daily:
       - path: /data/takings-{date}.txt
-        size_mb: 1
+        size_mb: 50000
         sensitive: true
         content: |
           Counter takings for {date}: deposits, withdrawals and the cash
@@ -125,7 +125,7 @@ servers:
         content: |
           Branch hours and the forms you can ask for at the counter.
       - path: /data/daybook.db
-        size_mb: 3
+        size_mb: 60000
         sensitive: true
         content: |
           The day's takings, account by account, as the counter entered them.

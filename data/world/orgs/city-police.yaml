@@ -20,7 +20,7 @@ servers:
     # week of the game's clock.
     daily:
       - path: /records/bookings-{date}.log
-        size_mb: 2
+        size_mb: 540000
         sensitive: true
         content: |
           Arrests booked on {date}: who was brought in, by which officer,
@@ -33,7 +33,7 @@ servers:
           front desk, and in no other way. The records terminal answers to
           the desk sergeant.
       - path: /records/criminal.db
-        size_mb: 12
+        size_mb: 925000
         sensitive: true
         content: Everybody the city has convicted, and what of.
       - path: /sys/backup.cfg
@@ -83,7 +83,7 @@ servers:
     location: { x: 90, y: 68 }
     files:
       - path: /backup/criminal.db
-        size_mb: 12
+        size_mb: 370000
         sensitive: true
         content: The copy the records terminal is put back from, a day after any change.
       - path: /sys/restore.cfg

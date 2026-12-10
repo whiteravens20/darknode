@@ -32,7 +32,7 @@ servers:
     transcript_index: /academic/records.db
     files:
       - { path: /pub/courses.txt, size_mb: 1, content: "CS-211, CS-340, CS-455, CS-480." }
-      - { path: /academic/records.db, size_mb: 2, sensitive: true, content: "Student records: enrolment, marks and awards." }
+      - { path: /academic/records.db, size_mb: 200000, sensitive: true, content: "Student records: enrolment, marks and awards." }
       - path: /academic/transcripts/2047-0193.rec
         size_mb: 1
         sensitive: true

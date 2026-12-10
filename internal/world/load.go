@@ -196,6 +196,7 @@ func Load(fsys fs.FS) (*World, error) {
 	}
 
 	v.references(w)
+	v.sizes(w)
 
 	var sf softwareFile
 	if err := decode(fsys, "software.yaml", &sf); err != nil {
@@ -729,6 +730,37 @@ func (v *validator) criminal(srv *Server, at string, c *criminalFile) {
 	}
 	srv.Criminal = out
 	v.backups = append(v.backups, pendingBackup{at: at + ".backup", server: srv, backup: c.Backup.Server})
+}
+
+// sizes checks that every sensitive file of data, the daily ones included, is
+// as big as its server's band says. A key and a record with fields — a
+// transcript is one, its marks its fields — are small things whatever they
+// guard, and so is anything not marked sensitive.
+func (v *validator) sizes(w *World) {
+	keys := map[string]bool{}
+	for _, s := range w.Servers {
+		if s.Key != nil {
+			keys[s.Key.Holder.ID+"\x00"+s.Key.Path] = true
+		}
+	}
+	check := func(s *Server, path string, size int) {
+		if smallest, largest := DataBand(s.Security); size < smallest || size > largest {
+			v.add("%s: %s is %d MB; sensitive data on a server of security %d is %d to %d MB",
+				s.ID, path, size, s.Security, smallest, largest)
+		}
+	}
+	for _, s := range w.Servers {
+		for _, f := range s.Files {
+			if f.Sensitive && len(f.Fields) == 0 && !keys[s.ID+"\x00"+f.Path] {
+				check(s, f.Path, f.SizeMB)
+			}
+		}
+		for _, d := range s.Daily {
+			if d.Sensitive {
+				check(s, d.Path, d.SizeMB)
+			}
+		}
+	}
 }
 
 // references resolves what the servers' key layers and files name, once every

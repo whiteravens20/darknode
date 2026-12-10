@@ -31,7 +31,7 @@ servers:
     ip: 172.16.40.1
     security: 5
     files:
-      - { path: /records/criminal.db, size_mb: 4, sensitive: true, content: Everybody on file. }
+      - { path: /records/criminal.db, size_mb: 500000, sensitive: true, content: Everybody on file. }
       - { path: /sys/backup.cfg, size_mb: 1, content: "Nightly copy of the records to the archive.", reveals: [police-archive] }
     criminal:
       file: /records/criminal.db
@@ -45,7 +45,7 @@ servers:
     security: 4
     location: { x: 18, y: 92 }
     files:
-      - { path: /backup/criminal.db, size_mb: 4, sensitive: true, content: Last night's copy of everybody on file. }
+      - { path: /backup/criminal.db, size_mb: 200000, sensitive: true, content: Last night's copy of everybody on file. }
       - { path: /sys/restore.cfg, size_mb: 1, content: "The records terminal is put back from here a day after a change." }
 `
 

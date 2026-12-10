@@ -15,7 +15,7 @@ servers:
     # week of the game's clock.
     daily:
       - path: /data/usage-{date}.db
-        size_mb: 3
+        size_mb: 60000
         sensitive: true
         content: |
           Subscriber traffic for {date}, line by line: kept for the bills,
@@ -32,7 +32,7 @@ servers:
           Peering: Arcadia Telecom (settlement-free), two regional carriers
           under contract. Nobody here reads the traffic; nobody is paid to.
       - path: /data/subscribers.db
-        size_mb: 7
+        size_mb: 75000
         sensitive: true
         content: |
           Every line this exchange terminates, with the name it is billed to
@@ -48,7 +48,7 @@ servers:
     # week of the game's clock.
     daily:
       - path: /data/invoices-{date}.db
-        size_mb: 2
+        size_mb: 215000
         sensitive: true
         content: |
           Invoices raised on {date}, with the card each one was charged
@@ -58,6 +58,6 @@ servers:
         size_mb: 2
         content: Routing table, 1,560 entries. The western half of the network.
       - path: /data/billing.db
-        size_mb: 8
+        size_mb: 310000
         sensitive: true
         content: Accounts, with the line each one terminates at and what it costs.

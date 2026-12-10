@@ -446,6 +446,25 @@ const (
 	MbpsPerGbps = 1000
 )
 
+// DataBand is how big a sensitive file of data is on a server of a security
+// level, in MB, from the smallest to the largest: what somebody's business
+// keeps grows with what guards it. A key, a record with fields — a transcript
+// among them — and anything not marked sensitive are small things, and are
+// not held to it.
+func DataBand(security int) (smallest, largest int) {
+	switch {
+	case security <= 2:
+		return 50_000, 200_000
+	case security <= 4:
+		return 200_000, 800_000
+	case security <= 6:
+		return 500_000, 2_000_000
+	case security <= 8:
+		return 2_000_000, 8_000_000
+	}
+	return 16_000_000, 64_000_000
+}
+
 // World is the whole catalogue.
 type World struct {
 	// Epoch is the world date at the moment the instance was first started.

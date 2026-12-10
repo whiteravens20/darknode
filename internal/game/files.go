@@ -63,6 +63,17 @@ func (e *Engine) StartTransfer(account int64, path string, sizeMB, modemMbps int
 	return left, nil
 }
 
+// TransferMB is the size of the copy coming down the line to a player, 0 with
+// none: room the gateway has promised it.
+func (e *Engine) TransferMB(account int64) int {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if r := e.live[account]; r != nil && r.conn != nil && r.conn.transfer != nil {
+		return r.conn.transfer.sizeMB
+	}
+	return 0
+}
+
 // ErrTransferRunning is returned when a copy is already coming down the line.
 var ErrTransferRunning = fmt.Errorf("a file is already on its way")
 
@@ -86,7 +97,6 @@ func (e *Env) cp(ctx context.Context, c cmd) (Result, error) {
 	if (file.Sensitive || file.Encrypted) && !hasTool(c.run, fileCopier) {
 		return e.missingTool(fileCopier), nil
 	}
-
 	live, err := e.live()
 	if err != nil {
 		return Result{}, err
@@ -103,8 +113,8 @@ func (e *Env) cp(ctx context.Context, c cmd) (Result, error) {
 	live.ArmTrace(c.p.AccountID, c.run)
 
 	return Result{Lines: []Line{
-		{Text: fmt.Sprintf("%s (%d MB) coming down at %d Mbps — about %.1f s.",
-			file.Path, file.SizeMB, c.run.Gateway.ModemMbps, left.Seconds()), Kind: KindOK},
+		{Text: fmt.Sprintf("%s (%s) coming down at %s — about %.1f s.",
+			file.Path, formatSize(file.SizeMB), formatSpeed(c.run.Gateway.ModemMbps), left.Seconds()), Kind: KindOK},
 		{Text: "  The trace runs while it does. A faster modem is a shorter exposure.", Kind: KindDim},
 	}}, nil
 }

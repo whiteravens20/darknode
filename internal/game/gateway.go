@@ -83,14 +83,14 @@ func (e *Env) gateway(ctx context.Context, c cmd) (Result, error) {
 		case f.Opens != "":
 			what += fmt.Sprintf(" · the key to %s, replaced since", f.Opens)
 		}
-		rows = append(rows, []string{f.Path, fmt.Sprintf("%d MB", f.SizeMB), what})
+		rows = append(rows, []string{f.Path, formatSize(f.SizeMB), what})
 	}
 	numbers, err := e.contractNumbers(ctx, c.run)
 	if err != nil {
 		return Result{}, err
 	}
 	for _, h := range held {
-		rows = append(rows, []string{h.evidence.Name, fmt.Sprintf("%d MB", h.evidence.SizeMB),
+		rows = append(rows, []string{h.evidence.Name, formatSize(h.evidence.SizeMB),
 			fmt.Sprintf("evidence for contract #%d", numbers[h.mission.ID])})
 	}
 	out := Result{Lines: tableLines([]string{"FILE", "SIZE", "WHAT IT IS"}, KindHead, rows, 1)}

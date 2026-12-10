@@ -17,7 +17,7 @@ servers:
     # week of the game's clock.
     daily:
       - path: /academic/marks-{date}.db
-        size_mb: 2
+        size_mb: 215000
         sensitive: true
         content: |
           Marks entered on {date}, before the examination board has seen
@@ -36,7 +36,7 @@ servers:
         size_mb: 1
         content: Students of Computing, by number, and where each one's transcript is kept.
       - path: /academic/records.db
-        size_mb: 10
+        size_mb: 340000
         sensitive: true
         content: 'Student records: enrolment, marks and awards.'
       - path: /academic/transcripts/2046-0112.rec

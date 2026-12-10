@@ -47,7 +47,7 @@ servers:
     ip: 172.16.0.20
     security: 2
     files:
-      - { path: /data/cards.db, size_mb: 1, sensitive: true, content: The loyalty cards. }
+      - { path: /data/cards.db, size_mb: 50000, sensitive: true, content: The loyalty cards. }
 `)}
 	w, err := world.Load(files)
 	if err != nil {

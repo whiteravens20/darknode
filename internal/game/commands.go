@@ -252,8 +252,8 @@ func (e *Env) status(ctx context.Context, c cmd) (Result, error) {
 		row("Time online", FormatGameDuration(run.ExposureSeconds)),
 		row("Balance", fmt.Sprintf("%s clean, %s dirty", dollars(run.Balance.Clean), dollars(run.Balance.Dirty))),
 		row("Reputation", fmt.Sprint(run.Reputation)),
-		row("Gateway", fmt.Sprintf("CPU %.1f GHz, RAM %d GB, modem %d Mbps, storage %d GB, %d NIC, security %d",
-			float64(g.CPUMHz)/1000, g.RAMMB/1024, g.ModemMbps, g.StorageMB/1000, g.NICCount, g.Security)),
+		row("Gateway", fmt.Sprintf("CPU %.1f GHz, RAM %d GB, modem %s, storage %s, %d NIC, security %d",
+			float64(g.CPUMHz)/1000, g.RAMMB/1024, formatSpeed(g.ModemMbps), formatSize(g.StorageMB), g.NICCount, g.Security)),
 		row("Software", strings.Join(sw, ", ")),
 		row("Links", fmt.Sprintf("%d known servers; type `servers`", len(run.Known))),
 		row("Route", routeText(run.Route)),
@@ -761,7 +761,7 @@ func (e *Env) ls(ctx context.Context, c cmd) (Result, error) {
 		if len(marks) > 0 {
 			what = strings.Join(marks, ", ")
 		}
-		rows = append(rows, []string{f.Path, fmt.Sprintf("%d MB", f.SizeMB), what})
+		rows = append(rows, []string{f.Path, formatSize(f.SizeMB), what})
 	}
 	return Result{Lines: tableLines([]string{"PATH", "SIZE", "WHAT IT IS"}, KindHead, rows, 1)}, nil
 }

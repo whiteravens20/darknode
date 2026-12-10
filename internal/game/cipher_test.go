@@ -41,7 +41,7 @@ servers:
     encryption: true
     proxy: true
     files:
-      - { path: /data/gold.db, size_mb: 2, sensitive: true, content: Where the gold is. }
+      - { path: /data/gold.db, size_mb: 2000000, sensitive: true, content: Where the gold is. }
 `)}
 	w, err := world.Load(files)
 	if err != nil {

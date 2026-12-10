@@ -403,7 +403,7 @@ func daily(path string, sizeMB int) string {
 // content.
 func TestADailyFileLoadsAsTheDayItNames(t *testing.T) {
 	fsys := base()
-	fsys["orgs/bank.yaml"] = &fstest.MapFile{Data: []byte(daily("/data/report-{date}.txt", 2))}
+	fsys["orgs/bank.yaml"] = &fstest.MapFile{Data: []byte(daily("/data/report-{date}.txt", 500000))}
 	w, err := Load(fsys)
 	if err != nil {
 		t.Fatal(err)
@@ -413,7 +413,7 @@ func TestADailyFileLoadsAsTheDayItNames(t *testing.T) {
 		t.Fatalf("the bank writes %d daily files", len(s.Daily))
 	}
 	f := s.Daily[0].On(time.Date(2049, 2, 6, 17, 30, 0, 0, time.UTC))
-	if f.Path != "/data/report-2049-02-06.txt" || f.SizeMB != 2 || !f.Sensitive || f.Content != "The day's business." {
+	if f.Path != "/data/report-2049-02-06.txt" || f.SizeMB != 500000 || !f.Sensitive || f.Content != "The day's business." {
 		t.Errorf("on the 6th of February the daily file is %+v", f)
 	}
 }
@@ -575,7 +575,7 @@ func TestAKeyLayerIsRefusedWhenTheHuntCannotEnd(t *testing.T) {
 func banked(change func(string) string) fstest.MapFS {
 	fsys := base()
 	bank := string(fsys["orgs/bank.yaml"].Data) + `    files:
-      - { path: /data/accounts.db, size_mb: 2, sensitive: true, content: Every account. }
+      - { path: /data/accounts.db, size_mb: 500000, sensitive: true, content: Every account. }
     accounts:
       file: /data/accounts.db
       list:
@@ -644,7 +644,7 @@ servers:
     ip: 172.16.40.1
     security: 5
     files:
-      - { path: /records/criminal.db, size_mb: 4, sensitive: true, content: Everybody on file. }
+      - { path: /records/criminal.db, size_mb: 500000, sensitive: true, content: Everybody on file. }
     criminal:
       file: /records/criminal.db
       backup: { server: police-archive, file: /backup/criminal.db }
@@ -657,7 +657,7 @@ servers:
     security: 4
     location: { x: 28, y: 76 }
     files:
-      - { path: /backup/criminal.db, size_mb: 4, sensitive: true, content: Last night's copy of everybody on file. }
+      - { path: /backup/criminal.db, size_mb: 200000, sensitive: true, content: Last night's copy of everybody on file. }
 `))}
 	return fsys
 }
@@ -751,7 +751,7 @@ servers:
     security: 3
     transcript_index: /academic/records.db
     files:
-      - { path: /academic/records.db, size_mb: 2, sensitive: true, content: Student records. }
+      - { path: /academic/records.db, size_mb: 200000, sensitive: true, content: Student records. }
       - path: /academic/transcripts/2047-0193.rec
         size_mb: 1
         sensitive: true
@@ -836,7 +836,7 @@ func TestTranscriptsAreRefusedWhereTheyCannotBe(t *testing.T) {
 		"a transcript index":       {"transcript_index: /academic/records.db", "transcript_index: /academic/transcripts/2047-0193.rec", "is a transcript itself"},
 		"an index of nothing":      {"  - id: uni-cs", library + "  - id: uni-cs", "the server keeps no transcripts"},
 		"a secret published daily": {"    transcript_index: /academic/records.db\n", "    transcript_index: /academic/records.db\n    daily:\n      - { path: '/pub/news-{date}.txt', size_mb: 1, sensitive: true, content: Today. }\n", "what is published under /pub is no secret, and cannot be sensitive"},
-		"a secret published":       {"{ path: /academic/records.db, size_mb: 2, sensitive: true, content: Student records. }", "{ path: /academic/records.db, size_mb: 2, content: Student records. }\n      - { path: /pub/secret.txt, size_mb: 1, sensitive: true, content: Not for anyone. }", "what is published under /pub is no secret, and cannot be sensitive"},
+		"a secret published":       {"{ path: /academic/records.db, size_mb: 200000, sensitive: true, content: Student records. }", "{ path: /academic/records.db, size_mb: 2, content: Student records. }\n      - { path: /pub/secret.txt, size_mb: 1, sensitive: true, content: Not for anyone. }", "what is published under /pub is no secret, and cannot be sensitive"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, err := Load(schooled(func(s string) string { return strings.Replace(s, c.from, c.to, 1) }))
@@ -898,5 +898,50 @@ func TestStaffIsRefusedWhereItCannotBeWorkedOn(t *testing.T) {
 				t.Errorf("got %v, want %q", err, c.want)
 			}
 		})
+	}
+}
+
+// TestSensitiveDataIsAsBigAsItsBand: a sensitive file of data, a daily one
+// too, is as big as the band of its server's security says, its ends
+// included; a record with fields and a file nobody marked sensitive are small
+// things, and are not held to it.
+func TestSensitiveDataIsAsBigAsItsBand(t *testing.T) {
+	practice := func(files string) fstest.MapFS {
+		fsys := base()
+		fsys["orgs/academy.yaml"] = &fstest.MapFile{Data: []byte(strings.Replace(string(fsys["orgs/academy.yaml"].Data),
+			`      - { path: /readme.txt, size_mb: 1, content: "A practice machine." }`,
+			`      - { path: /readme.txt, size_mb: 1, content: "A practice machine." }`+"\n"+files, 1))}
+		return fsys
+	}
+	data := func(size int) string {
+		return fmt.Sprintf("      - { path: /data/books.db, size_mb: %d, sensitive: true, content: The books. }", size)
+	}
+	for _, size := range []int{50_000, 200_000} {
+		if _, err := Load(practice(data(size))); err != nil {
+			t.Errorf("%d MB of data on a server of security 1 is refused: %v", size, err)
+		}
+	}
+	for _, size := range []int{49_999, 200_001} {
+		if _, err := Load(practice(data(size))); err == nil ||
+			!strings.Contains(err.Error(), fmt.Sprintf("test-1: /data/books.db is %d MB; sensitive data on a server of security 1 is 50000 to 200000 MB", size)) {
+			t.Errorf("%d MB of data on a server of security 1: %v", size, err)
+		}
+	}
+	small := `      - { path: /notes.txt, size_mb: 1, content: Notes. }
+      - path: /people/ann.rec
+        size_mb: 1
+        sensitive: true
+        content: Ann on file.
+        fields:
+          - { name: status, value: active }`
+	if _, err := Load(practice(small)); err != nil {
+		t.Errorf("small things are held to the band: %v", err)
+	}
+	if _, err := Load(func() fstest.MapFS {
+		fsys := base()
+		fsys["orgs/bank.yaml"] = &fstest.MapFile{Data: []byte(daily("/data/report-{date}.txt", 2))}
+		return fsys
+	}()); err == nil || !strings.Contains(err.Error(), "central-bank: /data/report-{date}.txt is 2 MB; sensitive data on a server of security 6 is 500000 to 2000000 MB") {
+		t.Errorf("a daily file of data too small: %v", err)
 	}
 }

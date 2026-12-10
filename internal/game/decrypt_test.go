@@ -40,7 +40,7 @@ servers:
     ip: 172.16.9.4
     security: 4
     files:
-      - { path: /plans.doc, size_mb: 3, encrypted: true, sensitive: true, content: The plans the vault keeps. }
+      - { path: /plans.doc, size_mb: 200000, encrypted: true, sensitive: true, content: The plans the vault keeps. }
       - { path: /notice.txt, size_mb: 1, content: Nothing to hide here. }
   - id: deep
     name: Deep Vault
@@ -134,10 +134,10 @@ func decryptions(t *testing.T, env *Env, p Player, server string) []store.LogEnt
 }
 
 // TestTheDecrypterMakesAFileReadable: the Decrypter works through a file on
-// the processor's time — four seconds a megabyte at 2.0 GHz, so a 3 MB file
-// takes eight on 3.0 GHz — starts the trace as it begins, and once it is done
-// the file reads plain for this run and nobody else's, with a line in the
-// server's log that was not there while it worked.
+// the processor's time — 19 ms a gigabyte at 2.0 GHz, so a 200 GB file takes
+// about two and a half seconds on 3.0 GHz — starts the trace as it begins,
+// and once it is done the file reads plain for this run and nobody else's,
+// with a line in the server's log that was not there while it worked.
 func TestTheDecrypterMakesAFileReadable(t *testing.T) {
 	env, e, now, p, rec := decryptSetup(t, 1)
 	ctx := context.Background()
@@ -151,7 +151,7 @@ func TestTheDecrypterMakesAFileReadable(t *testing.T) {
 	if tr, _ := e.Trace(p.AccountID); tr != nil {
 		t.Fatal("a trace before anything was done")
 	}
-	if out := say(t, env, p, ctx, "decrypt /plans.doc"); !strings.Contains(out, "Decrypter v1 set to work on /plans.doc (3 MB) — about 8.0 s.") {
+	if out := say(t, env, p, ctx, "decrypt /plans.doc"); !strings.Contains(out, "Decrypter v1 set to work on /plans.doc (200 GB) — about 2.5 s.") {
 		t.Errorf("setting the Decrypter to work:\n%s", out)
 	}
 	if tr, _ := e.Trace(p.AccountID); tr == nil {
@@ -164,7 +164,7 @@ func TestTheDecrypterMakesAFileReadable(t *testing.T) {
 		t.Errorf("setting it to work twice:\n%s", out)
 	}
 
-	tickFor(env, e, now, 7500*time.Millisecond)
+	tickFor(env, e, now, 2400*time.Millisecond)
 	if out := say(t, env, p, ctx, "cat /plans.doc"); !strings.Contains(out, "The file is encrypted.") {
 		t.Errorf("the file reads before the Decrypter is done:\n%s", out)
 	}
@@ -296,7 +296,7 @@ func TestADecryptionLeftUnfinishedIsLost(t *testing.T) {
 	rootOn(t, env, p, "edge")
 	connectTo(t, env, e, now, p, "172.16.9.4")
 	say(t, env, p, ctx, "decrypt /plans.doc")
-	tickFor(env, e, now, 4*time.Second)
+	tickFor(env, e, now, 1200*time.Millisecond)
 	say(t, env, p, ctx, "disconnect")
 	tickFor(env, e, now, 10*time.Second)
 

@@ -109,7 +109,7 @@ servers:
     security: 1
     files:
       - { path: /readme.txt, size_mb: 1, content: "Nothing here matters.\nTry your programs." }
-      - { path: /notes/plans.txt, size_mb: 2, sensitive: true, content: What the owner would rather keep. }
+      - { path: /notes/plans.txt, size_mb: 50000, sensitive: true, content: What the owner would rather keep. }
 `)},
 		"orgs/bank.yaml": {Data: []byte(`
 id: bank
@@ -143,7 +143,7 @@ servers:
     firewall: true
     monitor: true
     files:
-      - { path: /data/ledger.db, size_mb: 4, sensitive: true, content: The ledger. }
+      - { path: /data/ledger.db, size_mb: 50000, sensitive: true, content: The ledger. }
   - id: fort-annex
     name: Fort Holdings, Annex
     ip: 172.16.0.10
@@ -151,7 +151,7 @@ servers:
     firewall: true
     files:
       - { path: /pub/notice.txt, size_mb: 1, content: Nothing of interest. }
-      - { path: /data/clients.db, size_mb: 9, sensitive: true, content: "Who pays them, and for what." }
+      - { path: /data/clients.db, size_mb: 200000, sensitive: true, content: "Who pays them, and for what." }
 `)},
 		// A register of records, in the hardest band, where no draw of a new
 		// agent's board reaches.
@@ -197,7 +197,7 @@ servers:
     security: 4
     files:
       - { path: /pub/about.txt, size_mb: 1, content: The public register of every organisation. }
-      - { path: /data/registry.db, size_mb: 9, sensitive: true, content: The entries nobody paid to publish. }
+      - { path: /data/registry.db, size_mb: 200000, sensitive: true, content: The entries nobody paid to publish. }
 `)},
 	}
 }
@@ -369,7 +369,7 @@ func TestRunNewThenStatusAndServers(t *testing.T) {
 		"Agent       Tester",
 		"World time  2049-01-01 01:30", // 90 real seconds after launch
 		"Balance     $100 clean, $0 dirty",
-		"CPU 2.0 GHz, RAM 4 GB, modem 100 Mbps, storage 256 GB, 2 NIC, security 1",
+		"CPU 2.0 GHz, RAM 4 GB, modem 100 Gbps, storage 2 TB, 2 NIC, security 1",
 		"PassBreaker v1",
 		"7 known servers",
 	} {
@@ -406,7 +406,8 @@ func TestSnapshot(t *testing.T) {
 	if err != nil || s.Run == nil {
 		t.Fatalf("snapshot with a run: %+v %v", s, err)
 	}
-	if s.Run.Balance.Clean != StartBalance || s.Run.Gateway != (GatewayView{2000, 4096, 100, 256000, 2, 1}) {
+	start := GatewayView{CPUMHz: 2000, RAMMB: 4096, ModemMbps: 100_000, StorageMB: 2_000_000, NICCount: 2, Security: 1}
+	if s.Run.Balance.Clean != StartBalance || s.Run.Gateway != start {
 		t.Errorf("run view: %+v", s.Run)
 	}
 	if len(s.Run.Software) != 8 || s.Run.Software[0].Name != "AddressProbe" || len(s.Run.Known) != 7 {

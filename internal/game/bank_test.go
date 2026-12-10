@@ -31,7 +31,7 @@ servers:
     ip: 172.16.80.1
     security: 2
     files:
-      - { path: /data/accounts.db, size_mb: 2, sensitive: true, content: Every account the bank holds. }
+      - { path: /data/accounts.db, size_mb: 50000, sensitive: true, content: Every account the bank holds. }
     accounts:
       file: /data/accounts.db
       list:

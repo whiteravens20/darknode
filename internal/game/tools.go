@@ -177,7 +177,7 @@ func editLineWork() float64 {
 
 // decryptWork is the processor time a file takes to decrypt, in MHz·seconds.
 func decryptWork(sizeMB int) float64 {
-	return float64(sizeMB) * DecryptMB.Seconds() * CPURef
+	return float64(sizeMB) / 1000 * DecryptGB.Seconds() * CPURef
 }
 
 // StartDecrypt sets the Decrypter to work on a file of the server the player

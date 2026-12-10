@@ -23,7 +23,7 @@ servers:
     # week of the game's clock.
     daily:
       - path: /index/entries-{date}.log
-        size_mb: 3
+        size_mb: 2300000
         sensitive: true
         content: |
           Convictions entered on {date}, by court, with the clerk who
@@ -36,7 +36,7 @@ servers:
           removed by them. Any other change to the index is an offence
           against it, and is entered in it.
       - path: /index/criminal.db
-        size_mb: 40
+        size_mb: 8000000
         sensitive: true
         content: Every conviction for a crime the state prosecutes, and who it is against.
       - path: /etc/replication.cfg
@@ -73,7 +73,7 @@ servers:
     location: { x: 93, y: 27 }
     files:
       - path: /archive/criminal.db
-        size_mb: 40
+        size_mb: 2000000
         sensitive: true
         content: The copy the index is put back from, a day after any change.
       - path: /etc/restore.cfg

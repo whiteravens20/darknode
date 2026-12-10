@@ -15,7 +15,7 @@ servers:
     security: 5
     daily:
       - path: /home/ibrandt/mail-{date}.txt
-        size_mb: 1
+        size_mb: 500000
         sensitive: true
         content: |
           Mail of {date}: the bank, the dentist, and a reminder from the

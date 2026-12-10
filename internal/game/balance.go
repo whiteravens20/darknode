@@ -16,8 +16,8 @@ import (
 var StartGateway = store.Gateway{
 	CPUMHz:    2000,
 	RAMMB:     4096,
-	ModemMbps: 100,
-	StorageMB: 256000,
+	ModemMbps: 100_000,
+	StorageMB: 2_000_000,
 	NICCount:  2,
 	Security:  1,
 }
@@ -64,11 +64,12 @@ const BackupAfter = 24 * GameHour
 // writes every day: a week, under three hours of the shared clock.
 const DailyKept = 7
 
-// DecryptMB is how long the Decrypter takes over a megabyte of a file, on the
-// processor the balance is measured at and with nothing else running. Like
-// every program it goes faster on a faster processor; its version decides
-// which servers it reaches.
-const DecryptMB = 4 * time.Second
+// DecryptGB is how long the Decrypter takes over a gigabyte of a file, on the
+// processor the balance is measured at and with nothing else running: an EASY
+// document of 800 GB in about a quarter of a minute. Like every program it
+// goes faster on a faster processor; its version decides which servers it
+// reaches.
+const DecryptGB = 19 * time.Millisecond
 
 // EditLine is how long the LogEditor takes over one line of a log, on the
 // processor the balance is measured at and with nothing else running. Its

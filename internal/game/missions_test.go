@@ -154,6 +154,20 @@ func onTarget(t *testing.T, env *Env, e *Engine, now *time.Time, account int64, 
 	return run
 }
 
+// untilCopied runs the loop until the copy coming down to the player has
+// arrived, or been lost with the connection: the files worth taking take a
+// while to come down.
+func untilCopied(t *testing.T, env *Env, e *Engine, now *time.Time, p Player) {
+	t.Helper()
+	for range 20000 {
+		if e.TransferMB(p.AccountID) == 0 {
+			return
+		}
+		tickFor(env, e, now, Tick)
+	}
+	t.Fatal("the copy never came down")
+}
+
 // tickFor runs the loop for a stretch of real time.
 func tickFor(env *Env, e *Engine, now *time.Time, d time.Duration) {
 	for range int(d / Tick) {
@@ -200,11 +214,11 @@ func TestAContractIsDoneByDoingIt(t *testing.T) {
 
 	// Do the work: on the target, with root, take the copy.
 	onTarget(t, env, e, now, account, "fort-main")
-	if out := say(t, env, p, ctx, "cp /data/ledger.db"); !strings.Contains(out, "coming down at 100 Mbps") {
+	if out := say(t, env, p, ctx, "cp /data/ledger.db"); !strings.Contains(out, "(50 GB) coming down at 100 Gbps") {
 		t.Fatalf("copying the file:\n%s", out)
 	}
 	// Four megabytes at a hundred megabits is a third of a second.
-	tickFor(env, e, now, time.Second)
+	untilCopied(t, env, e, now, p)
 	files, err := env.Store.GatewayFiles(ctx, run.ID)
 	if err != nil {
 		t.Fatal(err)
@@ -253,7 +267,7 @@ func TestWhatWasAlreadyDoneDoesNotCount(t *testing.T) {
 	// The copy is taken first.
 	onTarget(t, env, e, now, account, "fort-main")
 	say(t, env, p, ctx, "cp /data/ledger.db")
-	tickFor(env, e, now, time.Second)
+	untilCopied(t, env, e, now, p)
 	*now = now.Add(time.Second)
 
 	if err := env.Store.AddMissions(ctx, []store.Mission{{
@@ -293,7 +307,7 @@ func TestWhatWasAlreadyDoneDoesNotCount(t *testing.T) {
 	}
 	*now = now.Add(time.Second)
 	say(t, env, p, ctx, "cp /data/ledger.db")
-	tickFor(env, e, now, time.Second)
+	untilCopied(t, env, e, now, p)
 	if early() {
 		t.Error("the copy taken again still shows as taken before the contract")
 	}
@@ -581,7 +595,7 @@ func TestAContractIsPaidOnceHoweverOftenItIsSubmitted(t *testing.T) {
 	say(t, env, p, ctx, "mission accept 1")
 	onTarget(t, env, e, now, account, "fort-main")
 	say(t, env, p, ctx, "cp /data/ledger.db")
-	tickFor(env, e, now, time.Second)
+	untilCopied(t, env, e, now, p)
 
 	delivered := 0
 	for _, out := range together(t, env, p, "mission submit 1", 16) {
@@ -796,7 +810,7 @@ servers:
     ip: 172.16.5.1
     security: 1
     files:
-      - { path: /data/books.db, size_mb: 2, sensitive: true, content: The books. }
+      - { path: /data/books.db, size_mb: 50000, sensitive: true, content: The books. }
       - { path: /home/jlow/notes.txt, size_mb: 1, content: Notes. }
       - path: /records/jlow.rec
         size_mb: 1
@@ -815,7 +829,7 @@ servers:
     location: { x: 90, y: 78 }
     security: 2
     files:
-      - { path: /data/stock.db, size_mb: 2, sensitive: true, content: The stock. }
+      - { path: /data/stock.db, size_mb: 50000, sensitive: true, content: The stock. }
       - path: /records/stock.rec
         size_mb: 1
         content: A stock record.
@@ -827,7 +841,7 @@ servers:
     location: { x: 78, y: 90 }
     security: 2
     files:
-      - { path: /data/crates.db, size_mb: 2, sensitive: true, content: The crates. }
+      - { path: /data/crates.db, size_mb: 50000, sensitive: true, content: The crates. }
 `)}
 	w, err := world.Load(files)
 	if err != nil {

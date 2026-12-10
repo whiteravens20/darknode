@@ -42,7 +42,7 @@ func editorFiles(t *testing.T) fstest.MapFS {
 `
 	files["software.yaml"] = &fstest.MapFile{Data: []byte(sw)}
 	fort := string(files["orgs/fort.yaml"].Data)
-	old := "    files:\n      - { path: /data/ledger.db, size_mb: 4, sensitive: true, content: The ledger. }\n"
+	old := "    files:\n      - { path: /data/ledger.db, size_mb: 50000, sensitive: true, content: The ledger. }\n"
 	if !strings.Contains(fort, old) {
 		t.Fatal("the test catalogue's Fort Holdings is not as this test expects")
 	}

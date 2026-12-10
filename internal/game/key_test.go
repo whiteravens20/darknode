@@ -34,7 +34,7 @@ func keyFiles(t *testing.T) fstest.MapFS {
 	t.Helper()
 	files := testCatalogue()
 	fort := string(files["orgs/fort.yaml"].Data)
-	old := "    files:\n      - { path: /data/ledger.db, size_mb: 4, sensitive: true, content: The ledger. }\n"
+	old := "    files:\n      - { path: /data/ledger.db, size_mb: 50000, sensitive: true, content: The ledger. }\n"
 	if !strings.Contains(fort, old) {
 		t.Fatal("the test catalogue's Fort Holdings is not as this test expects")
 	}
@@ -60,7 +60,7 @@ servers:
     security: 1
     files:
       - { path: /keys/fort.key, size_mb: 1, sensitive: true, content: A private key. }
-      - { path: /keys/old.key, size_mb: 1, sensitive: true, content: A key that opens nothing now. }
+      - { path: /keys/old.key, size_mb: 1, content: A key that opens nothing now. }
 `)}
 	// A LogEditor in the shop, so that trails are laid too.
 	files["software.yaml"] = &fstest.MapFile{Data: []byte(string(files["software.yaml"].Data) + `

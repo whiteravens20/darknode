@@ -19,13 +19,13 @@ func dailyWorld(t *testing.T) *world.World {
 	t.Helper()
 	files := testCatalogue()
 	text := string(files["orgs/fort.yaml"].Data)
-	old := "    files:\n      - { path: /data/ledger.db, size_mb: 4, sensitive: true, content: The ledger. }\n"
+	old := "    files:\n      - { path: /data/ledger.db, size_mb: 50000, sensitive: true, content: The ledger. }\n"
 	if !strings.Contains(text, old) {
 		t.Fatal("the test catalogue's Fort Holdings is not as this test expects")
 	}
 	text = strings.Replace(text, old, `    daily:
       - path: /daily/report-{date}.txt
-        size_mb: 1
+        size_mb: 50000
         sensitive: true
         content: The report for {date}.
 `+old, 1)
@@ -178,7 +178,7 @@ func TestAContractOnAFileNoLongerKeptIsWithdrawn(t *testing.T) {
 	}
 	onTarget(t, env, e, now, account, "fort-main")
 	say(t, env, p, ctx, "cp "+report("2049-01-01"))
-	tickFor(env, e, now, time.Second)
+	untilCopied(t, env, e, now, p)
 	say(t, env, p, ctx, "rm "+report("2049-01-01"))
 
 	// A week on, the owner keeps neither file. A day of play has passed too,

@@ -34,7 +34,7 @@ servers:
     ip: 172.16.0.20
     security: 4
     files:
-      - { path: /data/orders.db, size_mb: 3, sensitive: true, content: "What was ordered, and by whom." }
+      - { path: /data/orders.db, size_mb: 200000, sensitive: true, content: "What was ordered, and by whom." }
 `)}
 	files["world.yaml"].Data = []byte(strings.Replace(string(files["world.yaml"].Data),
 		"epoch: 2049-01-01T00:00:00Z\n", "epoch: 2049-01-01T00:00:00Z\npolice: police-records\n", 1))
@@ -176,7 +176,7 @@ func TestAWalkFromASmallServerBooksTheAgent(t *testing.T) {
 		if out := say(t, env, p, ctx, "cp /data/clients.db"); !strings.Contains(out, "coming down") {
 			t.Fatalf("taking a copy:\n%s", out)
 		}
-		tickFor(env, e, now, 2*time.Second)
+		untilCopied(t, env, e, now, p)
 		say(t, env, p, ctx, "disconnect")
 		// The annex reads its log, and with no relay the walk's first step
 		// is the gateway.
@@ -618,7 +618,7 @@ func TestAWalkAnswersForItsOwnVisitAlone(t *testing.T) {
 	// The first visit takes a copy, and its walk begins when it ends.
 	connectTo(t, env, e, now, p, "172.16.0.10")
 	say(t, env, p, ctx, "cp /data/clients.db")
-	tickFor(env, e, now, 2*time.Second)
+	untilCopied(t, env, e, now, p)
 	say(t, env, p, ctx, "disconnect")
 	// The second destroys a file, and is still on when the first one's walk
 	// arrives.

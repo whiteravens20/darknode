@@ -11,7 +11,7 @@ servers:
     # week of the game's clock.
     daily:
       - path: /data/connections-{date}.log
-        size_mb: 3
+        size_mb: 60000
         sensitive: true
         content: |
           Who connected through Arcadia Relay North on {date}, from where,
@@ -23,7 +23,7 @@ servers:
           Routing table, 1,247 entries. Traffic that passes through here is
           written to the log and kept for ninety days, as the licence says.
       - path: /data/subscribers.db
-        size_mb: 6
+        size_mb: 70000
         sensitive: true
         content: Every subscriber, with the address their line terminates at.
 

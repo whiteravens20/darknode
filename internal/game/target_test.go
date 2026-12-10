@@ -112,7 +112,7 @@ func TestThePanelIsToldTheServerItIsOn(t *testing.T) {
 	if r := say(t, env, p, ctx, "cp /notes/plans.txt"); !strings.Contains(r, "coming down") {
 		t.Fatalf("cp: %s", r)
 	}
-	tick(10)
+	untilCopied(t, env, e, now, p)
 	v = lastRun(out)
 	if f := fileOf(t, v, "/notes/plans.txt"); !f.OnGateway {
 		t.Error("the copy landed and the file is not marked as taken")

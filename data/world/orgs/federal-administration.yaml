@@ -23,7 +23,7 @@ servers:
     # week of the game's clock.
     daily:
       - path: /register/changes-{date}.db
-        size_mb: 4
+        size_mb: 2500000
         sensitive: true
         content: |
           Every change made to the register of persons on {date}, and the
@@ -36,17 +36,17 @@ servers:
           and the decisions taken about them. Access is logged, reviewed
           weekly, and referred to the prosecutor where it was not authorised.
       - path: /register/persons.db
-        size_mb: 40
+        size_mb: 8000000
         sensitive: true
         content: |
           The register of persons: names, addresses, dependants, and every
           decision an office ever took about them.
       - path: /register/warrants.db
-        size_mb: 12
+        size_mb: 3700000
         sensitive: true
         content: Warrants in force, with the officer who asked for each one.
       - path: /internal/memo-0441.doc
-        size_mb: 2
+        size_mb: 2200000
         encrypted: true
         sensitive: true
         content: |
@@ -79,7 +79,7 @@ servers:
     location: { x: 12, y: 72 }
     daily:
       - path: /staff/rota-{date}.txt
-        size_mb: 1
+        size_mb: 500000
         sensitive: true
         content: |
           Who is on duty on {date}, and who covers the records room.
@@ -97,6 +97,6 @@ servers:
                            192.168.12.7
         reveals: [brandt-pc]
       - path: /staff/personnel.db
-        size_mb: 6
+        size_mb: 690000
         sensitive: true
         content: Every officer of the Federal Administration, with their grade and clearances.
