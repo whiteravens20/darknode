@@ -650,6 +650,14 @@ func (e *Env) drawIn(run *store.Run, dice *rand.Rand, st boardState, band diffic
 		person string
 	}
 	var records []conviction
+	// A student's marks are changed on a university's transcript, the
+	// average the client wants drawn from where the run has them now.
+	type grading struct {
+		server        *world.Server
+		file          world.File
+		points, count int
+	}
+	var grades []grading
 	keyedBy := map[string][]*world.Server{}
 	for _, s := range e.World.Servers {
 		if s.Key != nil {
@@ -711,6 +719,18 @@ func (e *Env) drawIn(run *store.Run, dice *rand.Rand, st boardState, band diffic
 			if f.Sensitive && !f.Encrypted && st.takes(f) {
 				pool = append(pool, candidate{server: s, file: f})
 			}
+			if f.Transcript != "" {
+				values := map[string]string{}
+				for _, field := range f.Fields {
+					now, edited := st.holds[s.ID+"\x00"+f.Path+"\x00"+field.Name]
+					if !edited {
+						now = field.Value
+					}
+					values[field.Name] = now
+				}
+				points, count := marked(values, f)
+				grades = append(grades, grading{server: s, file: f, points: points, count: count})
+			}
 			for _, field := range f.Fields {
 				now, edited := st.holds[s.ID+"\x00"+f.Path+"\x00"+field.Name]
 				if !edited {
@@ -751,7 +771,7 @@ func (e *Env) drawIn(run *store.Run, dice *rand.Rand, st boardState, band diffic
 			}
 		}
 	}
-	if len(pool) == 0 && len(changes) == 0 && len(frames) == 0 && len(plants) == 0 && len(clears) == 0 &&
+	if len(pool) == 0 && len(changes) == 0 && len(grades) == 0 && len(frames) == 0 && len(plants) == 0 && len(clears) == 0 &&
 		len(deliveries) == 0 && len(hacks) == 0 && len(traces) == 0 && len(shutdowns) == 0 && len(records) == 0 {
 		return store.Mission{}, false
 	}
@@ -765,6 +785,8 @@ func (e *Env) drawIn(run *store.Run, dice *rand.Rand, st boardState, band diffic
 	var toAccount string
 	var traced *world.Server
 	var convicted conviction
+	var graded grading
+	var gradeTo, gradeTarget string
 	var route []string
 	var origin string
 	var moment *time.Time
@@ -776,14 +798,14 @@ func (e *Env) drawIn(run *store.Run, dice *rand.Rand, st boardState, band diffic
 		kind = MissionSteal
 		switch {
 		case len(deliveries) > 0 &&
-			((len(pool) == 0 && len(changes) == 0 && len(frames) == 0 && len(plants)+len(clears) == 0 && len(hacks) == 0 &&
+			((len(pool) == 0 && len(changes) == 0 && len(grades) == 0 && len(frames) == 0 && len(plants)+len(clears) == 0 && len(hacks) == 0 &&
 				len(traces) == 0 && len(shutdowns) == 0 && len(records) == 0) || dice.IntN(4) == 0):
 			kind = MissionDeliverKey
 			delivered = deliveries[dice.IntN(len(deliveries))]
 			f, _ := fileAt(delivered.holder, delivered.keyed.Key.Path)
 			pick = candidate{server: delivered.holder, file: f}
 		case len(hacks) > 0 &&
-			((len(pool) == 0 && len(changes) == 0 && len(frames) == 0 && len(plants)+len(clears) == 0 && len(traces) == 0 &&
+			((len(pool) == 0 && len(changes) == 0 && len(grades) == 0 && len(frames) == 0 && len(plants)+len(clears) == 0 && len(traces) == 0 &&
 				len(shutdowns) == 0 && len(records) == 0) || dice.IntN(4) == 0):
 			kind = MissionBankHack
 			robbed = hacks[dice.IntN(len(hacks))]
@@ -798,7 +820,7 @@ func (e *Env) drawIn(run *store.Run, dice *rand.Rand, st boardState, band diffic
 			}
 			toAccount = fmt.Sprintf("%04d-%04d", dice.IntN(10000), dice.IntN(10000))
 		case len(traces) > 0 &&
-			((len(pool) == 0 && len(changes) == 0 && len(frames) == 0 && len(plants)+len(clears) == 0 && len(shutdowns) == 0 &&
+			((len(pool) == 0 && len(changes) == 0 && len(grades) == 0 && len(frames) == 0 && len(plants)+len(clears) == 0 && len(shutdowns) == 0 &&
 				len(records) == 0) || dice.IntN(4) == 0):
 			kind = MissionTraceHack
 			traced = traces[dice.IntN(len(traces))]
@@ -813,17 +835,17 @@ func (e *Env) drawIn(run *store.Run, dice *rand.Rand, st boardState, band diffic
 			at := e.Clock.Now(e.Now()).Add(-time.Duration(120+dice.IntN(46*60)) * time.Minute).Truncate(time.Second)
 			moment = &at
 		case len(shutdowns) > 0 &&
-			((len(pool) == 0 && len(changes) == 0 && len(frames) == 0 && len(plants)+len(clears) == 0 && len(records) == 0) ||
+			((len(pool) == 0 && len(changes) == 0 && len(grades) == 0 && len(frames) == 0 && len(plants)+len(clears) == 0 && len(records) == 0) ||
 				dice.IntN(4) == 0):
 			kind = MissionShutdown
 			pick = candidate{server: shutdowns[dice.IntN(len(shutdowns))]}
 		case len(records) > 0 &&
-			((len(pool) == 0 && len(changes) == 0 && len(frames) == 0 && len(plants)+len(clears) == 0) || dice.IntN(4) == 0):
+			((len(pool) == 0 && len(changes) == 0 && len(grades) == 0 && len(frames) == 0 && len(plants)+len(clears) == 0) || dice.IntN(4) == 0):
 			kind = MissionClearRecord
 			convicted = records[dice.IntN(len(records))]
 			pick = candidate{server: convicted.keeper}
 		case len(plants)+len(clears) > 0 &&
-			((len(pool) == 0 && len(changes) == 0 && len(frames) == 0) || dice.IntN(4) == 0):
+			((len(pool) == 0 && len(changes) == 0 && len(grades) == 0 && len(frames) == 0) || dice.IntN(4) == 0):
 			trails := plants
 			if len(clears) > 0 && (len(plants) == 0 || dice.IntN(2) == 0) {
 				trails = clears
@@ -831,10 +853,24 @@ func (e *Env) drawIn(run *store.Run, dice *rand.Rand, st boardState, band diffic
 			laid = trails[dice.IntN(len(trails))]
 			kind = laid.kind
 			pick = candidate{server: laid.server}
-		case len(frames) > 0 && ((len(pool) == 0 && len(changes) == 0) || dice.IntN(4) == 0):
+		case len(frames) > 0 && ((len(pool) == 0 && len(changes) == 0 && len(grades) == 0) || dice.IntN(4) == 0):
 			kind = MissionFrame
 			framed = frames[dice.IntN(len(frames))]
 			pick = candidate{server: framed.server}
+		case len(grades) > 0 && ((len(pool) == 0 && len(changes) == 0) || dice.IntN(4) == 0):
+			kind = MissionGrades
+			graded = grades[dice.IntN(len(grades))]
+			// Most clients want one of their own raised; some, a rival
+			// brought down.
+			ups, downs := gradeTargets(graded.points, graded.count)
+			targets := ups
+			gradeTo = gradesUp
+			if len(ups) == 0 || (len(downs) > 0 && dice.IntN(4) == 0) {
+				gradeTo, targets = gradesDown, downs
+			}
+			t := targets[dice.IntN(len(targets))]
+			gradeTarget = fmt.Sprintf("%d.%02d", t/100, t%100)
+			pick = candidate{server: graded.server, file: graded.file}
 		case len(changes) > 0 && (len(pool) == 0 || dice.IntN(3) == 0):
 			kind = MissionChange
 			wanted = changes[dice.IntN(len(changes))]
@@ -886,6 +922,9 @@ func (e *Env) drawIn(run *store.Run, dice *rand.Rand, st boardState, band diffic
 	}
 	if convicted.keeper != nil {
 		person = convicted.person
+	}
+	if graded.server != nil {
+		field, value, person = gradeTo, gradeTarget, graded.file.Transcript
 	}
 	return store.Mission{
 		RunID: run.ID, Kind: kind, Target: pick.server.ID, File: pick.file.Path,
@@ -1056,6 +1095,8 @@ func (e *Env) missionWork(m store.Mission) string {
 		return "take it down for an hour"
 	case MissionClearRecord:
 		return "clear the criminal record of " + m.Person
+	case MissionGrades:
+		return gradesWork(m)
 	}
 	return "steal " + m.File
 }
@@ -1195,6 +1236,12 @@ func (e *Env) missionAccept(ctx context.Context, c cmd, m store.Mission, all []s
 			{Text: fmt.Sprintf("  Where %s keeps it is for you to find out. %s at %s keeps the staff list.",
 				m.Person, keyed.Key.Issuer.Name, keyed.Key.Issuer.IP), Kind: KindDim},
 		}
+	}
+	if s, ok := e.World.ServerByID(m.Target); ok && m.Kind == MissionGrades {
+		lines = append(lines, Line{
+			Text: fmt.Sprintf("  The client names the student, not the file: %s lists who is where. `edit` their marks, A to F, and the average follows.", s.TranscriptIndex),
+			Kind: KindDim,
+		})
 	}
 	if m.Kind == MissionClearRecord {
 		lines = append(lines, Line{
@@ -1425,6 +1472,9 @@ func (e *Env) missionDone(ctx context.Context, run *store.Run, m store.Mission, 
 	case MissionClearRecord:
 		return e.recordDone(ctx, run, m)
 
+	case MissionGrades:
+		return e.gradesDone(ctx, run, m)
+
 	case MissionShutdown:
 		// Down since the contract was taken on, and for the whole hour.
 		list, err := e.Store.Shutdowns(ctx, run.ID)
@@ -1553,6 +1603,9 @@ func (e *Env) lapsed(m store.Mission) bool {
 		}
 		_, ok := s.Criminal.Record(m.Person)
 		return !ok
+	case MissionGrades:
+		_, ok := s.TranscriptOf(m.Person)
+		return !ok
 	}
 	return false
 }
@@ -1629,6 +1682,8 @@ func (e *Env) withdraw(ctx context.Context, c cmd, m store.Mission) (Result, err
 		gone = "the way the visitor came is not there any more"
 	case MissionClearRecord:
 		gone = fmt.Sprintf("%s keeps no record of %s any more", e.serverName(m.Target), m.Person)
+	case MissionGrades:
+		gone = fmt.Sprintf("%s keeps no transcript of %s any more", e.serverName(m.Target), m.Person)
 	}
 	return Result{Changed: true, Lines: []Line{{
 		Text: fmt.Sprintf("The client withdrew it: %s. Nothing is held against you.", gone),

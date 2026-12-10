@@ -166,6 +166,11 @@ func (e *Env) fileLines(ctx context.Context, run *store.Run, server *world.Serve
 	for _, field := range f.Fields {
 		lines = append(lines, Line{Text: fmt.Sprintf("  %s: %s", field.Name, values[field.Name]), Kind: KindField})
 	}
+	// A transcript's marks average to what it says under them.
+	if f.Transcript != "" {
+		points, count := marked(values, f)
+		lines = append(lines, Line{Text: "  average of the marks: " + average(points, count), Kind: KindTotal})
+	}
 	return lines, nil
 }
 
@@ -215,10 +220,18 @@ func (e *Env) edit(ctx context.Context, c cmd) (Result, error) {
 		return errorResult("Usage: edit <path> <field>=<value>"), nil
 	}
 	field, ok := file.Field(name)
-	if !ok {
+	switch {
+	case !ok && file.Transcript != "" && name == "average":
+		return errorResult("The average is worked out from the marks: change a mark, and it follows."), nil
+	case !ok:
 		return errorResult(fmt.Sprintf("%s has no field %q. `cat %s` shows its fields.", file.Path, name, file.Path)), nil
-	}
-	if !world.FieldValue(value) {
+	case file.Transcript != "":
+		// A transcript's fields are marks.
+		value = strings.ToUpper(value)
+		if _, mark := world.MarkPoints(value); !mark {
+			return errorResult("A mark is A, B, C, D or F."), nil
+		}
+	case !world.FieldValue(value):
 		return errorResult("A field takes letters, digits, spaces and . , ' & / -, at most 48 of them."), nil
 	}
 

@@ -24,6 +24,9 @@ const (
 	KindError = "error"
 	// KindField is a field of a record, which a panel can offer to edit.
 	KindField = "field"
+	// KindTotal is what a record's fields come to, which a panel shows under
+	// them and nobody edits: a transcript's average of the marks.
+	KindTotal = "total"
 )
 
 // Line is one line of a command's output.
@@ -795,6 +798,14 @@ func (e *Env) cat(ctx context.Context, c cmd) (Result, error) {
 		// A bank's list of accounts shows what each holds today.
 		if a := c.conn.Target.Accounts; a != nil && f.Path == a.File {
 			listed, err := e.accountLines(ctx, c.run, c.conn.Target)
+			if err != nil {
+				return Result{}, err
+			}
+			lines = append(lines, listed...)
+		}
+		// The index of a university's transcripts lists the students.
+		if s := c.conn.Target; s.TranscriptIndex != "" && f.Path == s.TranscriptIndex {
+			listed, err := e.indexLines(ctx, c.run, s)
 			if err != nil {
 				return Result{}, err
 			}
