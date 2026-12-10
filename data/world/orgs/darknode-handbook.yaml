@@ -124,7 +124,9 @@ servers:
           Programs share your processor. Two at once take twice as long each;
           that is a limit, not a trick. Only a faster processor makes them
           quicker, and the shop sells them; your memory decides how many may
-          run at all, and the shop sells that too.
+          run at all, and the shop sells that too. Everything on your gateway
+          — programs, copies, evidence — takes room on its disk, and the shop
+          sells bigger disks, and faster modems.
 
           `disconnect` ends it. Everything you opened closes with it, except
           the root you won: that stays yours for a day of play — twenty-four
@@ -280,7 +282,10 @@ servers:
           first and the contract afterwards counts for nothing.
 
           `cp <path>` brings a file down to your gateway. It takes time — your
-          modem's only job — and the trace runs while it does. `rm <path>`
+          modem's only job — and the trace runs while it does: what somebody's
+          business keeps is big, and grows with what guards it, from tens of
+          gigabytes on the weakest machines to terabytes on the best. A copy
+          that does not fit on your disk is refused. `rm <path>`
           destroys one, and that is yours alone: nobody else's world changes.
           Nor does it last: a day of play later — twenty-four minutes at the
           keyboard — the owner puts its own copy back from a backup,
@@ -294,8 +299,9 @@ servers:
           you.
           A file somebody marked sensitive needs FileCopier to take and
           FileShredder to destroy. You start with both. What you take stays
-          on your gateway until you delete it: `gateway` lists it, and
-          `gateway rm <path>` deletes a copy.
+          on your gateway until you delete it, filling its disk: `gateway`
+          lists it and says how full the disk is, and `gateway rm <path>`
+          deletes a copy.
 
           An encrypted file cannot be read as it is. `decrypt <path>` sets a
           Decrypter to work on it, with root: the bigger the file, the longer
