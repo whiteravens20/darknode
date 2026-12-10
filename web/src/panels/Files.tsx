@@ -3,6 +3,7 @@
 import { Fragment, type ReactNode, useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import type { Contract, FileEntry, Line, RunState } from '../api';
+import { formatSize } from '../format';
 import { type Ask, AskFirst, type Command, dollars, Heading, Note, PanelButton } from './ui';
 
 /** Preview is a file opened in the panel, on the server it was read on. */
@@ -235,7 +236,7 @@ function EvidenceRow({
     <li className="py-2">
       <div className="flex items-baseline justify-between gap-2">
         <span className="break-all text-neutral-100">{evidence.name}</span>
-        <span className="shrink-0 text-xs text-neutral-500">{evidence.size_mb} MB</span>
+        <span className="shrink-0 text-xs text-neutral-500">{formatSize(evidence.size_mb)}</span>
       </div>
       <p className="text-xs text-neutral-400">
         for contract #{contract.number} · {contract.work}
@@ -322,7 +323,7 @@ function FileRow({
     <li className="py-2">
       <div className="flex items-baseline justify-between gap-2">
         <span className="break-all text-neutral-100">{file.path}</span>
-        <span className="shrink-0 text-xs text-neutral-500">{file.size_mb} MB</span>
+        <span className="shrink-0 text-xs text-neutral-500">{formatSize(file.size_mb)}</span>
       </div>
       <p className="text-xs text-neutral-400">{marks.length > 0 ? marks.join(' · ') : 'plain'}</p>
       <div className="mt-1 flex flex-wrap items-center gap-2">

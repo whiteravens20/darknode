@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import type { Connection, CriminalRecords, RunState, StaffMember, Trace } from '../api';
+import { formatSize } from '../format';
 import { BreakInDiagram } from './BreakIn';
 import { WorkAnimation } from './Work';
 import { Bar, type Command, Heading, Note, PanelButton } from './ui';
@@ -176,8 +177,8 @@ function WayIn({
           <p>
             {connection.transfer.path}{' '}
             <span className="text-xs text-neutral-400">
-              {connection.transfer.size_mb} MB · {connection.transfer.left_seconds.toFixed(1)} s
-              left
+              {formatSize(connection.transfer.size_mb)} ·{' '}
+              {connection.transfer.left_seconds.toFixed(1)} s left
             </span>
           </p>
         </section>

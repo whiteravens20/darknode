@@ -1,6 +1,7 @@
 // Copyright (C) 2026 White Ravens. AGPL-3.0-only with an additional term; see LICENSE and NOTICE.
 
 import type { OwnRecord, RunState } from '../api';
+import { formatSize, formatSpeed } from '../format';
 import { Icon, type IconName } from '../icons/Icon';
 import { AskFirst, type Command, dollars, Heading, Note, youHave } from './ui';
 
@@ -123,8 +124,8 @@ function Hardware({ gateway: g }: { gateway: RunState['gateway'] }) {
   const parts: [IconName, string, string][] = [
     ['cpu', 'CPU', `${(g.cpu_mhz / 1000).toFixed(1)} GHz`],
     ['device-sd-card', 'RAM', `${Math.floor(g.ram_mb / 1024)} GB`],
-    ['router', 'Modem', `${g.modem_mbps} Mbps`],
-    ['database', 'Storage', `${Math.floor(g.storage_mb / 1000)} GB`],
+    ['router', 'Modem', formatSpeed(g.modem_mbps)],
+    ['database', 'Storage', formatSize(g.storage_mb)],
     ['network', 'Network cards', `${g.nic_count}`],
     ['shield-lock', 'Security', `${g.security}`],
   ];
@@ -165,7 +166,7 @@ function Contents({ run, onCommand }: { run: RunState; onCommand: Command }) {
           <li key={`${f.from_ip} ${f.path}`} className="py-2">
             <div className="flex items-baseline justify-between gap-2">
               <span className="break-all text-neutral-100">{f.path}</span>
-              <span className="shrink-0 text-xs text-neutral-500">{f.size_mb} MB</span>
+              <span className="shrink-0 text-xs text-neutral-500">{formatSize(f.size_mb)}</span>
             </div>
             <p className="text-xs text-neutral-400">
               from {f.from}
@@ -195,7 +196,9 @@ function Contents({ run, onCommand }: { run: RunState; onCommand: Command }) {
           <li key={`evidence ${c.number}`} className="py-2">
             <div className="flex items-baseline justify-between gap-2">
               <span className="break-all text-neutral-100">{c.evidence?.name}</span>
-              <span className="shrink-0 text-xs text-neutral-500">{c.evidence?.size_mb} MB</span>
+              <span className="shrink-0 text-xs text-neutral-500">
+                {formatSize(c.evidence?.size_mb ?? 0)}
+              </span>
             </div>
             <p className="text-xs text-neutral-400">
               evidence for contract #{c.number} · {c.work}
