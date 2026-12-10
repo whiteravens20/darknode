@@ -23,13 +23,12 @@ before anyone works out where you are.
 Everything you break into is fiction, and it lives on the server you or
 somebody else runs.
 
-> **Early development.** There is no release yet. What works today is the
-> core of the game: contracts that pay for taking or destroying a file, for
-> changing a record or for framing somebody, a route through relays, the layers
-> a program opens one by one, a trace that comes down the route while you work,
-> logs to clear on every hop, and an investigation that follows what you left
-> behind. More kinds of work, the darknet, the stock market and the story come
-> later.
+> [!WARNING]
+> **Early development — not production ready.** DarkNode is under active
+> development and there is no release yet. The rules of the game, the data it
+> keeps and the way it is deployed may change without notice, and the project
+> has not had an independent security review. Self-host it to experiment, not
+> for anything you depend on yet.
 
 ## Features
 
