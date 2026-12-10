@@ -1,6 +1,6 @@
 // Copyright (C) 2026 White Ravens. AGPL-3.0-only with an additional term; see LICENSE and NOTICE.
 
-import type { RunState } from '../api';
+import type { OwnRecord, RunState } from '../api';
 import { Icon, type IconName } from '../icons/Icon';
 import { AskFirst, type Command, dollars, Heading, Note, youHave } from './ui';
 
@@ -16,7 +16,49 @@ export function GatewayPanel({ run, onCommand }: { run: RunState; onCommand: Com
       <Hardware gateway={run.gateway} />
       <Upgrades run={run} onCommand={onCommand} />
       <Contents run={run} onCommand={onCommand} />
+      {run.record && <Record record={run.record} />}
     </div>
+  );
+}
+
+/**
+ * Record is the agent's own record, once the police have booked them: where
+ * it is kept, each entry and where it stands on the records terminal, and
+ * how near it is to prison.
+ */
+function Record({ record }: { record: OwnRecord }) {
+  return (
+    <section aria-labelledby="record-heading">
+      <Heading id="record-heading">Your record</Heading>
+      <p className="mb-1 text-xs text-neutral-400">
+        kept at {record.keeper} ({record.address})
+      </p>
+      <ul className="divide-y divide-neutral-900">
+        {record.entries.map((e, i) => (
+          <li key={i} className="flex items-baseline justify-between gap-2 py-1.5">
+            <span
+              className={
+                e.cleared && !e.back ? 'text-neutral-500 line-through' : 'text-neutral-100'
+              }
+            >
+              {e.text}
+            </span>
+            <span
+              className={`shrink-0 text-xs ${
+                e.back ? 'text-amber-300' : e.cleared ? 'text-neutral-500' : 'text-rose-300'
+              }`}
+            >
+              {e.back ? `cleared, back in ${e.back}` : e.cleared ? 'cleared' : 'on file'}
+            </span>
+          </li>
+        ))}
+      </ul>
+      <p className="mt-1 text-xs text-neutral-500">
+        {record.standing > 0
+          ? `${record.standing} of ${record.prison} stand: at ${record.prison} they lock you up. An entry stands until it is cleared on the terminal and on its archive before the night's restore.`
+          : 'Nothing on it stands against you.'}
+      </p>
+    </section>
   );
 }
 

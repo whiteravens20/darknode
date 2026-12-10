@@ -379,6 +379,36 @@ export interface RunState {
   investigations: Investigation[] | null;
   /** probe is AddressProbe at work, or null. */
   probe: Probing | null;
+  /** record is the agent's own record, once the police have booked them; null before. */
+  record: OwnRecord | null;
+}
+
+/**
+ * OwnRecord is the agent's own record: where it is kept, every entry and where
+ * it stands on the records terminal, and what the entries that stand cost —
+ * how much less a contract taken on pays, in percent, and how many offers on
+ * the board they keep from the agent. prison is how many entries are prison.
+ */
+export interface OwnRecord {
+  keeper: string;
+  org: string;
+  address: string;
+  entries: OwnEntry[];
+  standing: number;
+  prison: number;
+  cut: number;
+  kept: number;
+}
+
+/**
+ * OwnEntry is an entry of the agent's own record. cleared says it is cleared
+ * on the records terminal, and back how long until the archive puts it back
+ * there; absent for one cleared for good.
+ */
+export interface OwnEntry {
+  text: string;
+  cleared: boolean;
+  back?: string;
 }
 
 /**

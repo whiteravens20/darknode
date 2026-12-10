@@ -1,7 +1,7 @@
 // Copyright (C) 2026 White Ravens. AGPL-3.0-only with an additional term; see LICENSE and NOTICE.
 
 import { type ReactNode, useEffect, useState } from 'react';
-import type { RunState } from './api';
+import type { OwnRecord, RunState } from './api';
 import { formatWorldTime } from './format';
 import { Icon, type IconName } from './icons/Icon';
 import { dollars } from './panels/ui';
@@ -71,6 +71,11 @@ export function TopBar({
             {run.investigations && run.investigations.length > 0 && (
               <Chip icon="spy" title="Investigations" tone="danger" give={2}>
                 {run.investigations.map(investigationText).join(' · ')}
+              </Chip>
+            )}
+            {run.record && run.record.standing > 0 && (
+              <Chip icon="fingerprint" title={recordTitle(run.record)} tone="danger">
+                record {run.record.standing}/{run.record.prison}
               </Chip>
             )}
             {working(run).length > 0 && (
@@ -143,6 +148,15 @@ function Chip({
       <span className="truncate">{children}</span>
     </span>
   );
+}
+
+/**
+ * recordTitle is what the record's chip says on hover: where the record is
+ * kept, and every entry that stands on it.
+ */
+function recordTitle(record: OwnRecord): string {
+  const standing = record.entries.filter((e) => !e.cleared || e.back);
+  return [`Your record, kept at ${record.keeper}:`, ...standing.map((e) => e.text)].join('\n');
 }
 
 function Divider() {

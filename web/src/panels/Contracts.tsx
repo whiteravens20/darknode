@@ -1,7 +1,7 @@
 // Copyright (C) 2026 White Ravens. AGPL-3.0-only with an additional term; see LICENSE and NOTICE.
 
 import { type ReactNode, useState } from 'react';
-import type { Contract, RunState } from '../api';
+import type { Contract, OwnRecord, RunState } from '../api';
 import { AskFirst, type Command, dollars, Heading, Note, PanelButton } from './ui';
 
 /**
@@ -29,6 +29,7 @@ export function ContractsPanel({ run, onCommand }: { run: RunState; onCommand: C
           <Heading id="offers-heading">On offer</Heading>
           <span className="text-xs text-neutral-500">your reputation {run.reputation}</span>
         </div>
+        {run.record && run.record.standing > 0 && <RecordNote record={run.record} />}
         {offered.length === 0 ? (
           <Note>Nothing on the board.</Note>
         ) : (
@@ -160,5 +161,21 @@ function ContractRow({ contract, children }: { contract: Contract; children: Rea
       </p>
       <div className="mt-1 flex flex-wrap items-center gap-2">{children}</div>
     </li>
+  );
+}
+
+/**
+ * RecordNote says what the agent's record costs on the board, in the words
+ * `missions` uses: the offers it keeps from them, and how much less what they
+ * take on pays.
+ */
+function RecordNote({ record }: { record: OwnRecord }) {
+  const entries = record.standing === 1 ? 'one entry' : `${record.standing} entries`;
+  const offers = record.kept === 1 ? 'offer is' : 'offers are';
+  return (
+    <p className="mb-2 text-xs text-rose-300">
+      {record.org} hold {entries} on you: {record.kept} {offers} kept from you, and what you take on
+      pays {record.cut}% less. Clear your record at {record.keeper} and on its archive.
+    </p>
   );
 }
