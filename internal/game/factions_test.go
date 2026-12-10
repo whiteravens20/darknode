@@ -185,6 +185,9 @@ func TestAHostileFactionKeepsItsHarderWork(t *testing.T) {
 	if got := shown(); !slices.Equal(got, []int{2, 3, 4}) {
 		t.Fatalf("with the government hostile the board shows %v, want #2, #3 and #4", got)
 	}
+	if v, err := env.RunState(ctx, p); err != nil || v.FactionKept != 1 {
+		t.Errorf("the panel is told of %+v offers kept by a faction (%v), want 1", v.FactionKept, err)
+	}
 	if out := say(t, env, p, ctx, "mission accept 1"); !strings.Contains(out, "Test Office gives you no work from MEDIUM up while Government is hostile to you.") {
 		t.Errorf("taking on the hostile faction's MEDIUM work:\n%s", out)
 	}

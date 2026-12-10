@@ -106,8 +106,10 @@ type RunView struct {
 	// Record is the agent's own record, once the police have booked them;
 	// null before.
 	Record *OwnRecordView `json:"record"`
-	// Factions are the four factions as they see the run.
-	Factions []FactionView `json:"factions"`
+	// Factions are the four factions as they see the run, and FactionKept
+	// how many offers on the board the hostile ones keep from it.
+	Factions    []FactionView `json:"factions"`
+	FactionKept int           `json:"faction_kept"`
 }
 
 // MapPoint is a place on the world map, each coordinate from 0 to 100.
@@ -465,6 +467,11 @@ func (e *Env) RunState(ctx context.Context, p Player) (*RunView, error) {
 	if v.Record, err = e.ownRecordView(ctx, r, missions); err != nil {
 		return nil, err
 	}
+	entries := 0
+	if v.Record != nil {
+		entries = v.Record.Standing
+	}
+	v.FactionKept = kept(e.holds(r, missions, entries), heldByFaction)
 	for _, a := range r.Accounts {
 		if a.Primary {
 			v.Balance = BalanceView{Clean: a.Clean, Dirty: a.Dirty}
