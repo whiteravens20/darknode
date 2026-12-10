@@ -10,8 +10,9 @@ servers:
     security: 3
     firewall: true
     # The students' transcripts, a mark for each course and their average
-    # worked out under them; the records file lists who is where.
-    transcript_index: /academic/records.db
+    # worked out under them; the list of students under /pub, open to
+    # anybody connected, says who is where.
+    transcript_index: /pub/students.db
     # A file of each day's business, the same for everybody, kept for a
     # week of the game's clock.
     daily:
@@ -31,6 +32,9 @@ servers:
             CS-455 Cryptography
           Taught every spring:
             CS-120 Programming
+      - path: /pub/students.db
+        size_mb: 1
+        content: Students of Computing, by number, and where each one's transcript is kept.
       - path: /academic/records.db
         size_mb: 10
         sensitive: true
