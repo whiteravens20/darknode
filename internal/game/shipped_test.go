@@ -308,3 +308,39 @@ func TestTheShippedRecordsAreMediumAndHardWork(t *testing.T) {
 		t.Errorf("records are kept in the bands %v, want one MEDIUM and one HARD", bands)
 	}
 }
+
+// TestTheShippedTranscriptsAreEasyWork: in the world that ships, students'
+// transcripts are kept on a server of the EASY band only, where a client may
+// want some averages raised and some brought down.
+func TestTheShippedTranscriptsAreEasyWork(t *testing.T) {
+	w, err := world.Load(os.DirFS("../../data/world"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	kept, raised, lowered := 0, 0, 0
+	for _, s := range w.Servers {
+		for _, f := range s.Files {
+			if f.Transcript == "" {
+				continue
+			}
+			kept++
+			if s.Security < difficulties[1].minSecurity || s.Security > difficulties[1].maxSecurity {
+				t.Errorf("%s keeps %s's transcript at security %d, outside the EASY band", s.ID, f.Transcript, s.Security)
+			}
+			values := map[string]string{}
+			for _, field := range f.Fields {
+				values[field.Name] = field.Value
+			}
+			ups, downs := gradeTargets(marked(values, f))
+			if len(ups) > 0 {
+				raised++
+			}
+			if len(downs) > 0 {
+				lowered++
+			}
+		}
+	}
+	if kept == 0 || raised == 0 || lowered == 0 {
+		t.Errorf("%d transcripts shipped, %d to raise and %d to bring down", kept, raised, lowered)
+	}
+}

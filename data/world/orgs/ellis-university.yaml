@@ -9,6 +9,9 @@ servers:
     ip: 192.0.2.10
     security: 3
     firewall: true
+    # The students' transcripts, a mark for each course and their average
+    # worked out under them; the records file lists who is where.
+    transcript_index: /academic/records.db
     # A file of each day's business, the same for everybody, kept for a
     # week of the game's clock.
     daily:
@@ -26,10 +29,80 @@ servers:
             CS-211 Operating systems
             CS-340 Networks and protocols
             CS-455 Cryptography
+          Taught every spring:
+            CS-120 Programming
       - path: /academic/records.db
         size_mb: 10
         sensitive: true
         content: 'Student records: enrolment, marks and awards.'
+      - path: /academic/transcripts/2046-0112.rec
+        size_mb: 1
+        sensitive: true
+        content: |
+          Jonas Ekberg, computing, third year. On probation since the spring
+          examinations; a second fail and the department asks him to leave.
+        transcript: Jonas Ekberg
+        fields:
+          - { name: cs120, value: B }
+          - { name: cs211, value: C }
+          - { name: cs340, value: D }
+          - { name: cs455, value: C }
+      - path: /academic/transcripts/2046-0137.rec
+        size_mb: 1
+        sensitive: true
+        content: |
+          Leila Haddad, computing, third year. Shortlisted for the Ellis
+          fellowship, which goes to one student a year.
+        transcript: Leila Haddad
+        fields:
+          - { name: cs120, value: A }
+          - { name: cs211, value: A }
+          - { name: cs340, value: B }
+          - { name: cs455, value: A }
+      - path: /academic/transcripts/2046-0158.rec
+        size_mb: 1
+        sensitive: true
+        content: |
+          Petra Voss, computing, third year. Applied to Halberd Dynamics'
+          graduate scheme, which asks for an average of three.
+        transcript: Petra Voss
+        fields:
+          - { name: cs120, value: B }
+          - { name: cs211, value: B }
+          - { name: cs340, value: C }
+          - { name: cs455, value: B }
+      - path: /academic/transcripts/2047-0204.rec
+        size_mb: 1
+        sensitive: true
+        content: |
+          Tomasz Wren, computing, second year. Works nights; misses the
+          morning lectures.
+        transcript: Tomasz Wren
+        fields:
+          - { name: cs120, value: C }
+          - { name: cs211, value: D }
+          - { name: cs340, value: F }
+      - path: /academic/transcripts/2047-0219.rec
+        size_mb: 1
+        sensitive: true
+        content: |
+          Callum Reyes, computing, second year. Leila Haddad's rival for the
+          fellowship next year, and for most things this one.
+        transcript: Callum Reyes
+        fields:
+          - { name: cs120, value: A }
+          - { name: cs211, value: B }
+          - { name: cs340, value: A }
+      - path: /academic/transcripts/2047-0233.rec
+        size_mb: 1
+        sensitive: true
+        content: |
+          Sunniva Holt, computing, second year. Transferred from Pell
+          Communications' apprentice scheme last year.
+        transcript: Sunniva Holt
+        fields:
+          - { name: cs120, value: D }
+          - { name: cs211, value: C }
       - path: /papers/trace-timing.pdf
         size_mb: 5
         content: |
