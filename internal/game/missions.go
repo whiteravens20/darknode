@@ -1763,6 +1763,15 @@ func (e *Env) withdraw(ctx context.Context, c cmd, m store.Mission) (Result, err
 	if err := e.refillBoard(ctx, c.p.AccountID); err != nil {
 		return Result{}, err
 	}
+	return Result{Changed: true, Lines: []Line{{
+		Text: fmt.Sprintf("The client withdrew it: %s. Nothing is held against you.", e.goneText(m)),
+		Kind: KindError,
+	}}}, nil
+}
+
+// goneText says what a contract that lapsed lost: the file, the trail, the
+// key, the account or the record it was about.
+func (e *Env) goneText(m store.Mission) string {
 	gone := fmt.Sprintf("%s is not on %s any more", m.File, e.serverName(m.Target))
 	switch m.Kind {
 	case MissionClearTrail:
@@ -1778,10 +1787,7 @@ func (e *Env) withdraw(ctx context.Context, c cmd, m store.Mission) (Result, err
 	case MissionGrades:
 		gone = fmt.Sprintf("%s keeps no transcript of %s any more", e.serverName(m.Target), m.Person)
 	}
-	return Result{Changed: true, Lines: []Line{{
-		Text: fmt.Sprintf("The client withdrew it: %s. Nothing is held against you.", gone),
-		Kind: KindError,
-	}}}, nil
+	return gone
 }
 
 // takenBefore reports whether a copy on the gateway was taken before the
@@ -1923,8 +1929,10 @@ func reputationFalls(run *store.Run, m store.Mission) string {
 
 // CloseOverdue closes the contracts the player holds that have run past
 // their deadline, each taking back the reputation it would have earned, and
-// deals the board again. It returns what the player is told, one line for
-// each; nothing when none was overdue. A contract the player closed
+// deals the board again. One that lapsed first — its file, trail or record
+// gone — is withdrawn instead, and nothing is held against the player, as
+// when they come to it themselves. It returns what the player is told, one
+// line for each; nothing when none was overdue. A contract the player closed
 // themselves meanwhile is left to them.
 func (e *Env) CloseOverdue(ctx context.Context, account int64) ([]Line, error) {
 	run, err := e.Store.ActiveRun(ctx, account)
@@ -1938,6 +1946,20 @@ func (e *Env) CloseOverdue(ctx context.Context, account int64) ([]Line, error) {
 	var lines []Line
 	for i, m := range missions {
 		if m.State != store.MissionAccepted || !outOfTime(m, run) {
+			continue
+		}
+		if e.lapsed(m) {
+			err := e.Store.WithdrawMission(ctx, run.ID, m.ID)
+			if errors.Is(err, store.ErrMissionMoved) {
+				continue
+			}
+			if err != nil {
+				return lines, err
+			}
+			lines = append(lines, Line{
+				Text: fmt.Sprintf("Contract #%d: the client withdrew it: %s. Nothing is held against you.", i+1, e.goneText(m)),
+				Kind: KindError,
+			})
 			continue
 		}
 		err := e.Store.FailMission(ctx, run.ID, m.ID, lostOn(m))

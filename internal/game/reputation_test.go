@@ -237,3 +237,46 @@ func TestAnEntryCostsTheAgentsName(t *testing.T) {
 		}
 	}
 }
+
+// TestALapsedContractIsWithdrawnAtItsDeadline: a contract whose file is gone
+// by its deadline is withdrawn then, as it would be when the player came to
+// it: nothing is held against them, and they are told so.
+func TestALapsedContractIsWithdrawnAtItsDeadline(t *testing.T) {
+	env, _, accounts := engineEnv(t, "agent")
+	out := &recorder{}
+	e := NewEngine(env, out, quietLogger())
+	ctx := context.Background()
+	account := accounts[0]
+	run := mustRun(t, env, account)
+	earn(t, env, account, 5)
+	if err := env.Store.AddMissions(ctx, []store.Mission{{
+		RunID: run.ID, Kind: MissionSteal, Target: "fort-main", File: "/data/gone.db",
+		Client: "Somebody", Difficulty: "EASY", Reward: 2000, ReputationGain: 2,
+		Deadline: 72 * GameHour, State: store.MissionAvailable, CreatedAt: env.Now(),
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := env.Store.AcceptMission(ctx, run.ID, mustMission(t, env, run.ID, 1).ID, 0, env.Now(), 2000); err != nil {
+		t.Fatal(err)
+	}
+	if err := env.Store.AddExposure(ctx, []int64{account}, 72*GameHour+1); err != nil {
+		t.Fatal(err)
+	}
+	sent := len(out.all())
+	e.refreshDeadlines(ctx, []int64{account})
+	if got := statesOf(t, env, run.ID); got != "DONE WITHDRAWN" {
+		t.Errorf("the contracts are %s, want the lapsed one withdrawn", got)
+	}
+	if got := reputationOf(t, env, account); got != 5 {
+		t.Errorf("the reputation is %d, want the 5 earned", got)
+	}
+	var told []string
+	for _, s := range out.all()[sent:] {
+		if d, ok := s.delta.(AlertDelta); ok {
+			told = append(told, d.Text)
+		}
+	}
+	if want := "Contract #2: the client withdrew it: /data/gone.db is not on Fort Holdings any more. Nothing is held against you."; len(told) != 1 || told[0] != want {
+		t.Errorf("the player was told %q, want %q", told, want)
+	}
+}
