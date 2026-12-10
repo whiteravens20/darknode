@@ -63,7 +63,10 @@ type NewRun struct {
 
 // Run is the state of an active run that the client is shown.
 type Run struct {
-	ID              int64
+	ID int64
+	// Agent is the name of the account the run belongs to: the name a
+	// record the police keep on the agent is under.
+	Agent           string
 	Reputation      int
 	ExposureSeconds int64
 	CreatedAt       time.Time
@@ -134,11 +137,11 @@ func (s *Store) CreateRun(ctx context.Context, n NewRun) (int64, error) {
 // ActiveRun returns the account's active run, or nil when it has none.
 func (s *Store) ActiveRun(ctx context.Context, accountID int64) (*Run, error) {
 	r := &Run{}
-	err := s.pool.QueryRow(ctx, `SELECT r.id, r.reputation, r.exposure_seconds, r.created_at,
+	err := s.pool.QueryRow(ctx, `SELECT r.id, a.username, r.reputation, r.exposure_seconds, r.created_at,
 			g.cpu_mhz, g.ram_mb, g.modem_mbps, g.storage_mb, g.nic_count, g.security
-		FROM run r JOIN gateway g ON g.run_id = r.id
+		FROM run r JOIN gateway g ON g.run_id = r.id JOIN account a ON a.id = r.account_id
 		WHERE r.account_id = $1 AND r.active`, accountID).
-		Scan(&r.ID, &r.Reputation, &r.ExposureSeconds, &r.CreatedAt,
+		Scan(&r.ID, &r.Agent, &r.Reputation, &r.ExposureSeconds, &r.CreatedAt,
 			&r.Gateway.CPUMHz, &r.Gateway.RAMMB, &r.Gateway.ModemMbps, &r.Gateway.StorageMB,
 			&r.Gateway.NICCount, &r.Gateway.Security)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -438,6 +441,15 @@ func (s *Store) SaveInvestigation(ctx context.Context, in Investigation) error {
 	_, err := s.pool.Exec(ctx, `UPDATE investigation
 		SET position = $2, state = $3, due = $4, reconstructed = $5, fined = $6, seized = $7
 		WHERE id = $1`, in.ID, in.Position, in.State, in.Due, in.Reconstructed, in.Fined, in.Seized)
+	return err
+}
+
+// CloseWalks ends the walks still coming from a server that began at or after
+// a moment: the visit they follow has been answered for already.
+func (s *Store) CloseWalks(ctx context.Context, runID int64, server string, since time.Time) error {
+	_, err := s.pool.Exec(ctx, `UPDATE investigation SET state = $4
+		WHERE run_id = $1 AND target = $2 AND started_at >= $3 AND state = $5`,
+		runID, server, since, InvestigationAtGateway, InvestigationRunning)
 	return err
 }
 
@@ -758,6 +770,9 @@ const (
 	OutcomeArrest = "ARREST"
 	// OutcomeDebt is a second window on a debt that ran out.
 	OutcomeDebt = "DEBT"
+	// OutcomePrison is a run that ended with the agent's third entry on the
+	// record the police keep.
+	OutcomePrison = "PRISON"
 )
 
 // EndRun closes a run and writes down why. A run ends once, so the first
@@ -978,6 +993,38 @@ func (s *Store) RecordClears(ctx context.Context, runID int64) ([]RecordClear, e
 		var c RecordClear
 		err := row.Scan(&c.Server, &c.Person, &c.Exposure)
 		return c, err
+	})
+}
+
+// Booking is an entry the police wrote on the agent's own record, for a
+// small offence the trace or a walk caught them at.
+type Booking struct {
+	ID int64
+	// Server is where the offence was, and Offence what the record says was
+	// done there.
+	Server, Offence string
+	// Month is the month of the game's clock the entry is dated, as the
+	// record writes it.
+	Month string
+	// Exposure is the run's play time at the booking: a clearing made
+	// before it does not cover it.
+	Exposure int64
+}
+
+// Book writes an entry on the agent's own record, at the run's play time now.
+func (s *Store) Book(ctx context.Context, runID int64, b Booking) error {
+	_, err := s.pool.Exec(ctx, `INSERT INTO run_booking (run_id, server, offence, month, exposure)
+		SELECT id, $2, $3, $4, exposure_seconds FROM run WHERE id = $1`, runID, b.Server, b.Offence, b.Month)
+	return err
+}
+
+// Bookings returns the entries on the agent's own record, oldest first.
+func (s *Store) Bookings(ctx context.Context, runID int64) ([]Booking, error) {
+	return collect(ctx, s, `SELECT id, server, offence, month, exposure FROM run_booking
+		WHERE run_id = $1 ORDER BY id`, runID, func(row pgx.CollectableRow) (Booking, error) {
+		var b Booking
+		err := row.Scan(&b.ID, &b.Server, &b.Offence, &b.Month, &b.Exposure)
+		return b, err
 	})
 }
 
