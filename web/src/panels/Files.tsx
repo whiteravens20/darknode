@@ -307,9 +307,17 @@ function FileRow({
     file.encrypted && 'encrypted',
     file.decrypted && 'decrypted by you',
     !file.readable && 'needs root',
-    file.on_gateway && (file.replaced ? 'on your gateway, replaced since' : 'on your gateway'),
+    file.on_gateway &&
+      (file.replaced
+        ? 'on your gateway, replaced since'
+        : file.before_contract
+          ? 'on your gateway, taken before the contract'
+          : 'on your gateway'),
     file.planted && 'planted by you',
   ].filter(Boolean);
+  // A copy worth taking again: a key replaced since, or one taken before the
+  // contract that wants it.
+  const again = file.replaced || file.before_contract;
   return (
     <li className="py-2">
       <div className="flex items-baseline justify-between gap-2">
@@ -322,9 +330,9 @@ function FileRow({
         {file.readable && file.encrypted && (
           <PanelButton onClick={() => onCommand(`decrypt ${file.path}`)}>Decrypt</PanelButton>
         )}
-        {file.readable && (!file.on_gateway || file.replaced) && !file.planted && (
+        {file.readable && (!file.on_gateway || again) && !file.planted && (
           <PanelButton onClick={() => onCommand(`cp ${file.path}`)}>
-            {file.replaced ? 'Copy it again' : 'Copy to your gateway'}
+            {again ? 'Copy it again' : 'Copy to your gateway'}
           </PanelButton>
         )}
         {root && (

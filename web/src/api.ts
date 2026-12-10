@@ -237,6 +237,11 @@ export interface FileEntry {
   /** replaced says that copy is a private key its administrator has replaced since. */
   replaced: boolean;
   /**
+   * before_contract says that copy was taken before a contract the player
+   * holds on the file was taken on: it does not count for it.
+   */
+  before_contract: boolean;
+  /**
    * edited_at is when this run last wrote into a field of the record, null
    * for a record it never changed and for any other file.
    */
