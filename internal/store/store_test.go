@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"maps"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -822,19 +823,19 @@ func TestAPurchaseMadeManyTimesAtOnceIsPaidForOnce(t *testing.T) {
 		version int
 	}{{"log_wiper", 2}, {"log_wiper", 3}, {"pass_breaker", 2}, {"informant", 1}, {"informant", 2}} {
 		rounds = append(rounds, round{p.id, func() (store.Purchase, error) {
-			got, _, err := s.BuySoftware(ctx, run, p.id, p.version, 1000, watch)
+			got, _, err := s.BuySoftware(ctx, run, p.id, p.version, store.Price{List: 1000}, watch)
 			return got, err
 		}})
 	}
 	for _, mhz := range []int{3000, 4000, 6000, 10000} {
 		rounds = append(rounds, round{"a processor", func() (store.Purchase, error) {
-			got, _, err := s.BuyCPU(ctx, run, mhz, 1000, watch)
+			got, _, err := s.BuyCPU(ctx, run, mhz, store.Price{List: 1000}, watch)
 			return got, err
 		}})
 	}
 	for _, mb := range []int{8192, 16384} {
 		rounds = append(rounds, round{"memory", func() (store.Purchase, error) {
-			got, _, err := s.BuyRAM(ctx, run, mb, 1000, watch)
+			got, _, err := s.BuyRAM(ctx, run, mb, store.Price{List: 1000}, watch)
 			return got, err
 		}})
 	}
@@ -922,7 +923,7 @@ func TestDirtyMoneyIsWatched(t *testing.T) {
 	buy := func(price int64) store.Paid {
 		t.Helper()
 		version++
-		got, paid, err := s.BuySoftware(ctx, run, "log_wiper", version, price, watch)
+		got, paid, err := s.BuySoftware(ctx, run, "log_wiper", version, store.Price{List: price}, watch)
 		if err != nil || got != store.Bought {
 			t.Fatalf("$%d: %v (%v)", price, got, err)
 		}
@@ -952,7 +953,7 @@ func TestDirtyMoneyIsWatched(t *testing.T) {
 		t.Fatal(err)
 	}
 	same("in debt", buy(600), store.Paid{Dirty: 600, Heat: 1, LeftClean: -2747, LeftDirty: 400})
-	if got, paid, err := s.BuySoftware(ctx, run, "log_wiper", 99, 401, watch); err != nil || got != store.TooDear || paid != (store.Paid{}) {
+	if got, paid, err := s.BuySoftware(ctx, run, "log_wiper", 99, store.Price{List: 401}, watch); err != nil || got != store.TooDear || paid != (store.Paid{}) {
 		t.Errorf("more than the dirty money: %v %+v (%v)", got, paid, err)
 	}
 	if a := own(); a.Clean != -2747 || a.Dirty != 400 || a.Heat != 1 {
@@ -974,7 +975,7 @@ func TestPaymentsAtOnceAreWatchedOnce(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			<-begin
-			if got, _, err := s.BuySoftware(ctx, run, "log_wiper", v+1, 5000, watch); err != nil || got != store.Bought {
+			if got, _, err := s.BuySoftware(ctx, run, "log_wiper", v+1, store.Price{List: 5000}, watch); err != nil || got != store.Bought {
 				t.Errorf("version %d: %v (%v)", v+1, got, err)
 			}
 		}()
@@ -1304,8 +1305,101 @@ func TestHowTheWorldRegardsARun(t *testing.T) {
 	}
 }
 
+// TestACleanDiscountCoversMoreOfThePrice: a discount on clean money makes
+// each clean dollar cover more of the list price; with clean money enough
+// only the discounted price is taken, and what the clean money does not
+// cover dirty money pays at the list price. A debt pays nothing, and a price
+// of nothing adds no heat.
+func TestACleanDiscountCoversMoreOfThePrice(t *testing.T) {
+	s := storetest.Open(t)
+	ctx := context.Background()
+	off := store.Price{List: 1000, CleanOff: 20}
+	for i, c := range []struct {
+		name         string
+		clean, dirty int64
+		price        store.Price
+		want         store.Paid
+	}{
+		{"clean money enough", 1000, 0, off, store.Paid{Clean: 800, LeftClean: 200}},
+		{"clean money exactly enough", 800, 0, off, store.Paid{Clean: 800}},
+		{"a dollar short", 799, 10000, off, store.Paid{Clean: 799, Dirty: 2, Heat: 1, LeftDirty: 9998}},
+		{"clean money short", 400, 10000, off, store.Paid{Clean: 400, Dirty: 500, Heat: 1, LeftDirty: 9500}},
+		{"no clean money", 0, 10000, off, store.Paid{Dirty: 1000, Heat: 1, LeftDirty: 9000}},
+		{"in debt", -500, 10000, off, store.Paid{Dirty: 1000, Heat: 1, LeftClean: -500, LeftDirty: 9000}},
+		{"no discount", 400, 10000, store.Price{List: 1000}, store.Paid{Clean: 400, Dirty: 600, Heat: 1, LeftDirty: 9400}},
+		{"nothing to pay", 0, 10000, store.Price{}, store.Paid{LeftDirty: 10000}},
+	} {
+		run, own := payingRun(t, s, fmt.Sprintf("player%d", i), max(c.clean, 0), c.dirty)
+		if c.clean < 0 {
+			if err := s.Credit(ctx, run, c.clean, 0); err != nil {
+				t.Fatal(err)
+			}
+		}
+		got, paid, err := s.BuySoftware(ctx, run, "log_wiper", 1, c.price, watch)
+		if err != nil || got != store.Bought || paid != c.want {
+			t.Errorf("%s: %v %+v (%v), want %+v", c.name, got, paid, err, c.want)
+		}
+		if a := own(); a.Clean != c.want.LeftClean || a.Dirty != c.want.LeftDirty || a.Heat != c.want.Heat {
+			t.Errorf("%s: the account holds %+v", c.name, a)
+		}
+	}
+	// Not enough of either: nothing is taken.
+	run, own := payingRun(t, s, "short", 400, 499)
+	if got, paid, err := s.BuySoftware(ctx, run, "log_wiper", 1, off, watch); err != nil || got != store.TooDear || paid != (store.Paid{}) {
+		t.Errorf("short of both: %v %+v (%v)", got, paid, err)
+	}
+	if a := own(); a.Clean != 400 || a.Dirty != 499 {
+		t.Errorf("a purchase refused took money: %+v", a)
+	}
+}
+
+// TestTheUniversitiesGiveOneProgram: the gift is given once a run: the first
+// program asked for with it comes free and says so, the next is paid for, and
+// a gift asked for many times at once is given once.
+func TestTheUniversitiesGiveOneProgram(t *testing.T) {
+	s := storetest.Open(t)
+	ctx := context.Background()
+	run, own := payingRun(t, s, "player", 5000, 0)
+	gift := store.Price{List: 3000, CleanOff: 20, Gift: true}
+	if got, paid, err := s.BuySoftware(ctx, run, "log_wiper", 2, gift, watch); err != nil || got != store.Bought ||
+		paid != (store.Paid{Gift: true, LeftClean: 5000}) {
+		t.Errorf("the gift: %v %+v (%v)", got, paid, err)
+	}
+	if got, paid, err := s.BuySoftware(ctx, run, "log_wiper", 3, gift, watch); err != nil || got != store.Bought ||
+		paid != (store.Paid{Clean: 2400, LeftClean: 2600}) {
+		t.Errorf("after the gift: %v %+v (%v)", got, paid, err)
+	}
+	if a := own(); a.Clean != 2600 {
+		t.Errorf("the account holds %+v", a)
+	}
+
+	other, _ := payingRun(t, s, "many", 100000, 0)
+	var wg sync.WaitGroup
+	var gifts atomic.Int32
+	begin := make(chan struct{})
+	for v := range 10 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			<-begin
+			got, paid, err := s.BuySoftware(ctx, other, "log_wiper", v+1, gift, watch)
+			if err != nil || got != store.Bought {
+				t.Errorf("version %d: %v (%v)", v+1, got, err)
+			}
+			if paid.Gift {
+				gifts.Add(1)
+			}
+		}()
+	}
+	close(begin)
+	wg.Wait()
+	if n := gifts.Load(); n != 1 {
+		t.Errorf("ten purchases at once had %d gifts, want one", n)
+	}
+}
+
 // TestEveryRunStartsNeutral: runs from before factions stand at nothing with
-// every faction.
+// every faction, and have not had the universities' gift.
 func TestEveryRunStartsNeutral(t *testing.T) {
 	ctx := context.Background()
 	s, err := store.Open(ctx, storetest.URL(t), "")
@@ -1334,7 +1428,7 @@ func TestEveryRunStartsNeutral(t *testing.T) {
 	if err != nil || run == nil {
 		t.Fatal(err)
 	}
-	if len(run.Factions) != 0 {
-		t.Errorf("a run from before factions stands at %v", run.Factions)
+	if len(run.Factions) != 0 || run.GiftTaken {
+		t.Errorf("a run from before factions stands at %v, gift taken %v", run.Factions, run.GiftTaken)
 	}
 }

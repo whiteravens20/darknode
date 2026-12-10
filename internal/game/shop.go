@@ -101,7 +101,7 @@ type hardwareKind struct {
 	thing func(int) string
 	// nothing, best, already and unknown are the shop's answers.
 	nothing, best, already, unknown string
-	buy                             func(*store.Store, context.Context, int64, int, int64, store.Watch) (store.Purchase, store.Paid, error)
+	buy                             func(*store.Store, context.Context, int64, int, store.Price, store.Watch) (store.Purchase, store.Paid, error)
 	// keptByConnection says a connection keeps the part it opened with.
 	keptByConnection bool
 }
@@ -221,7 +221,7 @@ func (e *Env) shopBuy(ctx context.Context, c cmd) (Result, error) {
 		return noRoom(fmt.Sprintf("%s v%d", sw.Name, version), v.SizeMB, free), nil
 	}
 
-	got, paid, err := e.Store.BuySoftware(ctx, c.run.ID, sw.ID, version, int64(v.Price), watch)
+	got, paid, err := e.Store.BuySoftware(ctx, c.run.ID, sw.ID, version, store.Price{List: int64(v.Price)}, watch)
 	switch {
 	case err != nil:
 		return Result{}, err
@@ -268,7 +268,7 @@ func (e *Env) buyHardware(ctx context.Context, c cmd, h hardwareKind) (Result, e
 		}
 	}
 
-	got, paid, err := h.buy(e.Store, ctx, c.run.ID, want.Size, int64(want.Price), watch)
+	got, paid, err := h.buy(e.Store, ctx, c.run.ID, want.Size, store.Price{List: int64(want.Price)}, watch)
 	switch {
 	case err != nil:
 		return Result{}, err

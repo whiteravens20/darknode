@@ -84,6 +84,9 @@ type Run struct {
 	// FactionMax; a faction missing from it regards the run as nothing
 	// either way.
 	Factions map[string]int
+	// GiftTaken says the run has had the one research program the
+	// universities give an ally.
+	GiftTaken bool
 }
 
 // HeldRoot is root a run won on a server, and the online time its day counts
@@ -143,11 +146,11 @@ func (s *Store) CreateRun(ctx context.Context, n NewRun) (int64, error) {
 // ActiveRun returns the account's active run, or nil when it has none.
 func (s *Store) ActiveRun(ctx context.Context, accountID int64) (*Run, error) {
 	r := &Run{}
-	err := s.pool.QueryRow(ctx, `SELECT r.id, a.username, r.reputation, r.exposure_seconds, r.created_at,
+	err := s.pool.QueryRow(ctx, `SELECT r.id, a.username, r.reputation, r.exposure_seconds, r.created_at, r.gift_taken,
 			g.cpu_mhz, g.ram_mb, g.modem_mbps, g.storage_mb, g.nic_count, g.security
 		FROM run r JOIN gateway g ON g.run_id = r.id JOIN account a ON a.id = r.account_id
 		WHERE r.account_id = $1 AND r.active`, accountID).
-		Scan(&r.ID, &r.Agent, &r.Reputation, &r.ExposureSeconds, &r.CreatedAt,
+		Scan(&r.ID, &r.Agent, &r.Reputation, &r.ExposureSeconds, &r.CreatedAt, &r.GiftTaken,
 			&r.Gateway.CPUMHz, &r.Gateway.RAMMB, &r.Gateway.ModemMbps, &r.Gateway.StorageMB,
 			&r.Gateway.NICCount, &r.Gateway.Security)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -610,6 +613,20 @@ type Paid struct {
 	Fine int64
 	// LeftClean and LeftDirty are what the account holds afterwards.
 	LeftClean, LeftDirty int64
+	// Gift says nothing was paid: it was the run's one research program
+	// from the universities.
+	Gift bool
+}
+
+// Price is what a purchase costs. List is the price with any surcharge in
+// it; CleanOff is the discount, in percent, on the part paid with clean money
+// — dirty money pays the list price. Gift asks for the run's one research
+// program from the universities: free while the run has not had it, and at
+// the price otherwise.
+type Price struct {
+	List     int64
+	CleanOff int
+	Gift     bool
 }
 
 // account is the run's own account, held by a purchase until it ends.
@@ -630,11 +647,19 @@ func holdAccount(ctx context.Context, tx pgx.Tx, runID int64) (account, error) {
 }
 
 // pay takes a price out of the held account: clean money first, and dirty
-// when the clean runs out. It reports false, with nothing taken, when the
-// two together fall short.
-func (a account) pay(ctx context.Context, tx pgx.Tx, price int64, w Watch) (Paid, bool, error) {
-	p := Paid{Clean: min(max(a.clean, 0), price), Heat: a.heat}
-	p.Dirty = price - p.Clean
+// when the clean runs out. A discount on clean money makes each clean dollar
+// cover more of the list price; what the clean money does not cover, the
+// dirty pays at the list price. It reports false, with nothing taken, when
+// the two together fall short.
+func (a account) pay(ctx context.Context, tx pgx.Tx, list int64, cleanOff int, w Watch) (Paid, bool, error) {
+	clean := max(a.clean, 0)
+	p := Paid{Heat: a.heat}
+	if whole := list * int64(100-cleanOff) / 100; clean >= whole {
+		p.Clean = whole
+	} else {
+		p.Clean = clean
+		p.Dirty = list - clean*100/int64(100-cleanOff)
+	}
 	if p.Dirty > a.dirty {
 		return Paid{}, false, nil
 	}
@@ -658,8 +683,9 @@ func (a account) pay(ctx context.Context, tx pgx.Tx, price int64, w Watch) (Paid
 
 // BuySoftware installs a version of a program and pays for it, in one step.
 // The run's account is held while it happens, so two purchases of the same
-// version made at once charge for it once.
-func (s *Store) BuySoftware(ctx context.Context, runID int64, id string, version int, price int64, w Watch) (Purchase, Paid, error) {
+// version made at once charge for it once, and a gift asked for twice at
+// once is given once.
+func (s *Store) BuySoftware(ctx context.Context, runID int64, id string, version int, price Price, w Watch) (Purchase, Paid, error) {
 	out, paid := Bought, Paid{}
 	err := s.tx(ctx, func(tx pgx.Tx) error {
 		a, err := holdAccount(ctx, tx, runID)
@@ -675,12 +701,24 @@ func (s *Store) BuySoftware(ctx context.Context, runID int64, id string, version
 			out = AlreadyOwned
 			return nil
 		}
-		p, ok, err := a.pay(ctx, tx, price, w)
+		gift := false
+		if price.Gift {
+			tag, err := tx.Exec(ctx, "UPDATE run SET gift_taken = true WHERE id = $1 AND NOT gift_taken", runID)
+			if err != nil {
+				return err
+			}
+			gift = tag.RowsAffected() == 1
+		}
+		if gift {
+			price = Price{}
+		}
+		p, ok, err := a.pay(ctx, tx, price.List, price.CleanOff, w)
 		if err != nil || !ok {
 			out = TooDear
 			return err
 		}
 		paid = p
+		paid.Gift = gift
 		_, err = tx.Exec(ctx, `INSERT INTO run_software (run_id, software, version) VALUES ($1, $2, $3)`,
 			runID, id, version)
 		return err
@@ -717,36 +755,36 @@ var (
 )
 
 // BuyCPU puts a processor of the given MHz in the run's gateway and pays for it.
-func (s *Store) BuyCPU(ctx context.Context, runID int64, mhz int, price int64, w Watch) (Purchase, Paid, error) {
+func (s *Store) BuyCPU(ctx context.Context, runID int64, mhz int, price Price, w Watch) (Purchase, Paid, error) {
 	return s.buyPart(ctx, runID, cpuPart, mhz, price, w)
 }
 
 // BuyRAM puts memory of the given MB in the run's gateway and pays for it.
-func (s *Store) BuyRAM(ctx context.Context, runID int64, mb int, price int64, w Watch) (Purchase, Paid, error) {
+func (s *Store) BuyRAM(ctx context.Context, runID int64, mb int, price Price, w Watch) (Purchase, Paid, error) {
 	return s.buyPart(ctx, runID, ramPart, mb, price, w)
 }
 
 // BuyDisk puts a disk of the given MB in the run's gateway, with everything
 // on the old one, and pays for it.
-func (s *Store) BuyDisk(ctx context.Context, runID int64, mb int, price int64, w Watch) (Purchase, Paid, error) {
+func (s *Store) BuyDisk(ctx context.Context, runID int64, mb int, price Price, w Watch) (Purchase, Paid, error) {
 	return s.buyPart(ctx, runID, diskPart, mb, price, w)
 }
 
 // BuyModem puts a modem of the given Mbps in the run's gateway and pays for it.
-func (s *Store) BuyModem(ctx context.Context, runID int64, mbps int, price int64, w Watch) (Purchase, Paid, error) {
+func (s *Store) BuyModem(ctx context.Context, runID int64, mbps int, price Price, w Watch) (Purchase, Paid, error) {
 	return s.buyPart(ctx, runID, modemPart, mbps, price, w)
 }
 
 // BuyNIC puts the given number of network cards in the run's gateway and pays
 // for them.
-func (s *Store) BuyNIC(ctx context.Context, runID int64, cards int, price int64, w Watch) (Purchase, Paid, error) {
+func (s *Store) BuyNIC(ctx context.Context, runID int64, cards int, price Price, w Watch) (Purchase, Paid, error) {
 	return s.buyPart(ctx, runID, nicPart, cards, price, w)
 }
 
 // buyPart replaces a part of the gateway and pays for it, in one step. The
 // gateway is held while it happens, so two purchases made at once are never
 // both charged for one part, and a part is never swapped for one no bigger.
-func (s *Store) buyPart(ctx context.Context, runID int64, part gatewayPart, size int, price int64, w Watch) (Purchase, Paid, error) {
+func (s *Store) buyPart(ctx context.Context, runID int64, part gatewayPart, size int, price Price, w Watch) (Purchase, Paid, error) {
 	out, paid := Bought, Paid{}
 	err := s.tx(ctx, func(tx pgx.Tx) error {
 		var current int
@@ -761,7 +799,7 @@ func (s *Store) buyPart(ctx context.Context, runID int64, part gatewayPart, size
 		if err != nil {
 			return err
 		}
-		p, ok, err := a.pay(ctx, tx, price, w)
+		p, ok, err := a.pay(ctx, tx, price.List, price.CleanOff, w)
 		if err != nil || !ok {
 			out = TooDear
 			return err
@@ -1673,7 +1711,7 @@ func (s *Store) AnotherCopy(ctx context.Context, runID, id, price int64, w Watch
 		if err != nil {
 			return err
 		}
-		p, ok, err := a.pay(ctx, tx, price, w)
+		p, ok, err := a.pay(ctx, tx, price, 0, w)
 		if err != nil || !ok {
 			return err
 		}

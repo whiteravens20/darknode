@@ -331,7 +331,7 @@ func TestAVersionTheGatewayCannotRunLeavesTheOneBeforeIt(t *testing.T) {
 		t.Errorf("the panel is told versions %v of PassBreaker are the one `run` uses, want [1]", got)
 	}
 
-	if _, _, err := env.Store.BuyRAM(ctx, run.ID, 8192, 0, watch); err != nil {
+	if _, _, err := env.Store.BuyRAM(ctx, run.ID, 8192, store.Price{}, watch); err != nil {
 		t.Fatal(err)
 	}
 	if out := say(t, env, p, ctx, "run pass_breaker"); !strings.Contains(out, "PassBreaker v2 running") {

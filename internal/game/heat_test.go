@@ -6,6 +6,8 @@ import (
 	"context"
 	"strings"
 	"testing"
+
+	"github.com/whiteravens20/darknode/internal/store"
 )
 
 // holding sets what the run's own account holds, clean and dirty.
@@ -81,7 +83,7 @@ func TestDirtyMoneyPastTheLimitIsFined(t *testing.T) {
 
 	// However much was spent, the fine is no more than an investigation's.
 	holding(t, env, p, 0, 100000)
-	_, paid, err := env.Store.BuySoftware(ctx, mustRun(t, env, p.AccountID).ID, "informant", 2, 70000, watch)
+	_, paid, err := env.Store.BuySoftware(ctx, mustRun(t, env, p.AccountID).ID, "informant", 2, store.Price{List: 70000}, watch)
 	if err != nil || paid.Fine != FineCap {
 		t.Errorf("$70,000 spent dirty at once is fined $%d (%v), want $%d", paid.Fine, err, int64(FineCap))
 	}
