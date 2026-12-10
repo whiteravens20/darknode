@@ -78,9 +78,21 @@ function ProgramRow({ item, onCommand }: { item: ShopItem; onCommand: Command })
                   <span className="min-w-0 flex-1 basis-48 text-neutral-400">{v.about}</span>{' '}
                   <span className="ml-auto flex flex-wrap items-center justify-end gap-2">
                     <AskFirst
-                      label={`Buy v${v.version} for ${dollars(v.price)}`}
-                      question={`Spend ${dollars(v.price)} on ${item.name} v${v.version}?`}
-                      confirm="Buy"
+                      label={
+                        v.free
+                          ? `Take v${v.version} free`
+                          : v.clean
+                            ? `Buy v${v.version} for ${dollars(v.price)}, ${dollars(v.clean)} clean`
+                            : `Buy v${v.version} for ${dollars(v.price)}`
+                      }
+                      question={
+                        v.free
+                          ? `Take ${item.name} v${v.version} as the universities' one gift?`
+                          : v.clean
+                            ? `Spend ${dollars(v.price)} on ${item.name} v${v.version}, or ${dollars(v.clean)} paid clean?`
+                            : `Spend ${dollars(v.price)} on ${item.name} v${v.version}?`
+                      }
+                      confirm={v.free ? 'Take it' : 'Buy'}
                       keep="Not now"
                       tone="ok"
                       onConfirm={() => onCommand(`shop buy ${item.id} ${v.version}`)}

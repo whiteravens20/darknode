@@ -378,11 +378,11 @@ export interface RunState {
    * cards by how many.
    */
   upgrades: {
-    cpu: { size: number; price: number }[];
-    ram: { size: number; price: number }[];
-    disk: { size: number; price: number }[];
-    modem: { size: number; price: number }[];
-    nic: { size: number; price: number }[];
+    cpu: Part[];
+    ram: Part[];
+    disk: Part[];
+    modem: Part[];
+    nic: Part[];
   };
   /** gateway_at is where the run's gateway stands on the world map. */
   gateway_at: { x: number; y: number };
@@ -401,6 +401,17 @@ export interface RunState {
   factions: Faction[];
   /** faction_kept is how many offers on the board the hostile factions keep from the run. */
   faction_kept: number;
+}
+
+/**
+ * Part is a model of a part the shop sells, at what it costs the run: price,
+ * or clean paid in clean money alone when the factions take something off
+ * that.
+ */
+export interface Part {
+  size: number;
+  price: number;
+  clean?: number;
 }
 
 /**
@@ -528,8 +539,13 @@ export interface ShopItem {
    * program with nothing to tell its versions apart.
    */
   owned_about: string;
-  /** for_sale are the newer versions, each with its price and what sets it apart. */
-  for_sale: { version: number; price: number; about: string }[];
+  /**
+   * for_sale are the newer versions, each with what it costs the run and what
+   * sets it apart: price, or clean paid in clean money alone when the factions
+   * take something off that, or nothing at all when free — the universities'
+   * one gift to an ally.
+   */
+  for_sale: { version: number; price: number; clean?: number; free?: boolean; about: string }[];
 }
 
 /** CommandInfo is how a command is written and what it needs, for the terminal's hints. */

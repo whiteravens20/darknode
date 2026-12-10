@@ -134,7 +134,12 @@ function Upgrades({ run, onCommand }: { run: RunState; onCommand: Command }) {
                 key={p.size}
                 size={k.size(p.size)}
                 price={dollars(p.price)}
-                question={`Spend ${dollars(p.price)} on ${k.thing(p.size)}?`}
+                clean={p.clean ? dollars(p.clean) : undefined}
+                question={
+                  p.clean
+                    ? `Spend ${dollars(p.price)} on ${k.thing(p.size)}, or ${dollars(p.clean)} paid clean?`
+                    : `Spend ${dollars(p.price)} on ${k.thing(p.size)}?`
+                }
                 onBuy={() => onCommand(`shop buy ${k.word} ${k.typed(p.size)}`)}
               />
             ))}
@@ -147,17 +152,21 @@ function Upgrades({ run, onCommand }: { run: RunState; onCommand: Command }) {
 
 /**
  * UpgradeRow is one part the shop sells, in a row of the same columns as the
- * others: what it is, what it costs, and Buy on the right. Buying asks first,
- * on a line of its own under the row, so that nothing in the columns moves.
+ * others: what it is, what it costs — and under that what it costs paid
+ * clean, when the factions take something off — and Buy on the right. Buying
+ * asks first, on a line of its own under the row, so that nothing in the
+ * columns moves.
  */
 function UpgradeRow({
   size,
   price,
+  clean,
   question,
   onBuy,
 }: {
   size: string;
   price: string;
+  clean?: string | undefined;
   question: string;
   onBuy: () => void;
 }) {
@@ -165,7 +174,10 @@ function UpgradeRow({
   return (
     <li className="grid grid-cols-[minmax(0,1fr)_6rem_auto] items-center gap-x-3 py-1.5">
       <span className="text-neutral-100">{size}</span>
-      <span className="text-right text-neutral-400">{price}</span>
+      <span className="text-right text-neutral-400">
+        {price}
+        {clean && <span className="block text-[11px] text-emerald-400/80">{clean} clean</span>}
+      </span>
       {/* While it asks, the button keeps its place, unseen, so the columns stay. */}
       <span className={`flex justify-end ${asking ? 'invisible' : ''}`}>
         <PanelButton name={`Buy ${size} for ${price}…`} onClick={() => setAsking(true)}>
