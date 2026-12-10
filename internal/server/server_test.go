@@ -21,6 +21,7 @@ import (
 	"github.com/whiteravens20/darknode/internal/auth"
 	"github.com/whiteravens20/darknode/internal/config"
 	"github.com/whiteravens20/darknode/internal/game"
+	"github.com/whiteravens20/darknode/internal/legal"
 	"github.com/whiteravens20/darknode/internal/server"
 	"github.com/whiteravens20/darknode/internal/store"
 	"github.com/whiteravens20/darknode/internal/store/storetest"
@@ -384,6 +385,25 @@ func TestSecurityHeadersAndHealth(t *testing.T) {
 		if got := resp.Header.Get(header); !strings.Contains(got, want) {
 			t.Errorf("%s = %q, want it to contain %q", header, got, want)
 		}
+	}
+}
+
+// TestTheConfigNamesTheVersionAndTheSource: the start page shows the version
+// running and links to its source, which a fork points at its own repository.
+func TestTheConfigNamesTheVersionAndTheSource(t *testing.T) {
+	ts := newTestServer(t)
+	status, out := ts.do(http.MethodGet, "/api/config", "")
+	if status != http.StatusOK {
+		t.Fatalf("config: %d %v", status, out)
+	}
+	if out["version"] != "test" {
+		t.Errorf("version = %v, want the one the server was built with", out["version"])
+	}
+	if out["source"] != legal.SourceURL {
+		t.Errorf("source = %v, want %q", out["source"], legal.SourceURL)
+	}
+	if out["registration"] != "open" {
+		t.Errorf("registration = %v, want open", out["registration"])
 	}
 }
 

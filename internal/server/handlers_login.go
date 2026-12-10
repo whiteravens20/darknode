@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/whiteravens20/darknode/internal/auth"
+	"github.com/whiteravens20/darknode/internal/legal"
 	"github.com/whiteravens20/darknode/internal/store"
 )
 
@@ -235,11 +236,14 @@ func (s *Server) sessionInfo(w http.ResponseWriter, r *http.Request, sc sessionC
 	writeJSON(w, http.StatusOK, map[string]string{"username": sc.player.Username})
 }
 
-// handleConfig tells the client what this instance allows, before sign-in.
+// handleConfig tells the client what this instance allows, before sign-in,
+// and what the start page names under it: the version running and where its
+// source can be had.
 func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"registration": string(s.Config.Registration),
 		"version":      s.Version,
+		"source":       legal.SourceURL,
 	})
 }
 
