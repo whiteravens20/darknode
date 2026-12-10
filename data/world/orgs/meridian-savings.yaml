@@ -87,6 +87,8 @@ servers:
       - name: Lena Hart
         role: head of audit
         home: /home/lhart
+        personality: paranoid
+        weak: [overworked]
         evidence:
           - name: audit-q3-first.doc
             size_mb: 2
@@ -94,7 +96,11 @@ servers:
               The third-quarter audit as it was first written, with the finding
               that was later taken out, and a note in her hand beside it:
               leave this out.
-      - { name: Paul Osei, role: network administrator, home: /home/posei }
+      - name: Paul Osei
+        role: network administrator
+        home: /home/posei
+        personality: cautious
+        weak: [new]
 
   # The branch terminal: the weak point of a bank that is otherwise hard, and
   # the first machine a new agent can really take. A bank notices quickly,
@@ -158,10 +164,16 @@ servers:
       - name: Edwin Marr
         role: branch manager
         home: /home/emarr
+        personality: cautious
+        weak: [overworked]
         evidence:
           - name: cash-count.xls
             size_mb: 1
             content: |
               Tuesday's cash count, short by four thousand, initialled E.M. at
               the foot of every page and never sent on to head office.
-      - { name: Tilda Vale, role: cashier, home: /home/tvale }
+      - name: Tilda Vale
+        role: cashier
+        home: /home/tvale
+        personality: gullible
+        weak: [curious, overworked]

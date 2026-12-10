@@ -43,11 +43,22 @@ servers:
           so that nothing changed by hand survives the night. Archive server:
           City Police, Archive.
         reveals: [city-police-archive]
+      - path: /home/wprisk/desk-log.txt
+        size_mb: 1
+        content: |
+          Desk log. Anyone ringing for a password gets their name taken and
+          the call reported, as standing orders say.
       - path: /home/okafor/shift.txt
         size_mb: 1
         content: |
           Desk, nights this week. Two corrections came in with court orders;
           both entered, both signed off by the sergeant.
+    people:
+      - name: Walt Prisk
+        role: desk sergeant
+        home: /home/wprisk
+        personality: paranoid
+        weak: [talkative]
     criminal:
       file: /records/criminal.db
       backup: { server: city-police-archive, file: /backup/criminal.db }

@@ -88,10 +88,16 @@ servers:
       - name: Ruth Okon
         role: senior clerk
         home: /home/rokon
+        personality: cautious
+        weak: [trusts_it, overworked]
         evidence:
           - name: pensions.csv
             size_mb: 1
             content: |
               Eleven pensions still paid to people the register says are dead,
               every one of them into an account in Ruth Okon's name.
-      - { name: Simon Dale, role: registrar, home: /home/sdale }
+      - name: Simon Dale
+        role: registrar
+        home: /home/sdale
+        personality: gullible
+        weak: [trusts_it]

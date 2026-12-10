@@ -113,6 +113,27 @@ servers:
           "On the timing of route reconstruction", Okonkwo and Vance. Shows
           that a reconstruction slows down in proportion to how little each
           intermediate operator is obliged to retain.
+      - path: /home/amoss/lectures.txt
+        size_mb: 1
+        content: |
+          CS-340, week nine: routing, and why nobody reads the security
+          notices the department sends round.
+      - path: /home/hbell/rota.txt
+        size_mb: 1
+        content: |
+          Lab rota. Passwords reset on request, by phone, for anyone who
+          sounds like they work here.
+    people:
+      - name: Anika Moss
+        role: lecturer in networks
+        home: /home/amoss
+        personality: gullible
+        weak: [curious, new]
+      - name: Hugo Bell
+        role: lab technician
+        home: /home/hbell
+        personality: cautious
+        weak: [trusts_it, talkative]
 
   # A machine nobody watches closely, on a network that keeps its logs for a
   # term and then loses them: a route through here costs a trace real time.

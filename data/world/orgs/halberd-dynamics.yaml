@@ -79,6 +79,8 @@ servers:
       - name: Mara Quist
         role: head of the Kestrel programme
         home: /home/mquist
+        personality: cautious
+        weak: [overworked, talkative]
         evidence:
           - name: kestrel-offer.eml
             size_mb: 1
@@ -88,6 +90,8 @@ servers:
       - name: Dan Rusk
         role: security officer
         home: /home/drusk
+        personality: paranoid
+        weak: [talkative]
         evidence:
           - name: night-access.csv
             size_mb: 1

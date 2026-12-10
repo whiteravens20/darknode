@@ -344,3 +344,25 @@ func TestTheShippedTranscriptsAreEasyWork(t *testing.T) {
 		t.Errorf("%d transcripts shipped, %d to raise and %d to bring down", kept, raised, lowered)
 	}
 }
+
+// TestEveryShippedPersonCanBeWorkedOn: in the world that ships, everybody
+// the servers name has a personality and weak points for social engineering
+// to lean its draws on.
+func TestEveryShippedPersonCanBeWorkedOn(t *testing.T) {
+	w, err := world.Load(os.DirFS("../../data/world"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	people := 0
+	for _, s := range w.Servers {
+		for _, p := range s.People {
+			people++
+			if p.Personality == "" {
+				t.Errorf("%s on %s cannot be worked on", p.Name, s.ID)
+			}
+		}
+	}
+	if people < 11 {
+		t.Errorf("the world ships %d people", people)
+	}
+}
