@@ -87,7 +87,9 @@ servers:
           cuts you off. `tools` lists your
           programs and `run <program>` sets one to work. The password layer is
           what gives you root, and root is what lets you read, copy, change,
-          plant and destroy.
+          plant and destroy. Without it you are a guest: you read what a
+          server publishes under /pub, and on a public service what it keeps
+          open, and change nothing.
 
           A program that breaks a layer reaches only so far: its first version
           works on servers up to security four, the second up to seven, the
@@ -334,12 +336,12 @@ servers:
 
           A university keeps its students' transcripts, one record each, with
           a mark from A to F for every course and their average worked out
-          under them; its records file lists who is where. A contract names
-          the student and the average the client wants: at least so much for
-          one of their own, at most so much for a rival.
-          `edit <transcript> <course>=<mark>` changes a mark, with root, and
-          the average follows. Every mark changed is a line in the log, so
-          change no more than you need.
+          under them; its list of students under /pub, open to anybody
+          connected, says who is where. A contract names the student and the
+          average the client wants: at least so much for one of their own, at
+          most so much for a rival. `edit <transcript> <course>=<mark>`
+          changes a mark, with root, and the average follows. Every mark
+          changed is a line in the log, so change no more than you need.
 
           Harder work asks for a name you have earned, and pays for it. A
           contract with a deadline counts it in the time you spend playing, not
