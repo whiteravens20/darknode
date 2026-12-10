@@ -17,7 +17,8 @@ import (
 
 // factionWorld is the test world with factions: Fort Holdings and the Home
 // Bank are corporations; the Social Register, the City Police and a
-// government office the government's; and a college the universities'.
+// government office the government's; and a college the universities'. The
+// shop sells processors and memory, and a second Decrypter.
 func factionWorld(t *testing.T) *world.World {
 	t.Helper()
 	files := testCatalogue()
@@ -28,6 +29,22 @@ func factionWorld(t *testing.T) *world.World {
 		files[file].Data = []byte(data[:end] + "\nfaction: " + faction + data[end:])
 	}
 	files["orgs/police.yaml"] = &fstest.MapFile{Data: []byte(cityPolice)}
+	files["hardware.yaml"] = &fstest.MapFile{Data: []byte(`
+cpu:
+  - { mhz: 3000, price: 4000 }
+  - { mhz: 4000, price: 9000 }
+ram:
+  - { mb: 8192, price: 6000 }
+`)}
+	const decrypterV1 = "    versions: [{ version: 1, price: 3000, size_mb: 3, cpu_mhz: 3000, ram_mb: 8192 }]\n"
+	sw := string(files["software.yaml"].Data)
+	if !strings.Contains(sw, decrypterV1) {
+		t.Fatal("the test world's Decrypter is not where the faction world looks for it")
+	}
+	files["software.yaml"].Data = []byte(strings.Replace(sw, decrypterV1, `    versions:
+      - { version: 1, price: 3000, size_mb: 3, cpu_mhz: 3000, ram_mb: 8192 }
+      - { version: 2, price: 6000, size_mb: 3, cpu_mhz: 3000, ram_mb: 8192, gives: a second version }
+`, 1))
 	files["orgs/office.yaml"] = &fstest.MapFile{Data: []byte(`
 id: office
 name: Test Office
@@ -376,4 +393,139 @@ func TestAHostileGovernmentTracesFasterAndLooksSooner(t *testing.T) {
 			t.Errorf("run %d is looked into after %d, want %d", i, got, want)
 		}
 	}
+}
+
+// TestTheFactionsSetThePrices: hostile corporations make the shop dearer by
+// a tenth, rounded up, whatever pays; friendly and allied ones take a tenth
+// and a fifth off what is paid clean; friendly and allied universities take
+// a fifth off their research paid clean, the better of the two discounts
+// counting; and an ally of the universities is given one research program,
+// once.
+func TestTheFactionsSetThePrices(t *testing.T) {
+	for _, c := range []struct {
+		name                string
+		corporate, academic int
+		taken, research     bool
+		list                int64
+		want                store.Price
+		clean               int64
+	}{
+		{"neutral", 0, 0, false, false, 3000, store.Price{List: 3000}, 0},
+		{"friendly corporations", 21, 0, false, false, 3000, store.Price{List: 3000, CleanOff: 10}, 2700},
+		{"allied corporations", 51, 0, false, false, 3000, store.Price{List: 3000, CleanOff: 20}, 2400},
+		{"hostile corporations", -21, 0, false, false, 3001, store.Price{List: 3302}, 0},
+		{"friendly universities, research", 0, 21, false, true, 3000, store.Price{List: 3000, CleanOff: 20}, 2400},
+		{"friendly universities, not research", 0, 21, false, false, 3000, store.Price{List: 3000}, 0},
+		{"friendly with both, research", 21, 21, false, true, 3000, store.Price{List: 3000, CleanOff: 20}, 2400},
+		{"allied universities, research", 0, 51, false, true, 3000, store.Price{List: 3000, CleanOff: 20, Gift: true}, 2400},
+		{"allied universities, the gift taken", 0, 51, true, true, 3000, store.Price{List: 3000, CleanOff: 20}, 2400},
+		{"hostile corporations, friendly universities, research", -21, 21, false, true, 3000, store.Price{List: 3300, CleanOff: 20}, 2640},
+	} {
+		run := &store.Run{Factions: map[string]int{"CORPORATE": c.corporate, "ACADEMIC": c.academic}, GiftTaken: c.taken}
+		got := priceOf(run, c.list, c.research)
+		if got.Price != c.want || got.Clean != c.clean {
+			t.Errorf("%s: %+v, clean %d, want %+v, clean %d", c.name, got.Price, got.Clean, c.want, c.clean)
+		}
+	}
+}
+
+// TestAnAllyOfTheUniversitiesIsGivenResearch: the shop lists the next
+// research program free for an ally of the universities and gives it, once;
+// after that the research is a fifth cheaper paid clean, and the shop and
+// the panel say so.
+func TestAnAllyOfTheUniversitiesIsGivenResearch(t *testing.T) {
+	env, _, accounts := engineEnvIn(t, factionWorld(t), "agent")
+	ctx := context.Background()
+	p := Player{AccountID: accounts[0], Username: "agent"}
+	favour(t, env, p.AccountID, store.Repute{Factions: map[string]int{"ACADEMIC": 55}})
+	holding(t, env, p, 10000, 0)
+
+	out := say(t, env, p, ctx, "shop")
+	if !strings.Contains(out, "v1 free, a gift") || !strings.Contains(out, "Free: the universities give an ally one research program, once.") {
+		t.Errorf("the shop before the gift:\n%s", out)
+	}
+	if out := say(t, env, p, ctx, "shop buy decrypter"); !strings.Contains(out,
+		"Decrypter v1 installed, free: the universities give an ally one research program, once. $10,000 left.") {
+		t.Errorf("taking the gift:\n%s", out)
+	}
+	if !mustRun(t, env, p.AccountID).GiftTaken {
+		t.Error("the run has not had the gift")
+	}
+	if v := shopItem(t, env, p, "decrypter"); len(v.ForSale) != 1 || v.ForSale[0] != (PriceView{
+		Version: 2, Price: 6000, Clean: 4800, About: "a second version · needs a 3.0 GHz processor and 8 GB of memory",
+	}) {
+		t.Errorf("the panel sells the second Decrypter as %+v", v.ForSale)
+	}
+	if out := say(t, env, p, ctx, "shop"); !strings.Contains(out, "v2 $6,000 ($4,800 clean)") || !strings.Contains(out, "20% off paid clean: Academic is allied.") ||
+		strings.Contains(out, "gift") {
+		t.Errorf("the shop after the gift:\n%s", out)
+	}
+	out = say(t, env, p, ctx, "shop buy decrypter")
+	if !strings.Contains(out, "Decrypter v2 installed. $5,200 left.") || !strings.Contains(out, "20% off paid clean: Academic is allied.") {
+		t.Errorf("buying the second Decrypter:\n%s", out)
+	}
+}
+
+// TestFriendlyCorporationsDiscountCleanMoneyAlone: what clean money pays for
+// is a tenth cheaper with friendly corporations; dirty money pays the list
+// price for the rest.
+func TestFriendlyCorporationsDiscountCleanMoneyAlone(t *testing.T) {
+	env, _, accounts := engineEnvIn(t, factionWorld(t), "agent")
+	ctx := context.Background()
+	p := Player{AccountID: accounts[0], Username: "agent"}
+	favour(t, env, p.AccountID, store.Repute{Factions: map[string]int{"CORPORATE": 30}})
+	holding(t, env, p, 1000, 10000)
+
+	out := say(t, env, p, ctx, "shop buy pass_breaker")
+	if !strings.Contains(out, "PassBreaker v2 installed.") || !strings.Contains(out, "10% off paid clean: Corporate is friendly.") {
+		t.Errorf("buying with both:\n%s", out)
+	}
+	if own := ownAccount(mustRun(t, env, p.AccountID)); own.Clean != 0 || own.Dirty != 10000-1889 {
+		t.Errorf("after paying $1,000 clean for $1,111 of the price and the rest dirty, the account holds %+v", own)
+	}
+	// With no clean money nothing is taken off, and nothing is said of it.
+	out = say(t, env, p, ctx, "shop buy informant")
+	if !strings.Contains(out, "Informant v1 installed.") || strings.Contains(out, "off paid clean") {
+		t.Errorf("buying with dirty money alone:\n%s", out)
+	}
+	if own := ownAccount(mustRun(t, env, p.AccountID)); own.Dirty != 10000-1889-2500 {
+		t.Errorf("after paying $2,500 dirty the account holds %+v", own)
+	}
+}
+
+// TestHostileCorporationsMakeTheShopDearer: with the corporations hostile a
+// part costs a tenth more, whatever pays, and the shop says why.
+func TestHostileCorporationsMakeTheShopDearer(t *testing.T) {
+	env, _, accounts := engineEnvIn(t, factionWorld(t), "agent")
+	ctx := context.Background()
+	p := Player{AccountID: accounts[0], Username: "agent"}
+	favour(t, env, p.AccountID, store.Repute{Factions: map[string]int{"CORPORATE": -30}})
+	holding(t, env, p, 4399, 0)
+
+	if out := say(t, env, p, ctx, "shop buy cpu"); !strings.Contains(out, "A 3.0 GHz processor costs $4,400 and you have $4,399.") {
+		t.Errorf("short of the dearer price:\n%s", out)
+	}
+	if out := say(t, env, p, ctx, "shop"); !strings.Contains(out, "3.0 GHz $4,400") || !strings.Contains(out, "10% more: Corporate is hostile to you.") {
+		t.Errorf("the shop with the corporations hostile:\n%s", out)
+	}
+	if v := env.upgradeViews(mustRun(t, env, p.AccountID)).CPU; len(v) == 0 || v[0] != (PartView{Size: 3000, Price: 4400}) {
+		t.Errorf("the panel sells processors as %+v", v)
+	}
+	holding(t, env, p, 4400, 0)
+	out := say(t, env, p, ctx, "shop buy cpu")
+	if !strings.Contains(out, "A 3.0 GHz processor is in your gateway. $0 left.") || !strings.Contains(out, "10% more: Corporate is hostile to you.") {
+		t.Errorf("buying at the dearer price:\n%s", out)
+	}
+}
+
+// shopItem is a program as the panel's shop shows it to the player.
+func shopItem(t *testing.T, env *Env, p Player, id string) ShopItemView {
+	t.Helper()
+	for _, v := range env.shopViews(mustRun(t, env, p.AccountID)) {
+		if v.ID == id {
+			return v
+		}
+	}
+	t.Fatalf("the shop does not sell %s", id)
+	return ShopItemView{}
 }

@@ -136,6 +136,86 @@ func stateStart(run *store.Run, s *world.Server, start int64) int64 {
 	return start
 }
 
+// What the factions do to the shop's prices, in percent: friendly or allied
+// corporations take something off what is paid in clean money, hostile ones
+// add to the whole price, and friendly or allied universities take something
+// off their research paid clean — the better of the two discounts counts.
+const (
+	CorporateFriendlyOff = 10
+	CorporateAlliedOff   = 20
+	CorporateHostileMore = 10
+	AcademicOff          = 20
+)
+
+// researchPrograms are the programs the universities count as their research.
+var researchPrograms = map[string]bool{decrypter: true, probeTool: true}
+
+// priced is a price as the factions make it.
+type priced struct {
+	store.Price
+	// Clean is what it comes to paid in clean money alone, when a discount
+	// makes that less than the list price; 0 otherwise.
+	Clean int64
+	// Why says what the factions did to it, a phrase for each.
+	Why []string
+}
+
+// priceOf is what something the shop sells costs the run, from the
+// catalogue's price: dearer when the corporations are hostile to the agent,
+// cheaper paid in clean money when they are friendly or allied, and for the
+// universities' research, cheaper paid clean when the universities are
+// friendly or allied — whichever discount takes more off. An ally of the
+// universities is given one research program, once a run.
+func priceOf(run *store.Run, list int64, research bool) priced {
+	p := priced{Price: store.Price{List: list}}
+	switch relationOf(viewOf(run, world.FactionCorporate)) {
+	case hostile:
+		p.List = (list*(100+CorporateHostileMore) + 99) / 100
+		p.Why = append(p.Why, fmt.Sprintf("%d%% more: Corporate is hostile to you", CorporateHostileMore))
+	case friendly:
+		p.CleanOff = CorporateFriendlyOff
+	case allied:
+		p.CleanOff = CorporateAlliedOff
+	}
+	by := world.FactionCorporate
+	if academic := relationOf(viewOf(run, world.FactionAcademic)); research && (academic == friendly || academic == allied) {
+		if AcademicOff > p.CleanOff {
+			p.CleanOff, by = AcademicOff, world.FactionAcademic
+		}
+		if academic == allied && !run.GiftTaken {
+			p.Gift = true
+			p.Why = append(p.Why, "free: the universities give an ally one research program, once")
+		}
+	}
+	if p.CleanOff > 0 {
+		p.Clean = p.List * int64(100-p.CleanOff) / 100
+		p.Why = append(p.Why, fmt.Sprintf("%d%% off paid clean: %s is %s", p.CleanOff, factionNames[by], relationOf(viewOf(run, by))))
+	}
+	return p
+}
+
+// text is the price as a sentence says it.
+func (p priced) text() string {
+	switch {
+	case p.Gift:
+		return "nothing, as the universities' gift"
+	case p.Clean > 0:
+		return fmt.Sprintf("$%s, or $%s paid clean", money(p.List), money(p.Clean))
+	}
+	return "$" + money(p.List)
+}
+
+// short is the price as the shop's table writes it.
+func (p priced) short() string {
+	switch {
+	case p.Gift:
+		return "free, a gift"
+	case p.Clean > 0:
+		return fmt.Sprintf("$%s ($%s clean)", money(p.List), money(p.Clean))
+	}
+	return "$" + money(p.List)
+}
+
 // hostileTo is the factions hostile to the run, in the order the game names
 // them.
 func hostileTo(run *store.Run) []world.Faction {

@@ -25,10 +25,22 @@ func (e *Env) shop(ctx context.Context, c cmd) (Result, error) {
 	// Each version for sale has a line of its own, with what sets it apart:
 	// the reason to buy it.
 	var rows [][]string
+	why := map[string]bool{}
+	var reasons []string
+	note := func(p priced) {
+		for _, w := range p.Why {
+			if !why[w] {
+				why[w] = true
+				reasons = append(reasons, w)
+			}
+		}
+	}
 	for _, item := range e.shopViews(c.run) {
 		var sale []string
 		for _, v := range item.ForSale {
-			text := fmt.Sprintf("v%d $%s", v.Version, money(v.Price))
+			p := priceOf(c.run, int64(e.listPrice(item.ID, v.Version)), researchPrograms[item.ID])
+			note(p)
+			text := fmt.Sprintf("v%d %s", v.Version, p.short())
 			if v.About != "" {
 				text += ": " + v.About
 			}
@@ -53,8 +65,13 @@ func (e *Env) shop(ctx context.Context, c cmd) (Result, error) {
 			continue
 		}
 		var sale []string
-		for _, p := range h.offers(e.World, c.run) {
-			sale = append(sale, fmt.Sprintf("%s $%s", h.size(p.Size), money(p.Price)))
+		for _, part := range h.parts(e.World) {
+			if part.Size <= h.has(c.run.Gateway) {
+				continue
+			}
+			p := priceOf(c.run, int64(part.Price), false)
+			note(p)
+			sale = append(sale, fmt.Sprintf("%s %s", h.size(part.Size), p.short()))
 		}
 		if len(sale) == 0 {
 			sale = []string{h.nothing}
@@ -64,6 +81,9 @@ func (e *Env) shop(ctx context.Context, c cmd) (Result, error) {
 	if len(hardware) > 0 {
 		out.Lines = append(out.Lines, Line{Text: ""})
 		out.Lines = append(out.Lines, tableLines([]string{"HARDWARE", "YOURS", "FOR SALE"}, KindHead, hardware)...)
+	}
+	for _, w := range reasons {
+		out.Lines = append(out.Lines, Line{Text: "  " + strings.ToUpper(w[:1]) + w[1:] + ".", Kind: KindDim})
 	}
 	own := ownAccount(c.run)
 	have := dollars(own.Clean) + " clean"
@@ -162,12 +182,13 @@ var hardwareSold = []hardwareKind{
 }
 
 // offers are the models of a part bigger than the gateway's own, smallest
-// first.
+// first, at what they cost the run.
 func (h hardwareKind) offers(w *world.World, run *store.Run) []PartView {
 	out := []PartView{}
 	for _, p := range h.parts(w) {
 		if p.Size > h.has(run.Gateway) {
-			out = append(out, PartView{Size: p.Size, Price: int64(p.Price)})
+			price := priceOf(run, int64(p.Price), false)
+			out = append(out, PartView{Size: p.Size, Price: price.List, Clean: price.Clean})
 		}
 	}
 	return out
@@ -221,7 +242,8 @@ func (e *Env) shopBuy(ctx context.Context, c cmd) (Result, error) {
 		return noRoom(fmt.Sprintf("%s v%d", sw.Name, version), v.SizeMB, free), nil
 	}
 
-	got, paid, err := e.Store.BuySoftware(ctx, c.run.ID, sw.ID, version, store.Price{List: int64(v.Price)}, watch)
+	price := priceOf(c.run, int64(v.Price), researchPrograms[sw.ID])
+	got, paid, err := e.Store.BuySoftware(ctx, c.run.ID, sw.ID, version, price.Price, watch)
 	switch {
 	case err != nil:
 		return Result{}, err
@@ -229,12 +251,44 @@ func (e *Env) shopBuy(ctx context.Context, c cmd) (Result, error) {
 		return errorResult(fmt.Sprintf("You already have %s v%d.", sw.Name, version)), nil
 	case got == store.TooDear:
 		own := ownAccount(c.run)
-		return errorResult(fmt.Sprintf("%s v%d costs $%s and you have %s.",
-			sw.Name, version, money(int64(v.Price)), holdings(own.Clean, own.Dirty))), nil
+		return errorResult(fmt.Sprintf("%s v%d costs %s and you have %s.",
+			sw.Name, version, price.text(), holdings(own.Clean, own.Dirty))), nil
 	}
-	return Result{Changed: true, Lines: append([]Line{
-		{Text: fmt.Sprintf("%s v%d installed. %s left.", sw.Name, version, holdings(paid.LeftClean, paid.LeftDirty)), Kind: KindOK},
-	}, paidLines(paid)...)}, nil
+	installed := fmt.Sprintf("%s v%d installed.", sw.Name, version)
+	if paid.Gift {
+		installed = fmt.Sprintf("%s v%d installed, free: the universities give an ally one research program, once.", sw.Name, version)
+	}
+	return Result{Changed: true, Lines: append(append([]Line{
+		{Text: fmt.Sprintf("%s %s left.", installed, holdings(paid.LeftClean, paid.LeftDirty)), Kind: KindOK},
+	}, paidLines(paid)...), priceLines(price, paid)...)}, nil
+}
+
+// priceLines say what the factions did to a price paid, when they did
+// something to the part that was paid: a discount on the clean money, a
+// surcharge on the whole.
+func priceLines(price priced, paid store.Paid) []Line {
+	if paid.Gift {
+		return nil
+	}
+	var out []Line
+	for _, w := range price.Why {
+		if strings.Contains(w, "paid clean") && paid.Clean == 0 {
+			continue // nothing was paid clean, so nothing was taken off
+		}
+		out = append(out, Line{Text: "  " + strings.ToUpper(w[:1]) + w[1:] + ".", Kind: KindDim})
+	}
+	return out
+}
+
+// listPrice is the catalogue's price of a version of a program, 0 for one it
+// does not have.
+func (e *Env) listPrice(id string, version int) int {
+	if sw, ok := e.World.SoftwareByID(id); ok {
+		if v, ok := sw.Version(version); ok {
+			return v.Price
+		}
+	}
+	return 0
 }
 
 // buyHardware puts a bigger part in the gateway: the model asked for, or
@@ -268,7 +322,8 @@ func (e *Env) buyHardware(ctx context.Context, c cmd, h hardwareKind) (Result, e
 		}
 	}
 
-	got, paid, err := h.buy(e.Store, ctx, c.run.ID, want.Size, store.Price{List: int64(want.Price)}, watch)
+	price := priceOf(c.run, int64(want.Price), false)
+	got, paid, err := h.buy(e.Store, ctx, c.run.ID, want.Size, price.Price, watch)
 	switch {
 	case err != nil:
 		return Result{}, err
@@ -276,13 +331,13 @@ func (e *Env) buyHardware(ctx context.Context, c cmd, h hardwareKind) (Result, e
 		return errorResult(fmt.Sprintf(h.already, h.size(want.Size))), nil
 	case got == store.TooDear:
 		own := ownAccount(c.run)
-		return errorResult(fmt.Sprintf("%s costs $%s and you have %s.",
-			h.thing(want.Size), money(int64(want.Price)), holdings(own.Clean, own.Dirty))), nil
+		return errorResult(fmt.Sprintf("%s costs %s and you have %s.",
+			h.thing(want.Size), price.text(), holdings(own.Clean, own.Dirty))), nil
 	}
-	lines := append([]Line{{
+	lines := append(append([]Line{{
 		Text: fmt.Sprintf("%s is in your gateway. %s left.", h.thing(want.Size), holdings(paid.LeftClean, paid.LeftDirty)),
 		Kind: KindOK,
-	}}, paidLines(paid)...)
+	}}, paidLines(paid)...), priceLines(price, paid)...)
 	if live, err := e.live(); err == nil && h.keptByConnection && live.Connection(c.p.AccountID) != nil {
 		lines = append(lines, Line{
 			Text: "  The connection you are on keeps the old one; the next sets its pace with this.",
@@ -292,10 +347,13 @@ func (e *Env) buyHardware(ctx context.Context, c cmd, h hardwareKind) (Result, e
 	return Result{Changed: true, Lines: lines}, nil
 }
 
-// PartView is a model of a part the shop sells, bigger than the gateway's own.
+// PartView is a model of a part the shop sells, bigger than the gateway's
+// own, at what it costs the run: Price, or Clean paid in clean money alone
+// when the factions take something off that.
 type PartView struct {
 	Size  int   `json:"size"`
 	Price int64 `json:"price"`
+	Clean int64 `json:"clean,omitempty"`
 }
 
 // UpgradesView are the parts the shop sells that are bigger than the
@@ -334,11 +392,15 @@ type ShopItemView struct {
 	ForSale []PriceView `json:"for_sale"`
 }
 
-// PriceView is one version of a program, what it costs and what sets it
-// apart.
+// PriceView is one version of a program, what it costs the run and what
+// sets it apart: Price, or Clean paid in clean money alone when the factions
+// take something off that, or nothing at all when Free — the universities'
+// gift to an ally.
 type PriceView struct {
 	Version int    `json:"version"`
 	Price   int64  `json:"price"`
+	Clean   int64  `json:"clean,omitempty"`
+	Free    bool   `json:"free,omitempty"`
 	About   string `json:"about"`
 }
 
@@ -385,7 +447,10 @@ func (e *Env) shopViews(run *store.Run) []ShopItemView {
 				item.OwnedAbout = versionAbout(sw, v)
 			}
 			if v.Version > item.Owned {
-				item.ForSale = append(item.ForSale, PriceView{Version: v.Version, Price: int64(v.Price), About: versionAbout(sw, v)})
+				price := priceOf(run, int64(v.Price), researchPrograms[sw.ID])
+				item.ForSale = append(item.ForSale, PriceView{
+					Version: v.Version, Price: price.List, Clean: price.Clean, Free: price.Gift, About: versionAbout(sw, v),
+				})
 			}
 		}
 		out = append(out, item)
