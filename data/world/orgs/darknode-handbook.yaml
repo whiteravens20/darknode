@@ -30,6 +30,7 @@ servers:
             /help/traces.txt       who is looking for you while you work
             /help/logs.txt         what you leave behind
             /help/after.txt        what happens once you have gone
+            /help/record.txt       your own record, and what it costs
             /help/work.txt         contracts, money, and what you owe
 
           Nothing in this game is decided by your screen. Every timer, every
@@ -153,8 +154,9 @@ servers:
           three fifths of the way they close one of the layers you opened. At
           seven tenths they cut you off the target. The trace does not stop for
           that: it keeps coming down your route, at half the pace now that
-          there is no connection to follow, and when it reaches your gateway
-          the run is over.
+          there is no connection to follow. When a trace reaches your gateway
+          you are caught: on a small server the police book you, and anywhere
+          bigger the run is over. /help/record.txt says which is which.
 
           Cut off, you have one way out: clear the log on a relay the trace has
           not reached yet, and it loses the trail. You need root on that relay,
@@ -219,7 +221,8 @@ servers:
           a log you cleared, nothing happens at all. If it works its way back
           along your relays, a fine arrives. If it gets to the last hop before
           your gateway, they come for your gear and take a program. If it
-          reaches the gateway, they have you, and the run is over. A government
+          reaches the gateway, they have you: for a small server the police
+          book you, and for anything bigger the run is over. A government
           office does not stop to write: for them the last hop is enough.
 
           A government or a bank reads a log the same day. A university takes a
@@ -230,6 +233,33 @@ servers:
 
           A break-in with every log cleared and nothing loud done is silence.
           That is what clean means here.
+      - path: /help/record.txt
+        size_mb: 1
+        content: |
+          YOUR OWN RECORD
+
+          Caught at a small offence — at a server of security four or less
+          that is not the state's, by the trace at your gateway or by a walk
+          that follows your lines home — you are not taken. The police book
+          you: an entry on the record their records terminal keeps under your
+          name, for the worst of what you did there. One visit is one entry.
+          Nobody books you for the practice machine; a trace that arrives
+          from there costs you the connection and nothing more.
+
+          Entries cost you while they stand. For each, what you take on pays
+          fifteen per cent less, agreed when you take it on, and one of the
+          best paid jobs from MEDIUM up goes to somebody cleaner. With any
+          entry at all, the state's clients will not hire you. `missions` says
+          how much of the board is kept from you.
+
+          The third entry is prison, and the run is over.
+
+          An entry stands until it is cleared for good, like anybody's record:
+          `record clear <your name>` on the police's records terminal, and on
+          the archive it is put back from each night, before the night comes.
+          Your first booking tells you where the terminal is. The police are
+          the state: caught breaking into them, you are not booked, you are
+          taken.
       - path: /help/work.txt
         size_mb: 1
         content: |
