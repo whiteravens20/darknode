@@ -100,6 +100,9 @@ type boardState struct {
 	// records are the criminal records the run has cleared, as
 	// server\x00person in lower case.
 	records map[string]bool
+	// clean, when set, keeps the draw to what an agent with a record is
+	// offered: below MEDIUM, from a client who is not the state's.
+	clean bool
 }
 
 // turnedAway are the trails the run has turned away, as server\x00address:
@@ -388,10 +391,27 @@ func (e *Env) fillBoard(ctx context.Context, run *store.Run) ([]store.Mission, b
 	// programs they do not have; when nothing on it is work they can take on
 	// and do, one contract is drawn that is.
 	k := e.kitOf(run)
-	if !slices.ContainsFunc(append(slices.Clone(missions), fresh...), func(m store.Mission) bool { return e.workable(run, k, m) }) {
+	// An offer an agent's record keeps from them is no work they can take on,
+	// and the one drawn for them is one it does not: below MEDIUM, from a
+	// client who still hires them.
+	booked, err := e.standingEntries(ctx, run)
+	if err != nil {
+		return nil, false, err
+	}
+	all := append(slices.Clone(missions), fresh...)
+	hidden := e.withheld(all, booked)
+	something := false
+	for i, m := range all {
+		if !hidden[i] && e.workable(run, k, m) {
+			something = true
+			break
+		}
+	}
+	if !something {
 		// Work the player holds keeps its target; an offer they cannot do
 		// does not keep it from one they can.
 		safe := st
+		safe.clean = booked > 0
 		safe.taken = map[string]bool{}
 		for _, m := range missions {
 			if m.State == store.MissionAccepted && !e.lapsed(m) {
@@ -487,15 +507,25 @@ func (e *Env) contractViews(ctx context.Context, run *store.Run, missions []stor
 	for _, h := range e.heldFrom(missions, planted) {
 		held[h.mission.ID] = true
 	}
+	// An agent with a record is not offered what it keeps from them, and an
+	// offer says what it would pay them; their own work pays what was agreed.
+	booked, err := e.standingEntries(ctx, run)
+	if err != nil {
+		return nil, err
+	}
+	hidden := e.withheld(missions, booked)
 	var offered, yours []ContractView
 	for i, m := range missions {
 		lapsed := e.lapsed(m)
-		if lapsed && m.State == store.MissionAvailable {
-			continue // withdrawn the next time the board is dealt
+		if (lapsed || hidden[i]) && m.State == store.MissionAvailable {
+			continue // withdrawn the next time the board is dealt, or kept from the agent
 		}
 		v := ContractView{
 			Number: i + 1, Work: e.missionWork(m), Target: e.serverName(m.Target),
 			Reward: m.Reward, Reputation: m.ReputationRequired, Person: m.Person,
+		}
+		if m.State == store.MissionAvailable {
+			v.Reward = paid(m.Reward, booked)
 		}
 		// A key is named by the server it opens: the machine it is kept on
 		// is for the player to find.
@@ -543,7 +573,7 @@ func (e *Env) contractViews(ctx context.Context, run *store.Run, missions []stor
 func (e *Env) drawWorkable(run *store.Run, dice *rand.Rand, st boardState, k kit) (store.Mission, bool) {
 	st.kit = &k
 	for i := len(difficulties) - 1; i >= 0; i-- {
-		if band := difficulties[i]; band.reputationRequired <= run.Reputation {
+		if band := difficulties[i]; band.reputationRequired <= run.Reputation && !(st.clean && highBand(band.name)) {
 			if m, ok := e.drawIn(run, dice, st, band, ""); ok {
 				return m, true
 			}
@@ -930,7 +960,7 @@ func (e *Env) drawIn(run *store.Run, dice *rand.Rand, st boardState, band diffic
 		RunID: run.ID, Kind: kind, Target: pick.server.ID, File: pick.file.Path,
 		Field: field, Value: value, ToAccount: toAccount, Moment: moment, Route: route,
 		Person: person, Evidence: framed.evidence.Name,
-		Client: e.client(dice, clientOf...), Difficulty: band.name, Reward: reward,
+		Client: e.client(dice, st.clean, clientOf...), Difficulty: band.name, Reward: reward,
 		ReputationRequired: band.reputationRequired, ReputationGain: band.reputationGain,
 		Deadline: int64(band.deadlineHours) * GameHour,
 		State:    store.MissionAvailable, CreatedAt: e.Now(),
@@ -939,11 +969,12 @@ func (e *Env) drawIn(run *store.Run, dice *rand.Rand, st boardState, band diffic
 
 // client is who is paying: another organisation of the catalogue, or nobody
 // who gave a name.
-func (e *Env) client(dice *rand.Rand, targets ...*world.Server) string {
+func (e *Env) client(dice *rand.Rand, clean bool, targets ...*world.Server) string {
 	var others []string
 	for _, org := range e.World.Orgs {
-		// Nobody hires an agent from a home network.
-		named := org.Type.Public() || org.Type == world.TypeLANHost
+		// Nobody hires an agent from a home network, and where the draw is
+		// kept clean, the state hires nobody.
+		named := org.Type.Public() || org.Type == world.TypeLANHost || (clean && federal(org.Type))
 		for _, t := range targets {
 			named = named || org.ID == t.Org.ID
 		}
@@ -1015,6 +1046,25 @@ func (e *Env) missions(ctx context.Context, c cmd) (Result, error) {
 				board.Lines = append(board.Lines, contract(v)...)
 			}
 		}
+	}
+	booked, err := e.standingEntries(ctx, c.run)
+	if err != nil {
+		return Result{}, err
+	}
+	if booked > 0 {
+		kept := 0
+		for _, w := range e.withheld(missions, booked) {
+			if w {
+				kept++
+			}
+		}
+		offers := "offers are"
+		if kept == 1 {
+			offers = "offer is"
+		}
+		board.Lines = append(board.Lines, Line{Text: fmt.Sprintf(
+			"  %s hold %s on you: %d %s kept from you, and what you take on pays %d%% less. Clear your record at %s and on its archive.",
+			e.World.Police.Org.Name, entriesText(booked), kept, offers, booked*BookedPayCut, e.World.Police.Name), Kind: KindError})
 	}
 	board.Lines = append(board.Lines,
 		Line{Text: fmt.Sprintf("  rep %d. `mission accept <#>`, `mission submit <#>`, `mission abandon <#>`.",
@@ -1183,6 +1233,16 @@ func (e *Env) missionAccept(ctx context.Context, c cmd, m store.Mission, all []s
 	if m.State != store.MissionAvailable {
 		return errorResult("That contract is not on the board."), nil
 	}
+	// An agent with a record is offered less, and paid less for what they
+	// take on: the pay is agreed now, whatever the record comes to later.
+	booked, err := e.standingEntries(ctx, c.run)
+	if err != nil {
+		return Result{}, err
+	}
+	if e.withheld(all, booked)[slices.IndexFunc(all, func(x store.Mission) bool { return x.ID == m.ID })] {
+		return errorResult(fmt.Sprintf("That contract is not offered to you while %s hold a record on you.", e.World.Police.Org.Name)), nil
+	}
+	reward := paid(m.Reward, booked)
 	if c.run.Reputation < m.ReputationRequired {
 		return errorResult(fmt.Sprintf("That contract wants a reputation of %d; yours is %d.",
 			m.ReputationRequired, c.run.Reputation)), nil
@@ -1197,7 +1257,7 @@ func (e *Env) missionAccept(ctx context.Context, c cmd, m store.Mission, all []s
 		return errorResult(fmt.Sprintf("You are holding %d contracts already.", held)), nil
 	}
 
-	err := e.Store.AcceptMission(ctx, c.run.ID, m.ID, c.run.ExposureSeconds, e.Now())
+	err = e.Store.AcceptMission(ctx, c.run.ID, m.ID, c.run.ExposureSeconds, e.Now(), reward)
 	if errors.Is(err, store.ErrMissionMoved) {
 		return errorResult("That contract is not on the board."), nil
 	}
@@ -1226,13 +1286,13 @@ func (e *Env) missionAccept(ctx context.Context, c cmd, m store.Mission, all []s
 	}
 	lines := []Line{{
 		Text: fmt.Sprintf("Taken on: %s on %s%s, for %s. $%s on delivery.",
-			e.missionWork(m), e.serverName(m.Target), address, m.Client, money(m.Reward)),
+			e.missionWork(m), e.serverName(m.Target), address, m.Client, money(reward)),
 		Kind: KindOK,
 	}}
 	if delivers {
 		lines = []Line{
 			{Text: fmt.Sprintf("Taken on: %s, the key to %s, for %s. $%s on delivery.",
-				e.missionWork(m), keyed.Name, m.Client, money(m.Reward)), Kind: KindOK},
+				e.missionWork(m), keyed.Name, m.Client, money(reward)), Kind: KindOK},
 			{Text: fmt.Sprintf("  Where %s keeps it is for you to find out. %s at %s keeps the staff list.",
 				m.Person, keyed.Key.Issuer.Name, keyed.Key.Issuer.IP), Kind: KindDim},
 		}

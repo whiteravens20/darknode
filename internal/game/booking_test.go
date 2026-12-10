@@ -4,6 +4,8 @@ package game
 
 import (
 	"context"
+	"math/rand/v2"
+	"slices"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -466,6 +468,142 @@ func TestAWalkThatBooksTheAgentStopsTheVisitsTrace(t *testing.T) {
 	}
 }
 
+// TestARecordKeepsWorkFromTheAgent: with an entry standing, the board keeps
+// from the agent every offer a client of the state's makes and the best
+// paid one from MEDIUM up, says so, and refuses them; the rest pay 15% less,
+// agreed when taken on. Cleared for good, the record keeps nothing back, and
+// what was taken on still pays what was agreed.
+func TestARecordKeepsWorkFromTheAgent(t *testing.T) {
+	env, _, _, p := bookingSetup(t)
+	ctx := context.Background()
+	run := mustRun(t, env, p.AccountID)
+	offer := func(client, band string, reward int64) store.Mission {
+		return store.Mission{
+			RunID: run.ID, Kind: MissionSteal, Target: "fort-annex", File: "/data/clients.db",
+			Client: client, Difficulty: band, Reward: reward, ReputationGain: 1,
+			State: store.MissionAvailable, CreatedAt: env.Now(),
+		}
+	}
+	if err := env.Store.AddMissions(ctx, []store.Mission{
+		offer("City Police", "EASY", 2000),
+		offer("Home Bank", "MEDIUM", 7000),
+		offer("Home Bank", "MEDIUM", 4000),
+		offer("Home Bank", "TRIVIAL", 800),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	fort, _ := env.World.ServerByID("fort-main")
+	if _, _, err := env.book(ctx, run, fort, 0); err != nil {
+		t.Fatal(err)
+	}
+	shown := func() map[int]int64 {
+		t.Helper()
+		run := mustRun(t, env, p.AccountID)
+		missions, err := env.Store.MissionsOfRun(ctx, run.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		views, err := env.contractViews(ctx, run, missions, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := map[int]int64{}
+		for _, v := range views {
+			out[v.Number] = v.Reward
+		}
+		return out
+	}
+	if got := shown(); len(got) != 2 || got[3] != 3400 || got[4] != 680 {
+		t.Fatalf("with an entry standing the board shows %v, want #3 for $3,400 and #4 for $680", got)
+	}
+	if out := say(t, env, p, ctx, "mission accept 1"); !strings.Contains(out, "That contract is not offered to you while City Police hold a record on you.") {
+		t.Errorf("taking on the state's offer:\n%s", out)
+	}
+	if out := say(t, env, p, ctx, "mission accept 2"); !strings.Contains(out, "not offered to you") {
+		t.Errorf("taking on the best paid offer from MEDIUM up:\n%s", out)
+	}
+	if out := say(t, env, p, ctx, "mission accept 3"); !strings.Contains(out, "$3,400 on delivery") {
+		t.Fatalf("taking on an offer with an entry standing:\n%s", out)
+	}
+	out := say(t, env, p, ctx, "missions")
+	if !strings.Contains(out, "City Police hold one entry on you:") || !strings.Contains(out, "kept from you, and what you take on pays 15% less.") {
+		t.Errorf("the board does not say what the record costs:\n%s", out)
+	}
+
+	// Cleared for good, on the archive and on the terminal.
+	if err := env.Store.ClearRecords(ctx, run.ID, "police-archive", []string{"agent"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := env.Store.ClearRecords(ctx, run.ID, "police-records", []string{"agent"}); err != nil {
+		t.Fatal(err)
+	}
+	got := shown()
+	if got[1] != 2000 || got[2] != 7000 || got[3] != 3400 || got[4] != 800 {
+		t.Errorf("with the record cleared the board shows %v, want #1 $2,000, #2 $7,000, #4 $800, and #3 still at the $3,400 agreed", got)
+	}
+	if out := say(t, env, p, ctx, "missions"); strings.Contains(out, "hold one entry on you") {
+		t.Errorf("the board still speaks of a record cleared:\n%s", out)
+	}
+}
+
+// TestABookedAgentIsDealtWorkTheyCanTake: when everything on the board is kept
+// from an agent with a record, the one contract the board deals them so that
+// they have something to do is one it does not keep from them: below MEDIUM,
+// from a client who is not the state's.
+func TestABookedAgentIsDealtWorkTheyCanTake(t *testing.T) {
+	env, _, _, p := bookingSetup(t)
+	ctx := context.Background()
+	run := mustRun(t, env, p.AccountID)
+	// A name that carries MEDIUM work.
+	if err := env.Store.AddMissions(ctx, []store.Mission{{
+		RunID: run.ID, Kind: MissionSteal, Target: "fort-annex", File: "/data/clients.db", Client: "Home Bank",
+		Difficulty: "TRIVIAL", Reward: 500, State: store.MissionAvailable, CreatedAt: env.Now(),
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := env.Store.AcceptMission(ctx, run.ID, 1, 0, env.Now(), 500); err != nil {
+		t.Fatal(err)
+	}
+	if err := env.Store.CompleteMission(ctx, run.ID, 1, 500, 8); err != nil {
+		t.Fatal(err)
+	}
+	var full []store.Mission
+	for range MaxAvailable {
+		full = append(full, store.Mission{
+			RunID: run.ID, Kind: MissionSteal, Target: "fort-annex", File: "/data/clients.db", Client: "City Police",
+			Difficulty: "EASY", Reward: 2000, ReputationRequired: 3, State: store.MissionAvailable, CreatedAt: env.Now(),
+		})
+	}
+	if err := env.Store.AddMissions(ctx, full); err != nil {
+		t.Fatal(err)
+	}
+	fort, _ := env.World.ServerByID("fort-main")
+	if _, _, err := env.book(ctx, mustRun(t, env, p.AccountID), fort, 0); err != nil {
+		t.Fatal(err)
+	}
+
+	say(t, env, p, ctx, "missions")
+	run = mustRun(t, env, p.AccountID)
+	missions, err := env.Store.MissionsOfRun(ctx, run.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	views, err := env.contractViews(ctx, run, missions, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(views) != 1 {
+		t.Fatalf("the board offers %+v, want the one contract dealt for an agent with a record", views)
+	}
+	m := missions[views[0].Number-1]
+	if env.stateClient(m.Client) || highBand(m.Difficulty) {
+		t.Errorf("the contract dealt is %s work for %s", m.Difficulty, m.Client)
+	}
+	if !slices.ContainsFunc(missions, func(x store.Mission) bool { return x.ID == m.ID && x.State == store.MissionAvailable }) {
+		t.Errorf("the contract dealt is not on offer: %+v", m)
+	}
+}
+
 // TestAWalkAnswersForItsOwnVisitAlone: a walk books the agent for what was
 // done up to the moment it began, and leaves the trace of a later visit
 // coming.
@@ -529,5 +667,24 @@ func TestWithoutPoliceACatchEndsTheRun(t *testing.T) {
 	last, err := env.Store.LastRun(ctx, p.AccountID)
 	if err != nil || last == nil || last.Outcome != store.OutcomeBusted {
 		t.Fatalf("without police the catch ended the run as %+v (%v), want busted", last, err)
+	}
+}
+
+// TestACleanDrawNamesNoClientOfTheStates: the contract dealt to an agent with
+// a record so that they have work names a client who still hires them.
+func TestACleanDrawNamesNoClientOfTheStates(t *testing.T) {
+	env := &Env{World: bookingWorld(t)}
+	fort, _ := env.World.ServerByID("fort-main")
+	state := 0
+	for seed := range uint64(200) {
+		if c := env.client(rand.New(rand.NewPCG(seed, 1)), true, fort); env.stateClient(c) {
+			t.Fatalf("seed %d: a clean draw names %s", seed, c)
+		}
+		if env.stateClient(env.client(rand.New(rand.NewPCG(seed, 1)), false, fort)) {
+			state++
+		}
+	}
+	if state == 0 {
+		t.Error("no draw at all names a client of the state's, so this shows nothing")
 	}
 }

@@ -168,7 +168,7 @@ func TestTheSafetyNetDealsNothingThatCannotBeDone(t *testing.T) {
 		if err := env.Store.AddMissions(ctx, append([]store.Mission{offer(run, at, MissionSteal, "practice", "/readme.txt")}, unworkable(run, at)...)); err != nil {
 			t.Fatal(err)
 		}
-		if err := env.Store.AcceptMission(ctx, run.ID, 1, 0, env.Now()); err != nil {
+		if err := env.Store.AcceptMission(ctx, run.ID, 1, 0, env.Now(), 500); err != nil {
 			t.Fatal(err)
 		}
 		missions, _, err := env.fillBoard(ctx, mustRun(t, env, accounts[0]))
@@ -193,7 +193,7 @@ func TestTheSafetyNetDealsTheHardestWorkWithinReach(t *testing.T) {
 	if err := env.Store.AddMissions(ctx, []store.Mission{earned}); err != nil {
 		t.Fatal(err)
 	}
-	if err := env.Store.AcceptMission(ctx, run.ID, 1, 0, env.Now()); err != nil {
+	if err := env.Store.AcceptMission(ctx, run.ID, 1, 0, env.Now(), 500); err != nil {
 		t.Fatal(err)
 	}
 	if err := env.Store.CompleteMission(ctx, run.ID, 1, 500, 3); err != nil {

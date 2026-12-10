@@ -1522,10 +1522,10 @@ var ErrMissionMoved = errors.New("the contract has moved on")
 // paid twice.
 
 // AcceptMission takes a contract off the board, with the online time and the
-// moment it was taken on.
-func (s *Store) AcceptMission(ctx context.Context, runID, id, exposure int64, at time.Time) error {
-	return moveMission(ctx, s.pool, `UPDATE mission SET state = $3, accepted_at_exposure = $4, accepted_at = $5
-		WHERE id = $1 AND run_id = $2 AND state = $6`, id, runID, MissionAccepted, exposure, at, MissionAvailable)
+// moment it was taken on, and what it pays: the reward agreed then.
+func (s *Store) AcceptMission(ctx context.Context, runID, id, exposure int64, at time.Time, reward int64) error {
+	return moveMission(ctx, s.pool, `UPDATE mission SET state = $3, accepted_at_exposure = $4, accepted_at = $5, reward = $7
+		WHERE id = $1 AND run_id = $2 AND state = $6`, id, runID, MissionAccepted, exposure, at, MissionAvailable, reward)
 }
 
 // FailMission closes a contract the run held without paying for it: out of

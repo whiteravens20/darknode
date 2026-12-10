@@ -3,6 +3,7 @@
 package game
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"slices"
@@ -186,4 +187,58 @@ func (e *Env) bookedLines(b store.Booking, n int) []string {
 	return append(lines, fmt.Sprintf(
 		"%s on your record: what you take on pays %d%% less, the state's clients will not hire you, and %s to somebody cleaner. Clear it at %s and on its archive; %s.",
 		stand, n*BookedPayCut, jobs, police.Name, next))
+}
+
+// paid is what a contract taken on now pays an agent with entries standing on
+// their record.
+func paid(reward int64, standing int) int64 {
+	return reward * int64(100-BookedPayCut*standing) / 100
+}
+
+// withheld says which of the contracts given are offers an agent's record
+// keeps from them, one for each contract: with any entry standing, every offer
+// a client of the state's makes, and for each entry, one of the best paid from
+// MEDIUM up. They keep their places on the board, and are offered again the
+// moment the record is cleared.
+func (e *Env) withheld(missions []store.Mission, standing int) []bool {
+	out := make([]bool, len(missions))
+	if standing == 0 {
+		return out
+	}
+	var high []int
+	for i, m := range missions {
+		if m.State != store.MissionAvailable || e.lapsed(m) {
+			continue // not on offer: taken, closed, or withdrawn at the next deal
+		}
+		switch {
+		case e.stateClient(m.Client):
+			out[i] = true
+		case highBand(m.Difficulty):
+			high = append(high, i)
+		}
+	}
+	// The best paid first; of two that pay the same, the one dealt first.
+	slices.SortStableFunc(high, func(a, b int) int { return cmp.Compare(missions[b].Reward, missions[a].Reward) })
+	for _, i := range high[:min(standing, len(high))] {
+		out[i] = true
+	}
+	return out
+}
+
+// stateClient reports whether a client is one of the state's organisations.
+func (e *Env) stateClient(name string) bool {
+	return slices.ContainsFunc(e.World.Orgs, func(org *world.Org) bool { return org.Name == name && federal(org.Type) })
+}
+
+// highBand reports whether a band is MEDIUM or above.
+func highBand(name string) bool {
+	return slices.IndexFunc(difficulties, func(d difficulty) bool { return d.name == name }) >= 2
+}
+
+// entriesText is a number of entries, as a sentence says it.
+func entriesText(n int) string {
+	if n == 1 {
+		return "one entry"
+	}
+	return fmt.Sprintf("%d entries", n)
 }

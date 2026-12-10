@@ -257,7 +257,7 @@ func TestTimeLeftGoesOutWhileItRunsDown(t *testing.T) {
 	if err != nil || len(missions) != 1 {
 		t.Fatalf("missions: %+v %v", missions, err)
 	}
-	if err := env.Store.AcceptMission(ctx, run.ID, missions[0].ID, 0, env.Now()); err != nil {
+	if err := env.Store.AcceptMission(ctx, run.ID, missions[0].ID, 0, env.Now(), missions[0].Reward); err != nil {
 		t.Fatal(err)
 	}
 

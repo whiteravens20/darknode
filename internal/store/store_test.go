@@ -357,7 +357,7 @@ func TestARunEndsOnceAndSaysWhy(t *testing.T) {
 		if m.File != done.File {
 			continue
 		}
-		if err := s.AcceptMission(ctx, run, m.ID, 0, time.Now()); err != nil {
+		if err := s.AcceptMission(ctx, run, m.ID, 0, time.Now(), m.Reward); err != nil {
 			t.Fatal(err)
 		}
 		if err := s.CompleteMission(ctx, run, m.ID, m.Reward, m.ReputationGain); err != nil {
@@ -495,11 +495,15 @@ func TestAContractMovesOnlyFromTheStateItIsIn(t *testing.T) {
 	}
 
 	moved(s.CompleteMission(ctx, run, id, 900, 2), "paying for a contract still on the board")
-	moved(s.AcceptMission(ctx, other, id, 0, time.Now()), "another run taking the contract")
-	if err := s.AcceptMission(ctx, run, id, 10, time.Now()); err != nil {
+	moved(s.AcceptMission(ctx, other, id, 0, time.Now(), 900), "another run taking the contract")
+	if err := s.AcceptMission(ctx, run, id, 10, time.Now(), 765); err != nil {
 		t.Fatal(err)
 	}
-	moved(s.AcceptMission(ctx, run, id, 10, time.Now()), "taking the contract a second time")
+	// What it pays is what was agreed when it was taken on.
+	if missions, err := s.MissionsOfRun(ctx, run); err != nil || missions[0].Reward != 765 {
+		t.Errorf("the contract taken on pays %+v, want the $765 agreed (%v)", missions, err)
+	}
+	moved(s.AcceptMission(ctx, run, id, 10, time.Now(), 900), "taking the contract a second time")
 	if err := s.CompleteMission(ctx, run, id, 900, 2); err != nil {
 		t.Fatal(err)
 	}
@@ -686,7 +690,7 @@ func TestAnotherCopyIsPaidOnlyForAContractHeld(t *testing.T) {
 	if missions[0].EvidenceCopies != 1 {
 		t.Errorf("a new contract comes with %d copies", missions[0].EvidenceCopies)
 	}
-	if err := s.AcceptMission(ctx, run, id, 0, time.Now()); err != nil {
+	if err := s.AcceptMission(ctx, run, id, 0, time.Now(), missions[0].Reward); err != nil {
 		t.Fatal(err)
 	}
 	clean := func() int64 {
