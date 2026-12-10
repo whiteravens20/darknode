@@ -68,7 +68,9 @@ servers:
 
           Build a route first. `bounce add <ip>` puts a relay on it, `bounce`
           shows it, `bounce clear` empties it. You may use as many relays as
-          your gateway has network cards — two, to start with. An internet
+          your gateway has network cards — two, to start with, and the shop
+          sells more. Each relay is ground the trace has to cover, and a log
+          that has to be cleared. An internet
           provider or a university makes the best relay: they keep the least
           and answer the slowest. A public service will not pass a break-in
           through at all.
