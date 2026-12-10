@@ -50,6 +50,8 @@ export function FilesPanel({
   onFocusLine: () => void;
 }) {
   const [open, setOpen] = useState<Preview | null>(null);
+  // What the list is narrowed to: a part of a path, or of a student's name.
+  const [query, setQuery] = useState('');
   const connection = run.connection;
   const target = run.target;
   const here =
@@ -123,15 +125,39 @@ export function FilesPanel({
   const evidence = (run.contracts ?? []).filter(
     (c) => c.yours && c.evidence !== undefined && c.address === here.ip,
   );
+  const sought = query.trim().toLowerCase();
+  const shown = here.files.filter(
+    (f) =>
+      sought === '' ||
+      f.path.toLowerCase().includes(sought) ||
+      (f.student?.toLowerCase().includes(sought) ?? false),
+  );
 
   return (
     <section aria-labelledby="files-heading">
       <Heading id="files-heading">Files on {connection.target.name}</Heading>
+      {here.files.length > 0 && (
+        <input
+          type="search"
+          aria-label="Search the files"
+          placeholder="Search by path or name"
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === 'Escape') setQuery('');
+          }}
+          autoComplete="off"
+          spellCheck={false}
+          className="mb-2 w-full border border-neutral-700 bg-neutral-950 px-2 py-1 text-xs text-neutral-100 placeholder:text-neutral-500 focus:border-sky-500 focus:outline-none"
+        />
+      )}
       {here.files.length === 0 ? (
         <Note>Nothing on this machine.</Note>
+      ) : shown.length === 0 ? (
+        <Note>Nothing here matches “{query.trim()}”.</Note>
       ) : (
         <ul className="divide-y divide-neutral-900">
-          {here.files.map((file) => (
+          {shown.map((file) => (
             <FileRow
               key={file.path}
               file={file}
@@ -265,6 +291,7 @@ function FileRow({
   children: ReactNode;
 }) {
   const marks = [
+    file.student !== undefined && `transcript of ${file.student}`,
     file.sensitive && 'sensitive',
     file.encrypted && 'encrypted',
     file.decrypted && 'decrypted by you',

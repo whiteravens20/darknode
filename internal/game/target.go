@@ -50,6 +50,9 @@ type FileView struct {
 	Planted bool `json:"planted"`
 	// Decrypted says this run decrypted it.
 	Decrypted bool `json:"decrypted"`
+	// Student is whose transcript the file is, for a player with root on
+	// the server, who could read it in the index; empty otherwise.
+	Student string `json:"student,omitempty"`
 }
 
 // LogLineView is one line of a server's log as the run sees it now: one it
@@ -158,6 +161,9 @@ func (e *Env) filesOn(ctx context.Context, run *store.Run, s *world.Server, root
 		}
 		if at, ok := edited[f.Path]; ok && !f.Planted {
 			v.EditedAt = &at
+		}
+		if root {
+			v.Student = f.Transcript
 		}
 		out = append(out, v)
 	}

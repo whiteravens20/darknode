@@ -227,6 +227,8 @@ export interface FileEntry {
   planted: boolean;
   /** decrypted says this run decrypted it, so that it reads plain now. */
   decrypted: boolean;
+  /** student is whose transcript the file is, with root on the server; absent otherwise. */
+  student?: string;
 }
 
 /** LogLine is one line of a server's log: one this run left, or somebody else's. */

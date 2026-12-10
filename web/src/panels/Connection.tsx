@@ -1,9 +1,10 @@
 // Copyright (C) 2026 White Ravens. AGPL-3.0-only with an additional term; see LICENSE and NOTICE.
 
+import { useState } from 'react';
 import type { Connection, CriminalRecords, RunState, Trace } from '../api';
 import { BreakInDiagram } from './BreakIn';
 import { WorkAnimation } from './Work';
-import { Bar, type Command, Heading, PanelButton } from './ui';
+import { Bar, type Command, Heading, Note, PanelButton } from './ui';
 
 /**
  * ConnectionView is a tab of the Connection panel, under the trace.
@@ -252,10 +253,30 @@ function TraceSection({ trace }: { trace: Trace }) {
  * cleared here.
  */
 function Records({ records, onCommand }: { records: CriminalRecords; onCommand: Command }) {
+  // Who the list is narrowed to: a part of a first or last name.
+  const [query, setQuery] = useState('');
+  const sought = query.trim().toLowerCase();
+  const shown = records.list.filter(
+    (r) => sought === '' || r.person.toLowerCase().includes(sought),
+  );
   return (
     <section aria-label={records.backup ? 'Records, backup' : 'Records'}>
+      <input
+        type="search"
+        aria-label="Search the records"
+        placeholder="Search by name"
+        value={query}
+        onChange={(event) => setQuery(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.key === 'Escape') setQuery('');
+        }}
+        autoComplete="off"
+        spellCheck={false}
+        className="mb-2 w-full border border-neutral-700 bg-neutral-950 px-2 py-1 text-xs text-neutral-100 placeholder:text-neutral-500 focus:border-sky-500 focus:outline-none"
+      />
+      {shown.length === 0 && <Note>No one on file matches “{query.trim()}”.</Note>}
       <ul className="divide-y divide-neutral-900">
-        {records.list.map((r) => (
+        {shown.map((r) => (
           <li key={r.person} className="flex items-start justify-between gap-2 py-1.5">
             <span className="min-w-0">
               <span className={r.cleared ? 'text-neutral-500 line-through' : 'text-neutral-100'}>

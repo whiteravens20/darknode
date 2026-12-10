@@ -416,3 +416,37 @@ func TestAGradesContractLapses(t *testing.T) {
 		t.Errorf("handing in a transcript gone:\n%s", out)
 	}
 }
+
+// TestATranscriptNamesItsStudentWithRoot: the panel is told whose transcript
+// a file is once the player holds root there, as the index would tell them;
+// not before, and of no other file.
+func TestATranscriptNamesItsStudentWithRoot(t *testing.T) {
+	env, e, now, p := collegeSetup(t)
+	ctx := context.Background()
+	students := func() map[string]string {
+		t.Helper()
+		v, err := env.RunState(ctx, p)
+		if err != nil || v.Target == nil {
+			t.Fatalf("no target in the panel: %+v (%v)", v, err)
+		}
+		out := map[string]string{}
+		for _, f := range v.Target.Files {
+			out[f.Path] = f.Student
+		}
+		return out
+	}
+	got := students()
+	if got[ivosTranscript] != "Ivo Brandl" || got[norasTranscript] != "Nora Feld" || got["/academic/records.db"] != "" || got["/pub/courses.txt"] != "" {
+		t.Errorf("with root the panel is given %v", got)
+	}
+	say(t, env, p, ctx, "disconnect")
+	if err := env.Store.AddExposure(ctx, []int64{p.AccountID}, RootLasts); err != nil {
+		t.Fatal(err)
+	}
+	connectTo(t, env, e, now, p, "192.0.2.10")
+	for path, student := range students() {
+		if student != "" {
+			t.Errorf("without root %s is given as %s's", path, student)
+		}
+	}
+}
