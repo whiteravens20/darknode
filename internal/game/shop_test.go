@@ -400,3 +400,59 @@ func TestAPurchaseIsPaidForOnceHoweverOftenItIsSent(t *testing.T) {
 		t.Errorf("after the three purchases the account holds $%d, want $%d", got, want)
 	}
 }
+
+// TestTheShopSellsDisksAndModems: the shop sells disks by the TB and modems
+// by the Gbps, typed in those units; it lists them beside what the gateway
+// has, puts a bigger one in its place, and sells nothing no bigger.
+func TestTheShopSellsDisksAndModems(t *testing.T) {
+	files := testCatalogue()
+	files["hardware.yaml"] = &fstest.MapFile{Data: []byte(`
+disk:
+  - { tb: 8, price: 2000 }
+  - { tb: 32, price: 6000 }
+modem:
+  - { gbps: 250, price: 3000 }
+  - { gbps: 2500, price: 20000 }
+`)}
+	w, err := world.Load(files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	env, _, accounts := engineEnvIn(t, w, "agent")
+	NewEngine(env, &recorder{}, quietLogger())
+	p := Player{AccountID: accounts[0], Username: "agent"}
+	ctx := context.Background()
+	if err := env.Store.Credit(ctx, mustRun(t, env, p.AccountID).ID, 30000, 0); err != nil {
+		t.Fatal(err)
+	}
+	out := say(t, env, p, ctx, "shop")
+	if row := rowOf(out, "disk "); !strings.Contains(row, "2 TB") || !strings.Contains(row, "8 TB $2,000 · 32 TB $6,000") {
+		t.Errorf("the shop lists disks as %q", row)
+	}
+	if row := rowOf(out, "modem "); !strings.Contains(row, "100 Gbps") || !strings.Contains(row, "250 Gbps $3,000 · 2.5 Tbps $20,000") {
+		t.Errorf("the shop lists modems as %q", row)
+	}
+	if out := say(t, env, p, ctx, "shop buy disk 3"); !strings.Contains(out, "The shop sells no 3 TB disk.") {
+		t.Errorf("buying a disk the shop does not sell:\n%s", out)
+	}
+	if out := say(t, env, p, ctx, "shop buy disk 32"); !strings.Contains(out, "A 32 TB disk is in your gateway.") {
+		t.Fatalf("buying a disk:\n%s", out)
+	}
+	if out := say(t, env, p, ctx, "shop buy disk 8"); !strings.Contains(out, "Your disk is no smaller than 8 TB already.") {
+		t.Errorf("buying a smaller disk:\n%s", out)
+	}
+	if out := say(t, env, p, ctx, "shop buy modem 2500"); !strings.Contains(out, "A 2.5 Tbps modem is in your gateway.") {
+		t.Fatalf("buying a modem:\n%s", out)
+	}
+	g := mustRun(t, env, p.AccountID).Gateway
+	if g.StorageMB != 32_000_000 || g.ModemMbps != 2_500_000 {
+		t.Errorf("the gateway has %d MB and %d Mbps, want 32 TB and 2.5 Tbps", g.StorageMB, g.ModemMbps)
+	}
+	v, err := env.RunState(ctx, p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(v.Upgrades.Disk) != 0 || len(v.Upgrades.Modem) != 0 {
+		t.Errorf("with the biggest of each the panel is still offered %+v", v.Upgrades)
+	}
+}

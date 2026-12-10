@@ -639,6 +639,14 @@ var (
 		read: `SELECT ram_mb FROM gateway WHERE run_id = $1 FOR UPDATE`,
 		set:  `UPDATE gateway SET ram_mb = $2 WHERE run_id = $1`,
 	}
+	diskPart = gatewayPart{
+		read: `SELECT storage_mb FROM gateway WHERE run_id = $1 FOR UPDATE`,
+		set:  `UPDATE gateway SET storage_mb = $2 WHERE run_id = $1`,
+	}
+	modemPart = gatewayPart{
+		read: `SELECT modem_mbps FROM gateway WHERE run_id = $1 FOR UPDATE`,
+		set:  `UPDATE gateway SET modem_mbps = $2 WHERE run_id = $1`,
+	}
 )
 
 // BuyCPU puts a processor of the given MHz in the run's gateway and pays for it.
@@ -649,6 +657,17 @@ func (s *Store) BuyCPU(ctx context.Context, runID int64, mhz int, price int64, w
 // BuyRAM puts memory of the given MB in the run's gateway and pays for it.
 func (s *Store) BuyRAM(ctx context.Context, runID int64, mb int, price int64, w Watch) (Purchase, Paid, error) {
 	return s.buyPart(ctx, runID, ramPart, mb, price, w)
+}
+
+// BuyDisk puts a disk of the given MB in the run's gateway, with everything
+// on the old one, and pays for it.
+func (s *Store) BuyDisk(ctx context.Context, runID int64, mb int, price int64, w Watch) (Purchase, Paid, error) {
+	return s.buyPart(ctx, runID, diskPart, mb, price, w)
+}
+
+// BuyModem puts a modem of the given Mbps in the run's gateway and pays for it.
+func (s *Store) BuyModem(ctx context.Context, runID int64, mbps int, price int64, w Watch) (Purchase, Paid, error) {
+	return s.buyPart(ctx, runID, modemPart, mbps, price, w)
 }
 
 // buyPart replaces a part of the gateway and pays for it, in one step. The

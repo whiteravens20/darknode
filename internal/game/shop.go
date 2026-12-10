@@ -71,7 +71,7 @@ func (e *Env) shop(ctx context.Context, c cmd) (Result, error) {
 		have += " and " + dollars(own.Dirty) + " dirty, spent once the clean runs out"
 	}
 	out.Lines = append(out.Lines, Line{
-		Text: fmt.Sprintf("  You have %s. `shop buy <program> [version]`, `shop buy cpu [MHz]`, `shop buy ram [MB]`.", have),
+		Text: fmt.Sprintf("  You have %s. `shop buy <program> [version]`, `shop buy cpu [MHz]`, `shop buy ram [MB]`, `shop buy disk [TB]`, `shop buy modem [Gbps]`.", have),
 		Kind: KindDim,
 	})
 	return out, nil
@@ -90,8 +90,10 @@ func gb(mb int) string {
 // hardwareKind is a part of the gateway the shop sells, and how the shop
 // speaks of it.
 type hardwareKind struct {
-	// word is what is typed after `shop buy`, and unit what follows it.
+	// word is what is typed after `shop buy`, and unit what follows it: in
+	// how many of the units the part is kept in, scale, with none meaning one.
 	word, unit string
+	scale      int
 	parts      func(*world.World) []world.Part
 	has        func(store.Gateway) int
 	size       func(int) string
@@ -127,6 +129,26 @@ var hardwareSold = []hardwareKind{
 		already: "Your gateway has no less than %s of memory already.", unknown: "The shop sells no %d MB of memory.",
 		buy: (*store.Store).BuyRAM,
 	},
+	{
+		word: "disk", unit: "TB", scale: world.MBPerTB,
+		parts:   func(w *world.World) []world.Part { return w.Disks },
+		has:     func(g store.Gateway) int { return g.StorageMB },
+		size:    formatSize,
+		thing:   func(mb int) string { return "A " + formatSize(mb) + " disk" },
+		nothing: "nothing bigger to buy", best: "Your disk is the biggest the shop sells.",
+		already: "Your disk is no smaller than %s already.", unknown: "The shop sells no %d TB disk.",
+		buy: (*store.Store).BuyDisk,
+	},
+	{
+		word: "modem", unit: "Gbps", scale: world.MbpsPerGbps,
+		parts:   func(w *world.World) []world.Part { return w.Modems },
+		has:     func(g store.Gateway) int { return g.ModemMbps },
+		size:    formatSpeed,
+		thing:   func(mbps int) string { return "A " + formatSpeed(mbps) + " modem" },
+		nothing: "nothing faster to buy", best: "Your modem is the fastest the shop sells.",
+		already: "Your modem is no slower than %s already.", unknown: "The shop sells no %d Gbps modem.",
+		buy: (*store.Store).BuyModem,
+	},
 }
 
 // offers are the models of a part bigger than the gateway's own, smallest
@@ -143,7 +165,7 @@ func (h hardwareKind) offers(w *world.World, run *store.Run) []PartView {
 
 func (e *Env) shopBuy(ctx context.Context, c cmd) (Result, error) {
 	if len(c.args) < 2 || strings.ToLower(c.args[0]) != "buy" || len(c.args) > 3 {
-		return errorResult("Usage: shop, shop buy <program> [version], or shop buy cpu [MHz]"), nil
+		return errorResult("Usage: shop, shop buy <program> [version], or shop buy cpu [MHz], ram [MB], disk [TB], modem [Gbps]"), nil
 	}
 	id := strings.ToLower(c.args[1])
 	for _, h := range hardwareSold {
@@ -209,7 +231,7 @@ func (e *Env) buyHardware(ctx context.Context, c cmd, h hardwareKind) (Result, e
 			return errorResult(fmt.Sprintf("Usage: shop buy %s [%s]", h.word, h.unit)), nil
 		}
 		for i := range parts {
-			if parts[i].Size == size {
+			if parts[i].Size == size*max(h.scale, 1) {
 				want = &parts[i]
 			}
 		}
@@ -259,16 +281,22 @@ type PartView struct {
 }
 
 // UpgradesView are the parts the shop sells that are bigger than the
-// gateway's own, smallest first: processors by MHz, memory by MB.
+// gateway's own, smallest first: processors by MHz, memory and disks by MB,
+// modems by Mbps.
 type UpgradesView struct {
-	CPU []PartView `json:"cpu"`
-	RAM []PartView `json:"ram"`
+	CPU   []PartView `json:"cpu"`
+	RAM   []PartView `json:"ram"`
+	Disk  []PartView `json:"disk"`
+	Modem []PartView `json:"modem"`
 }
 
 // upgradeViews are the parts the shop sells this run. `shop` writes its lines
 // from the same offers.
 func (e *Env) upgradeViews(run *store.Run) UpgradesView {
-	return UpgradesView{CPU: hardwareSold[0].offers(e.World, run), RAM: hardwareSold[1].offers(e.World, run)}
+	return UpgradesView{
+		CPU: hardwareSold[0].offers(e.World, run), RAM: hardwareSold[1].offers(e.World, run),
+		Disk: hardwareSold[2].offers(e.World, run), Modem: hardwareSold[3].offers(e.World, run),
+	}
 }
 
 // ShopItemView is a program as the shop shows it: what the player has of it,
