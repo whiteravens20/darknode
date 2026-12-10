@@ -91,6 +91,17 @@ servers:
           server publishes under /pub, and on a public service what it keeps
           open, and change nothing.
 
+          Or talk somebody into giving you the password. `social` lists the
+          staff of the server you are on; `social analyze <name>` finds what
+          they are like and what they fall for — different in every run — and
+          their chances, and makes each chance better. Once the layers in
+          front of the password are open, `social phish <name>` sends an
+          e-mail and `social pretext <name>` makes a call. Every try makes
+          the next less likely. Somebody gullible who does not fall for it
+          costs you nothing; somebody cautious writes it down and will not
+          talk to you for a day; somebody paranoid reports you, and you are
+          cut off.
+
           A program that breaks a layer reaches only so far: its first version
           works on servers up to security four, the second up to seven, the
           third on any. Probe first, and you know which you need.
