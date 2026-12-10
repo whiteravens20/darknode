@@ -262,9 +262,11 @@ function Records({ records, onCommand }: { records: CriminalRecords; onCommand: 
   // Who the list is narrowed to: a part of a first or last name.
   const [query, setQuery] = useState('');
   const sought = query.trim().toLowerCase();
-  const shown = records.list.filter(
-    (r) => sought === '' || r.person.toLowerCase().includes(sought),
-  );
+  // A row is known by its place in the list: the agent's own record is a row
+  // to an entry, all under one name, and two entries can read the same.
+  const shown = records.list
+    .map((record, row) => ({ record, row }))
+    .filter(({ record }) => sought === '' || record.person.toLowerCase().includes(sought));
   return (
     <section aria-label={records.backup ? 'Records, backup' : 'Records'}>
       <input
@@ -282,8 +284,8 @@ function Records({ records, onCommand }: { records: CriminalRecords; onCommand: 
       />
       {shown.length === 0 && <Note>No one on file matches “{query.trim()}”.</Note>}
       <ul className="divide-y divide-neutral-900">
-        {shown.map((r) => (
-          <li key={r.person} className="flex items-start justify-between gap-2 py-1.5">
+        {shown.map(({ record: r, row }) => (
+          <li key={row} className="flex items-start justify-between gap-2 py-1.5">
             <span className="min-w-0">
               <span className={r.cleared ? 'text-neutral-500 line-through' : 'text-neutral-100'}>
                 {r.person}
