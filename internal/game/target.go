@@ -121,9 +121,10 @@ func ordinaryEntry(id int64) (action, from string) {
 }
 
 // readable reports whether a file may be read on a connection to the server:
-// anything with root, and on a public service what is not sensitive.
+// anything with root; without it, what is not sensitive on a public service,
+// and what any server publishes under /pub, which is never a secret.
 func readable(s *world.Server, root bool, f world.File) bool {
-	return root || (s.Type().Public() && !f.Sensitive)
+	return root || world.Published(f.Path) || (s.Type().Public() && !f.Sensitive)
 }
 
 // filesOn are the files on the server as this run sees them: what it has

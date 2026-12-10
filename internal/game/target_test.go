@@ -279,3 +279,69 @@ func TestTimeLeftGoesOutWhileItRunsDown(t *testing.T) {
 		t.Errorf("after online time was written down the run went to %v, want only %d", to, holder)
 	}
 }
+
+// TestAGuestReadsWhatIsPublished: without root a player is a guest, who reads
+// what any server publishes under /pub and nothing else there, and changes
+// nothing.
+func TestAGuestReadsWhatIsPublished(t *testing.T) {
+	env, now, accounts := engineEnvIn(t, collegeWorldWith(t, func(s string) string {
+		return strings.Replace(s, "      - { path: /pub/courses.txt,", "      - { path: /pub/notice.txt, size_mb: 1, content: \"Open days on Thursdays.\" }\n"+
+			"      - { path: /publicity/plan.txt, size_mb: 1, content: \"Next year's posters.\" }\n      - { path: /pub/courses.txt,", 1)
+	}), "agent")
+	e := NewEngine(env, &recorder{}, quietLogger())
+	p := Player{AccountID: accounts[0], Username: "agent"}
+	e.Join(p.AccountID)
+	ctx := context.Background()
+	if err := env.Store.LearnServer(ctx, mustRun(t, env, p.AccountID).ID, "college-cs"); err != nil {
+		t.Fatal(err)
+	}
+	connectTo(t, env, e, now, p, "192.0.2.10")
+	if out := say(t, env, p, ctx, "cat /pub/notice.txt"); !strings.Contains(out, "Open days on Thursdays.") {
+		t.Errorf("a guest reading what is published:\n%s", out)
+	}
+	// Looking around is safe: no trace, and nothing in the log but the visit.
+	if tr, _ := e.Trace(p.AccountID); tr != nil {
+		t.Error("reading what is published started the trace")
+	}
+	lines, err := env.Store.LogsOn(ctx, mustRun(t, env, p.AccountID).ID, "college-cs")
+	if err != nil || slices.ContainsFunc(lines, func(l store.LogEntry) bool { return l.Action == ActionRead }) {
+		t.Errorf("reading what is published left %+v (%v)", lines, err)
+	}
+	for line, want := range map[string]string{
+		"cat /academic/records.db":            "Not without root here.",
+		"rm /pub/notice.txt":                  "Not without root here.",
+		"edit " + ivosTranscript + " cs340=A": "Not without root here.",
+	} {
+		if out := say(t, env, p, ctx, line); !strings.Contains(out, want) {
+			t.Errorf("%s as a guest:\n%s\nwant %q", line, out, want)
+		}
+	}
+	v, err := env.RunState(ctx, p)
+	if err != nil || v.Target == nil {
+		t.Fatalf("no target in the panel: %+v (%v)", v, err)
+	}
+	// A public service keeps its secrets behind root too.
+	say(t, env, p, ctx, "disconnect")
+	if err := env.Store.LearnServer(ctx, mustRun(t, env, p.AccountID).ID, "registry"); err != nil {
+		t.Fatal(err)
+	}
+	connectTo(t, env, e, now, p, "10.10.10.50")
+	if out := say(t, env, p, ctx, "cat /data/registry.db"); !strings.Contains(out, "Not without root here.") {
+		t.Errorf("a guest reading a public service's secret:\n%s", out)
+	}
+	// What needed root still starts the trace when it is read.
+	say(t, env, p, ctx, "disconnect")
+	rootOn(t, env, p, "college-cs")
+	connectTo(t, env, e, now, p, "192.0.2.10")
+	say(t, env, p, ctx, "cat /academic/records.db")
+	if tr, _ := e.Trace(p.AccountID); tr == nil {
+		t.Error("reading what needed root started no trace")
+	}
+	readable := map[string]bool{}
+	for _, f := range v.Target.Files {
+		readable[f.Path] = f.Readable
+	}
+	if !readable["/pub/notice.txt"] || !readable["/pub/courses.txt"] || readable["/publicity/plan.txt"] || readable["/academic/records.db"] || readable[ivosTranscript] {
+		t.Errorf("a guest is told these are readable: %v", readable)
+	}
+}

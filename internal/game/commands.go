@@ -779,10 +779,11 @@ func (e *Env) cat(ctx context.Context, c cmd) (Result, error) {
 			return errorResult(fmt.Sprintf("The file is encrypted. `decrypt %s` sets a Decrypter to work on it.", f.Path)), nil
 		}
 		// Reading what needed root is an act against the server, so it is
-		// one of the things that starts a trace. Reading what a public
-		// service publishes is not: looking around is safe.
+		// one of the things that starts a trace. Reading what anybody may —
+		// what a public service keeps open, what any server publishes under
+		// /pub — is not: looking around is safe.
 		written := false
-		if !c.conn.Target.Type().Public() || f.Sensitive {
+		if !readable(c.conn.Target, false, f.File) {
 			if live, err := e.live(); err == nil {
 				live.ArmTrace(c.p.AccountID, c.run)
 			}

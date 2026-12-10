@@ -95,6 +95,10 @@ type Field struct {
 	Wanted []string
 }
 
+// Published reports whether a file is one its server publishes, under /pub:
+// open to anybody connected, root or not, and no secret.
+func Published(path string) bool { return strings.HasPrefix(path, "/pub/") }
+
 // marks are the marks a transcript gives, and what each counts for in the
 // average of the marks.
 var marks = map[string]int{"A": 4, "B": 3, "C": 2, "D": 1, "F": 0}

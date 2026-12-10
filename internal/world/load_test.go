@@ -816,17 +816,19 @@ func TestTranscriptsAreRefusedWhereTheyCannotBe(t *testing.T) {
       - { path: /pub/catalogue.txt, size_mb: 1, content: The catalogue. }
 `
 	for name, c := range map[string]struct{ from, to, want string }{
-		"not a university":    {"type: UNIVERSITY", "type: CORPORATE", "only a university keeps transcripts"},
-		"no student":          {"transcript: Nora Feld", "transcript: ' '", "a transcript names its student"},
-		"a student twice":     {"transcript: Nora Feld", "transcript: ivo brandl", `"ivo brandl" has two transcripts`},
-		"one mark":            {"          - { name: cs340, value: B }\n", "", "a transcript needs at least two marks"},
-		"not a mark":          {"{ name: cs340, value: B }", "{ name: cs340, value: E }", `mark cs340 is "E", not A, B, C, D or F`},
-		"a lower case mark":   {"{ name: cs340, value: B }", "{ name: cs340, value: b }", `mark cs340 is "b", not A, B, C, D or F`},
-		"a mark wanted":       {"{ name: cs340, value: B }", "{ name: cs340, value: B, wanted: [A] }", "mark cs340 wants a value; a contract asks for an average"},
-		"no index":            {"    transcript_index: /academic/records.db\n", "", "its transcripts need a transcript_index to list the students"},
-		"an index not there":  {"transcript_index: /academic/records.db", "transcript_index: /academic/none.db", `file "/academic/none.db" is not on the server`},
-		"a transcript index":  {"transcript_index: /academic/records.db", "transcript_index: /academic/transcripts/2047-0193.rec", "is a transcript itself"},
-		"an index of nothing": {"  - id: uni-cs", library + "  - id: uni-cs", "the server keeps no transcripts"},
+		"not a university":         {"type: UNIVERSITY", "type: CORPORATE", "only a university keeps transcripts"},
+		"no student":               {"transcript: Nora Feld", "transcript: ' '", "a transcript names its student"},
+		"a student twice":          {"transcript: Nora Feld", "transcript: ivo brandl", `"ivo brandl" has two transcripts`},
+		"one mark":                 {"          - { name: cs340, value: B }\n", "", "a transcript needs at least two marks"},
+		"not a mark":               {"{ name: cs340, value: B }", "{ name: cs340, value: E }", `mark cs340 is "E", not A, B, C, D or F`},
+		"a lower case mark":        {"{ name: cs340, value: B }", "{ name: cs340, value: b }", `mark cs340 is "b", not A, B, C, D or F`},
+		"a mark wanted":            {"{ name: cs340, value: B }", "{ name: cs340, value: B, wanted: [A] }", "mark cs340 wants a value; a contract asks for an average"},
+		"no index":                 {"    transcript_index: /academic/records.db\n", "", "its transcripts need a transcript_index to list the students"},
+		"an index not there":       {"transcript_index: /academic/records.db", "transcript_index: /academic/none.db", `file "/academic/none.db" is not on the server`},
+		"a transcript index":       {"transcript_index: /academic/records.db", "transcript_index: /academic/transcripts/2047-0193.rec", "is a transcript itself"},
+		"an index of nothing":      {"  - id: uni-cs", library + "  - id: uni-cs", "the server keeps no transcripts"},
+		"a secret published daily": {"    transcript_index: /academic/records.db\n", "    transcript_index: /academic/records.db\n    daily:\n      - { path: '/pub/news-{date}.txt', size_mb: 1, sensitive: true, content: Today. }\n", "what is published under /pub is no secret, and cannot be sensitive"},
+		"a secret published":       {"{ path: /academic/records.db, size_mb: 2, sensitive: true, content: Student records. }", "{ path: /academic/records.db, size_mb: 2, content: Student records. }\n      - { path: /pub/secret.txt, size_mb: 1, sensitive: true, content: Not for anyone. }", "what is published under /pub is no secret, and cannot be sensitive"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, err := Load(schooled(func(s string) string { return strings.Replace(s, c.from, c.to, 1) }))

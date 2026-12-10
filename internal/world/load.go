@@ -367,6 +367,9 @@ func (v *validator) org(w *World, orgIDs map[string]string, file string, of *org
 			if f.SizeMB < 1 {
 				v.add("%s: size_mb %d must be at least 1", fat, f.SizeMB)
 			}
+			if f.Sensitive && Published(f.Path) {
+				v.add("%s: what is published under /pub is no secret, and cannot be sensitive", fat)
+			}
 			file := File{
 				Path: f.Path, SizeMB: f.SizeMB, Encrypted: f.Encrypted,
 				Sensitive: f.Sensitive, Content: f.Content,
@@ -431,6 +434,9 @@ func (v *validator) org(w *World, orgIDs map[string]string, file string, of *org
 			paths[d.Path] = true
 			if d.SizeMB < 1 {
 				v.add("%s: size_mb %d must be at least 1", dat, d.SizeMB)
+			}
+			if d.Sensitive && Published(d.Path) {
+				v.add("%s: what is published under /pub is no secret, and cannot be sensitive", dat)
 			}
 			srv.Daily = append(srv.Daily, DailyFile{Path: d.Path, SizeMB: d.SizeMB, Sensitive: d.Sensitive, Content: d.Content})
 		}
