@@ -229,34 +229,58 @@ func paid(reward int64, standing int) int64 {
 	return reward * int64(100-BookedPayCut*standing) / 100
 }
 
-// withheld says which of the contracts given are offers an agent's record
-// keeps from them, one for each contract: with any entry standing, every offer
-// a client of the state's makes, and for each entry, one of the best paid from
-// MEDIUM up. They keep their places on the board, and are offered again the
-// moment the record is cleared.
-func (e *Env) withheld(missions []store.Mission, standing int) []bool {
-	out := make([]bool, len(missions))
-	if standing == 0 {
-		return out
-	}
+// hold is why an offer is kept from the agent, when it is.
+type hold int
+
+const (
+	// offered is an offer nothing keeps from the agent.
+	offered hold = iota
+	// heldByFaction is one a faction hostile to the agent keeps from them.
+	heldByFaction
+	// heldByRecord is one the agent's record keeps from them.
+	heldByRecord
+)
+
+// holds says, for each of the contracts given, whether it is an offer kept
+// from the agent, and by what. A faction hostile to the agent gives them no
+// work from MEDIUM up; the work below it is their way back into its favour.
+// Then, with any entry standing on the agent's record, every offer a client
+// of the state's makes is kept from them, and for each entry one of the best
+// paid of what is left from MEDIUM up. Offers kept keep their places on the
+// board, and are offered again the moment what keeps them is gone.
+func (e *Env) holds(run *store.Run, missions []store.Mission, entries int) []hold {
+	out := make([]hold, len(missions))
 	var high []int
 	for i, m := range missions {
 		if m.State != store.MissionAvailable || e.lapsed(m) {
 			continue // not on offer: taken, closed, or withdrawn at the next deal
 		}
 		switch {
-		case e.stateClient(m.Client):
-			out[i] = true
-		case highBand(m.Difficulty):
+		case highBand(m.Difficulty) && relationOf(viewOf(run, e.clientFaction(m.Client))) == hostile:
+			out[i] = heldByFaction
+		case entries > 0 && e.stateClient(m.Client):
+			out[i] = heldByRecord
+		case entries > 0 && highBand(m.Difficulty):
 			high = append(high, i)
 		}
 	}
 	// The best paid first; of two that pay the same, the one dealt first.
 	slices.SortStableFunc(high, func(a, b int) int { return cmp.Compare(missions[b].Reward, missions[a].Reward) })
-	for _, i := range high[:min(standing, len(high))] {
-		out[i] = true
+	for _, i := range high[:min(entries, len(high))] {
+		out[i] = heldByRecord
 	}
 	return out
+}
+
+// kept is how many of the holds given are kept by what is given.
+func kept(holds []hold, by hold) int {
+	n := 0
+	for _, h := range holds {
+		if h == by {
+			n++
+		}
+	}
+	return n
 }
 
 // stateClient reports whether a client is one of the state's organisations.
@@ -315,11 +339,7 @@ func (e *Env) ownRecordView(ctx context.Context, run *store.Run, missions []stor
 		Keeper: police.Name, Org: police.Org.Name, Address: police.IP.String(),
 		Standing: n, Prison: PrisonEntries, Cut: n * BookedPayCut,
 	}
-	for _, w := range e.withheld(missions, n) {
-		if w {
-			v.Kept++
-		}
-	}
+	v.Kept = kept(e.holds(run, missions, n), heldByRecord)
 	for _, en := range own {
 		ev := OwnEntryView{Text: e.entryText(en.Booking)}
 		var back int64

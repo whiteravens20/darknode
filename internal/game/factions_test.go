@@ -5,6 +5,7 @@ package game
 import (
 	"context"
 	"maps"
+	"slices"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -117,5 +118,181 @@ func TestAContractDoneMovesTheFactions(t *testing.T) {
 	}
 	if got := mustRun(t, env, p.AccountID).Factions; !maps.Equal(got, map[string]int{"CORPORATE": -100, "GOVERNMENT": 3}) {
 		t.Errorf("after the contract the factions see the run as %v", got)
+	}
+}
+
+// TestAHostileFactionKeepsItsHarderWork: a faction hostile to the agent
+// gives them no work from MEDIUM up — kept from the board, refused when
+// asked for, and said on the board — while its work below MEDIUM stays, the
+// way back; once it is no longer hostile, its offers are back.
+func TestAHostileFactionKeepsItsHarderWork(t *testing.T) {
+	env, _, accounts := engineEnvIn(t, factionWorld(t), "agent")
+	ctx := context.Background()
+	p := Player{AccountID: accounts[0], Username: "agent"}
+	run := mustRun(t, env, p.AccountID)
+	offer := func(client, band string, reward int64) store.Mission {
+		return store.Mission{
+			RunID: run.ID, Kind: MissionSteal, Target: "fort-annex", File: "/data/clients.db",
+			Client: client, Difficulty: band, Reward: reward, ReputationGain: 1,
+			State: store.MissionAvailable, CreatedAt: env.Now(),
+		}
+	}
+	if err := env.Store.AddMissions(ctx, []store.Mission{
+		offer("Test Office", "MEDIUM", 7000),
+		offer("Test Office", "EASY", 2000),
+		offer("Home Bank", "HARD", 9000),
+		offer("Test College", "MEDIUM", 4000),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	favour(t, env, p.AccountID, store.Repute{Factions: map[string]int{"GOVERNMENT": -25}})
+	shown := func() []int {
+		t.Helper()
+		run := mustRun(t, env, p.AccountID)
+		missions, err := env.Store.MissionsOfRun(ctx, run.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		views, err := env.contractViews(ctx, run, missions, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []int
+		for _, v := range views {
+			if v.Number <= 4 {
+				out = append(out, v.Number)
+			}
+		}
+		return out
+	}
+	if got := shown(); !slices.Equal(got, []int{2, 3, 4}) {
+		t.Fatalf("with the government hostile the board shows %v, want #2, #3 and #4", got)
+	}
+	if out := say(t, env, p, ctx, "mission accept 1"); !strings.Contains(out, "Test Office gives you no work from MEDIUM up while Government is hostile to you.") {
+		t.Errorf("taking on the hostile faction's MEDIUM work:\n%s", out)
+	}
+	if out := say(t, env, p, ctx, "missions"); !strings.Contains(out,
+		"Government is hostile to you: it gives you no work from MEDIUM up (1 offer kept from you), and its work below that is the way back.") {
+		t.Errorf("the board does not say what the hostile faction keeps:\n%s", out)
+	}
+	if out := say(t, env, p, ctx, "mission accept 2"); !strings.Contains(out, "on delivery") {
+		t.Errorf("taking on the hostile faction's EASY work:\n%s", out)
+	}
+
+	// Back to neutral: the work is offered again, and nothing is said.
+	favour(t, env, p.AccountID, store.Repute{Factions: map[string]int{"GOVERNMENT": 5}})
+	if got := shown(); !slices.Equal(got, []int{1, 3, 4, 2}) {
+		t.Errorf("with the government neutral the board shows %v, want #1, #3, #4 on offer and #2 taken", got)
+	}
+	if out := say(t, env, p, ctx, "missions"); strings.Contains(out, "hostile") {
+		t.Errorf("the board still speaks of a hostile faction:\n%s", out)
+	}
+}
+
+// TestAHostileFactionAndTheRecordKeepOffersOfTheirOwn: a hostile faction's
+// offers are kept first; an entry on the record then keeps the state's
+// offers, and the best paid from MEDIUM up of what is left, so that an entry
+// always costs an offer of its own.
+func TestAHostileFactionAndTheRecordKeepOffersOfTheirOwn(t *testing.T) {
+	env := &Env{World: factionWorld(t)}
+	run := &store.Run{Factions: map[string]int{"CORPORATE": -21, "GOVERNMENT": -20}}
+	offer := func(client, band string, reward int64) store.Mission {
+		return store.Mission{Client: client, Difficulty: band, Reward: reward, State: store.MissionAvailable}
+	}
+	missions := []store.Mission{
+		offer("Home Bank", "INSANE", 25000),
+		offer("Home Bank", "EASY", 2000),
+		offer("Test Office", "MEDIUM", 6000),
+		offer("Test College", "HARD", 9000),
+		offer("a client who did not give a name", "MEDIUM", 5000),
+		{Client: "Home Bank", Difficulty: "HARD", Reward: 12000, State: store.MissionAccepted},
+	}
+	for entries, want := range map[int][]hold{
+		0: {heldByFaction, offered, offered, offered, offered, offered},
+		1: {heldByFaction, offered, heldByRecord, heldByRecord, offered, offered},
+		2: {heldByFaction, offered, heldByRecord, heldByRecord, heldByRecord, offered},
+	} {
+		if got := env.holds(run, missions, entries); !slices.Equal(got, want) {
+			t.Errorf("with %d entries: %v, want %v", entries, got, want)
+		}
+	}
+}
+
+// TestAHostileAgentIsDealtWorkTheyCanTake: when everything on the board is
+// kept from an agent by a hostile faction, the contract the board deals them
+// so that they have something to do is below MEDIUM.
+func TestAHostileAgentIsDealtWorkTheyCanTake(t *testing.T) {
+	env, _, accounts := engineEnvIn(t, factionWorld(t), "agent")
+	ctx := context.Background()
+	p := Player{AccountID: accounts[0], Username: "agent"}
+	run := mustRun(t, env, p.AccountID)
+	favour(t, env, p.AccountID, store.Repute{Reputation: 8, Factions: map[string]int{"GOVERNMENT": -30}})
+	var full []store.Mission
+	for range MaxAvailable {
+		full = append(full, store.Mission{
+			RunID: run.ID, Kind: MissionSteal, Target: "fort-annex", File: "/data/clients.db", Client: "Test Office",
+			Difficulty: "MEDIUM", Reward: 5000, ReputationRequired: 3, State: store.MissionAvailable, CreatedAt: env.Now(),
+		})
+	}
+	if err := env.Store.AddMissions(ctx, full); err != nil {
+		t.Fatal(err)
+	}
+
+	say(t, env, p, ctx, "missions")
+	run = mustRun(t, env, p.AccountID)
+	missions, err := env.Store.MissionsOfRun(ctx, run.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	views, err := env.contractViews(ctx, run, missions, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(views) != 1 {
+		t.Fatalf("the board offers %+v, want the one contract dealt for an agent the government is hostile to", views)
+	}
+	if m := missions[views[0].Number-1]; highBand(m.Difficulty) {
+		t.Errorf("the contract dealt is %s work for %s", m.Difficulty, m.Client)
+	}
+}
+
+// TestTheRecordCountsWhatItKeepsAlone: with a hostile faction and an entry
+// on the record, the record's part of the panel counts the offers the record
+// keeps, not the ones the faction does.
+func TestTheRecordCountsWhatItKeepsAlone(t *testing.T) {
+	env, _, _, p := bookingSetup(t)
+	ctx := context.Background()
+	run := mustRun(t, env, p.AccountID)
+	offer := func(client, band string, reward int64) store.Mission {
+		return store.Mission{
+			RunID: run.ID, Kind: MissionSteal, Target: "fort-annex", File: "/data/clients.db",
+			Client: client, Difficulty: band, Reward: reward, ReputationGain: 1,
+			State: store.MissionAvailable, CreatedAt: env.Now(),
+		}
+	}
+	if err := env.Store.AddMissions(ctx, []store.Mission{
+		offer("Test Social Register", "MEDIUM", 9000),
+		offer("City Police", "EASY", 2000),
+		offer("Home Bank", "MEDIUM", 7000),
+		offer("Home Bank", "TRIVIAL", 800),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	fort, _ := env.World.ServerByID("fort-main")
+	if _, _, err := env.book(ctx, run, fort, 0); err != nil {
+		t.Fatal(err)
+	}
+	favour(t, env, p.AccountID, store.Repute{Factions: map[string]int{"GOVERNMENT": -25}})
+	run = mustRun(t, env, p.AccountID)
+	missions, err := env.Store.MissionsOfRun(ctx, run.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := env.holds(run, missions, 1)[:4]; !slices.Equal(got, []hold{heldByFaction, heldByRecord, heldByRecord, offered}) {
+		t.Fatalf("the offers are held %v", got)
+	}
+	v, err := env.ownRecordView(ctx, run, missions)
+	if err != nil || v == nil || v.Kept != 2 {
+		t.Errorf("the record's part of the panel is %+v (%v), want 2 offers kept by it", v, err)
 	}
 }

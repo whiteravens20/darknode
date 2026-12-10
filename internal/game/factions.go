@@ -108,6 +108,35 @@ func (e *Env) clientFaction(client string) world.Faction {
 	return world.FactionNone
 }
 
+// hostileTo is the factions hostile to the run, in the order the game names
+// them.
+func hostileTo(run *store.Run) []world.Faction {
+	var out []world.Faction
+	for _, f := range factionOrder {
+		if relationOf(viewOf(run, f)) == hostile {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
+// joinNames joins names as a sentence lists them: "A", "A and B", "A, B and
+// C".
+func joinNames(names []string) string {
+	if len(names) < 2 {
+		return strings.Join(names, "")
+	}
+	return strings.Join(names[:len(names)-1], ", ") + " and " + names[len(names)-1]
+}
+
+// offersText is a number of offers kept from the agent, as a sentence says it.
+func offersText(n int) string {
+	if n == 1 {
+		return "1 offer is"
+	}
+	return fmt.Sprintf("%d offers are", n)
+}
+
 // viewOf is how a faction sees the run.
 func viewOf(run *store.Run, f world.Faction) int {
 	return run.Factions[string(f)]

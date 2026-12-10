@@ -394,18 +394,18 @@ func (e *Env) fillBoard(ctx context.Context, run *store.Run) ([]store.Mission, b
 	// programs they do not have; when nothing on it is work they can take on
 	// and do, one contract is drawn that is.
 	k := e.kitOf(run)
-	// An offer an agent's record keeps from them is no work they can take on,
-	// and the one drawn for them is one it does not: below MEDIUM, from a
-	// client who still hires them.
+	// An offer an agent's record or a hostile faction keeps from them is no
+	// work they can take on, and the one drawn for them is one neither
+	// does: below MEDIUM, from a client who still hires them.
 	booked, err := e.standingEntries(ctx, run)
 	if err != nil {
 		return nil, false, err
 	}
 	all := append(slices.Clone(missions), fresh...)
-	hidden := e.withheld(all, booked)
+	hidden := e.holds(run, all, booked)
 	something := false
 	for i, m := range all {
-		if !hidden[i] && e.workable(run, k, m) {
+		if hidden[i] == offered && e.workable(run, k, m) {
 			something = true
 			break
 		}
@@ -414,7 +414,7 @@ func (e *Env) fillBoard(ctx context.Context, run *store.Run) ([]store.Mission, b
 		// Work the player holds keeps its target; an offer they cannot do
 		// does not keep it from one they can.
 		safe := st
-		safe.clean = booked > 0
+		safe.clean = booked > 0 || len(hostileTo(run)) > 0
 		safe.taken = map[string]bool{}
 		for _, m := range missions {
 			if m.State == store.MissionAccepted && !e.lapsed(m) {
@@ -516,11 +516,11 @@ func (e *Env) contractViews(ctx context.Context, run *store.Run, missions []stor
 	if err != nil {
 		return nil, err
 	}
-	hidden := e.withheld(missions, booked)
-	var offered, yours []ContractView
+	hidden := e.holds(run, missions, booked)
+	var onOffer, yours []ContractView
 	for i, m := range missions {
 		lapsed := e.lapsed(m)
-		if (lapsed || hidden[i]) && m.State == store.MissionAvailable {
+		if (lapsed || hidden[i] != offered) && m.State == store.MissionAvailable {
 			continue // withdrawn the next time the board is dealt, or kept from the agent
 		}
 		v := ContractView{
@@ -543,7 +543,7 @@ func (e *Env) contractViews(ctx context.Context, run *store.Run, missions []stor
 		}
 		switch m.State {
 		case store.MissionAvailable:
-			offered = append(offered, v)
+			onOffer = append(onOffer, v)
 		case store.MissionAccepted:
 			v.Yours, v.Kind = true, m.Kind
 			if s, ok := e.World.ServerByID(m.Target); ok {
@@ -568,7 +568,7 @@ func (e *Env) contractViews(ctx context.Context, run *store.Run, missions []stor
 			yours = append(yours, v)
 		}
 	}
-	return append(append([]ContractView{}, offered...), yours...), nil
+	return append(append([]ContractView{}, onOffer...), yours...), nil
 }
 
 // drawWorkable makes one contract the player can take on and do with the
@@ -1054,20 +1054,30 @@ func (e *Env) missions(ctx context.Context, c cmd) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
-	if booked > 0 {
-		kept := 0
-		for _, w := range e.withheld(missions, booked) {
-			if w {
-				kept++
-			}
+	holds := e.holds(c.run, missions, booked)
+	if hostile := hostileTo(c.run); len(hostile) > 0 {
+		names := make([]string, len(hostile))
+		for i, f := range hostile {
+			names[i] = factionNames[f]
 		}
-		offers := "offers are"
-		if kept == 1 {
-			offers = "offer is"
+		is, gives, its := "is", "it gives", "its"
+		if len(hostile) > 1 {
+			is, gives, its = "are", "they give", "their"
+		}
+		count := ""
+		if n := kept(holds, heldByFaction); n == 1 {
+			count = " (1 offer kept from you)"
+		} else if n > 1 {
+			count = fmt.Sprintf(" (%d offers kept from you)", n)
 		}
 		board.Lines = append(board.Lines, Line{Text: fmt.Sprintf(
-			"  %s hold %s on you: %d %s kept from you, and what you take on pays %d%% less. Clear your record at %s and on its archive.",
-			e.World.Police.Org.Name, entriesText(booked), kept, offers, booked*BookedPayCut, e.World.Police.Name), Kind: KindError})
+			"  %s %s hostile to you: %s you no work from MEDIUM up%s, and %s work below that is the way back.",
+			joinNames(names), is, gives, count, its), Kind: KindError})
+	}
+	if booked > 0 {
+		board.Lines = append(board.Lines, Line{Text: fmt.Sprintf(
+			"  %s hold %s on you: %s kept from you, and what you take on pays %d%% less. Clear your record at %s and on its archive.",
+			e.World.Police.Org.Name, entriesText(booked), offersText(kept(holds, heldByRecord)), booked*BookedPayCut, e.World.Police.Name), Kind: KindError})
 	}
 	board.Lines = append(board.Lines,
 		Line{Text: fmt.Sprintf("  rep %d. `mission accept <#>`, `mission submit <#>`, `mission abandon <#>`.",
@@ -1242,7 +1252,11 @@ func (e *Env) missionAccept(ctx context.Context, c cmd, m store.Mission, all []s
 	if err != nil {
 		return Result{}, err
 	}
-	if e.withheld(all, booked)[slices.IndexFunc(all, func(x store.Mission) bool { return x.ID == m.ID })] {
+	switch e.holds(c.run, all, booked)[slices.IndexFunc(all, func(x store.Mission) bool { return x.ID == m.ID })] {
+	case heldByFaction:
+		f := e.clientFaction(m.Client)
+		return errorResult(fmt.Sprintf("%s gives you no work from MEDIUM up while %s is hostile to you.", m.Client, factionNames[f])), nil
+	case heldByRecord:
 		return errorResult(fmt.Sprintf("That contract is not offered to you while %s hold a record on you.", e.World.Police.Org.Name)), nil
 	}
 	reward := paid(m.Reward, booked)
