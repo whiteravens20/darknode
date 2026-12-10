@@ -366,8 +366,10 @@ func (e *Engine) booked(ctx context.Context, account int64, run *store.Run, b st
 		e.out.Publish(account, DeltaAlert, AlertDelta{Text: text, Kind: KindError})
 	}
 	if n < PrisonEntries {
-		// The record, the board and the servers known have all moved.
-		e.publishRun(ctx, account)
+		// The record, the board and the servers known have all moved. The
+		// board is dealt again, so that an agent it now keeps every offer
+		// from is given something they can take on.
+		e.refresh(ctx, account)
 		return
 	}
 	if err := e.env.Store.EndRun(ctx, run.ID, e.env.Now(), store.OutcomePrison); err != nil {

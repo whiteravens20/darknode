@@ -612,6 +612,45 @@ func TestABookedAgentIsDealtWorkTheyCanTake(t *testing.T) {
 	}
 }
 
+// TestABookingDealsTheBoardAgain: when an entry the loop writes keeps every
+// offer on the board from the agent, the board is dealt again there and then,
+// and gives them one they can take on, with nothing typed.
+func TestABookingDealsTheBoardAgain(t *testing.T) {
+	env, e, _, p := bookingSetup(t)
+	ctx := context.Background()
+	earn(t, env, p.AccountID, 8)
+	run := mustRun(t, env, p.AccountID)
+	var full []store.Mission
+	for range MaxAvailable {
+		full = append(full, store.Mission{
+			RunID: run.ID, Kind: MissionSteal, Target: "fort-annex", File: "/data/clients.db", Client: "City Police",
+			Difficulty: "EASY", Reward: 2000, ReputationRequired: 3, State: store.MissionAvailable, CreatedAt: env.Now(),
+		})
+	}
+	if err := env.Store.AddMissions(ctx, full); err != nil {
+		t.Fatal(err)
+	}
+	fort, _ := env.World.ServerByID("fort-main")
+	booking, n, err := env.book(ctx, run, fort, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.booked(ctx, p.AccountID, run, booking, n)
+
+	run = mustRun(t, env, p.AccountID)
+	missions, err := env.Store.MissionsOfRun(ctx, run.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	views, err := env.contractViews(ctx, run, missions, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(views) != 1 {
+		t.Fatalf("after the booking the board offers %+v, want the one contract dealt for an agent with a record", views)
+	}
+}
+
 // TestAWalkAnswersForItsOwnVisitAlone: a walk books the agent for what was
 // done up to the moment it began, and leaves the trace of a later visit
 // coming.
