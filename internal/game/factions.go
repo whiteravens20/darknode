@@ -198,7 +198,7 @@ func priceOf(run *store.Run, list int64, research bool) priced {
 func (p priced) text() string {
 	switch {
 	case p.Gift:
-		return "nothing, as the universities' gift"
+		return "nothing, as the universities' one gift"
 	case p.Clean > 0:
 		return fmt.Sprintf("$%s, or $%s paid clean", money(p.List), money(p.Clean))
 	}
@@ -209,7 +209,7 @@ func (p priced) text() string {
 func (p priced) short() string {
 	switch {
 	case p.Gift:
-		return "free, a gift"
+		return "free, as the one gift"
 	case p.Clean > 0:
 		return fmt.Sprintf("$%s ($%s clean)", money(p.List), money(p.Clean))
 	}

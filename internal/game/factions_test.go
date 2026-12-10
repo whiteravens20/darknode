@@ -441,7 +441,7 @@ func TestAnAllyOfTheUniversitiesIsGivenResearch(t *testing.T) {
 	holding(t, env, p, 10000, 0)
 
 	out := say(t, env, p, ctx, "shop")
-	if !strings.Contains(out, "v1 free, a gift") || !strings.Contains(out, "Free: the universities give an ally one research program, once.") {
+	if !strings.Contains(out, "v1 free, as the one gift") || !strings.Contains(out, "Free: the universities give an ally one research program, once.") {
 		t.Errorf("the shop before the gift:\n%s", out)
 	}
 	if out := say(t, env, p, ctx, "shop buy decrypter"); !strings.Contains(out,
