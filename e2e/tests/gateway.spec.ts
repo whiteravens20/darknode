@@ -23,7 +23,7 @@ test('what is taken stays on the gateway until it is deleted', async ({ page }) 
 
   await panel.getByRole('tab', { name: 'Gateway' }).click();
   // A new run's gateway, as `status` puts it: CPU 2.0 GHz, RAM 4 GB, modem
-  // 100 Mbps, storage 256 GB, 2 NIC, security 1.
+  // 100 Gbps, storage 2 TB, 2 NIC, security 1.
   const hardware = panel.getByRole('region', { name: 'Hardware' });
   await expect(hardware.getByRole('term')).toHaveText([
     'CPU',
@@ -36,22 +36,22 @@ test('what is taken stays on the gateway until it is deleted', async ({ page }) 
   await expect(hardware.getByRole('definition')).toHaveText([
     '2.0 GHz',
     '4 GB',
-    '100 Mbps',
-    '256 GB',
+    '100 Gbps',
+    '2 TB',
     '2',
     '1',
   ]);
   await command(page, 'status');
   await expect(
     screen(page).getByText(
-      'CPU 2.0 GHz, RAM 4 GB, modem 100 Mbps, storage 256 GB, 2 NIC, security 1',
+      'CPU 2.0 GHz, RAM 4 GB, modem 100 Gbps, storage 2 TB (60 GB used), 2 NIC, security 1',
     ),
   ).toBeVisible();
   const copy = panel.getByRole('listitem').filter({ hasText: '/data/daybook.db' });
   await expect(copy).toContainText('from Meridian Savings, Branch Terminal');
   await command(page, 'gateway');
   await expect(
-    screen(page).getByText(/\/data\/daybook\.db\s+3 MB\s+from Meridian Savings, Branch Terminal/),
+    screen(page).getByText(/\/data\/daybook\.db\s+60 GB\s+from Meridian Savings, Branch Terminal/),
   ).toBeVisible();
 
   await copy.getByRole('button', { name: 'Delete…' }).click();
