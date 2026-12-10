@@ -139,7 +139,7 @@ func (e *Env) OpenInvestigation(ctx context.Context, run *store.Run, target *wor
 		return false, nil
 	}
 
-	due := investigationStart(target.Type())
+	due := stateStart(run, target, investigationStart(target.Type()))
 	if !standing && wipedWithV1 {
 		// Nothing says when it happened, so it takes longer to be noticed.
 		due += LogV3Delay

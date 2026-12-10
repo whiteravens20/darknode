@@ -296,3 +296,84 @@ func TestTheRecordCountsWhatItKeepsAlone(t *testing.T) {
 		t.Errorf("the record's part of the panel is %+v (%v), want 2 offers kept by it", v, err)
 	}
 }
+
+// TestTheGovernmentPacesItsOwnServers: on the state's own servers, how the
+// government sees the agent sets how fast a trace runs — faster when it is
+// hostile, slower when it is friendly, slower still when allied — and how
+// soon a break-in there is noticed; elsewhere, and while it is neutral,
+// nothing changes.
+func TestTheGovernmentPacesItsOwnServers(t *testing.T) {
+	w := factionWorld(t)
+	ssn, _ := w.ServerByID("ssn-register")
+	fort, _ := w.ServerByID("fort-main")
+	for view, want := range map[int]struct {
+		pace  float64
+		start int64
+	}{
+		-21: {1.3, 8}, -20: {1, 12}, 20: {1, 12}, 21: {0.8, 14}, 51: {0.6, 17},
+	} {
+		run := &store.Run{Factions: map[string]int{"GOVERNMENT": view}}
+		if got := statePace(run, ssn); got != want.pace {
+			t.Errorf("with the government at %d a trace on the register runs at %v, want %v", view, got, want.pace)
+		}
+		if got := stateStart(run, ssn, 12); got != want.start {
+			t.Errorf("with the government at %d the register notices after %d, want %d", view, got, want.start)
+		}
+		if got := statePace(run, fort); got != 1 {
+			t.Errorf("with the government at %d a trace at a corporation runs at %v", view, got)
+		}
+		if got := stateStart(run, fort, 40); got != 40 {
+			t.Errorf("with the government at %d a corporation notices after %d", view, got)
+		}
+	}
+}
+
+// TestAHostileGovernmentTracesFasterAndLooksSooner: a trace armed on the
+// state's own server against an agent the government is hostile to runs 1.3
+// times as fast as against one it is neutral to, and the break-in is looked
+// into after 70% of the time.
+func TestAHostileGovernmentTracesFasterAndLooksSooner(t *testing.T) {
+	env, now, accounts := engineEnvIn(t, factionWorld(t), "calm", "wanted")
+	e := NewEngine(env, &recorder{}, quietLogger())
+	ctx := context.Background()
+	favour(t, env, accounts[1], store.Repute{Factions: map[string]int{"GOVERNMENT": -25}})
+	ssn, _ := env.World.ServerByID("ssn-register")
+	rates := make([]float64, 2)
+	for i, account := range accounts {
+		p := Player{AccountID: account, Username: []string{"calm", "wanted"}[i]}
+		run := mustRun(t, env, account)
+		if err := env.Store.LearnServer(ctx, run.ID, ssn.ID); err != nil {
+			t.Fatal(err)
+		}
+		e.Join(account)
+		connectTo(t, env, e, now, p, ssn.IP.String())
+		e.ArmTrace(account, mustRun(t, env, account))
+		if tr, _ := e.Trace(account); tr == nil {
+			t.Fatalf("%s: no trace armed", p.Username)
+		}
+		tr, _ := e.Trace(account)
+		rates[i] = tr.rate
+
+		if err := env.Store.AddLogs(ctx, run.ID, []store.LogEntry{{
+			Server: ssn.ID, WorldTime: env.Clock.Now(env.Now()), Action: ActionCopy, Severity: 2,
+		}}); err != nil {
+			t.Fatal(err)
+		}
+		if opened, err := env.OpenInvestigation(ctx, mustRun(t, env, account), ssn, nil); err != nil || !opened {
+			t.Fatalf("%s: no investigation (%v)", p.Username, err)
+		}
+	}
+	if want := rates[0] * 1.3; rates[1] != want {
+		t.Errorf("the hostile government's trace runs at %v, want %v", rates[1], want)
+	}
+	for i, want := range []int64{12, 8} {
+		run := mustRun(t, env, accounts[i])
+		walks, err := env.Store.InvestigationsOfRun(ctx, run.ID)
+		if err != nil || len(walks) != 1 {
+			t.Fatalf("walks: %+v (%v)", walks, err)
+		}
+		if got := walks[0].Due - run.ExposureSeconds; got != want {
+			t.Errorf("run %d is looked into after %d, want %d", i, got, want)
+		}
+	}
+}

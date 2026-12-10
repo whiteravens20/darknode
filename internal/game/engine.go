@@ -875,6 +875,9 @@ func (e *Engine) ArmTrace(account int64, run *store.Run) {
 	r.runID = run.ID
 	r.meter = hasTool(run, traceTool)
 	r.trace = newTrace(r.conn, run.Gateway.Security, func(server string) bool { return holdsRoot(run, server) }, now)
+	// On the state's own servers, how the government sees the agent sets
+	// the pace as well.
+	r.trace.rate *= statePace(run, r.conn.Target)
 	view := r.trace.view(r.meter)
 	target := r.conn.Target.Name
 	e.mu.Unlock()

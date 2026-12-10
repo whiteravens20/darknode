@@ -108,6 +108,34 @@ func (e *Env) clientFaction(client string) world.Faction {
 	return world.FactionNone
 }
 
+// How the government's view of an agent changes its own servers, by what the
+// view comes to: how fast a trace runs there, against its own rate, and how
+// long a break-in there takes to be noticed, in percent of the time it would.
+// A neutral government changes neither.
+var (
+	stateTracePace = map[relation]float64{hostile: 1.3, friendly: 0.8, allied: 0.6}
+	stateNotice    = map[relation]int64{hostile: 70, friendly: 120, allied: 140}
+)
+
+// statePace is how much faster than its own rate a trace runs on a server,
+// by how the government sees the run: on the state's own servers alone.
+func statePace(run *store.Run, s *world.Server) float64 {
+	if pace, ok := stateTracePace[relationOf(viewOf(run, world.FactionGovernment))]; ok && s.Type().State() {
+		return pace
+	}
+	return 1
+}
+
+// stateStart is how long a break-in at a server takes to be noticed, from
+// the time it would take, by how the government sees the run: on the state's
+// own servers alone, to the nearest exposure-minute.
+func stateStart(run *store.Run, s *world.Server, start int64) int64 {
+	if pct, ok := stateNotice[relationOf(viewOf(run, world.FactionGovernment))]; ok && s.Type().State() {
+		return (start*pct + 50) / 100
+	}
+	return start
+}
+
 // hostileTo is the factions hostile to the run, in the order the game names
 // them.
 func hostileTo(run *store.Run) []world.Faction {
