@@ -168,6 +168,14 @@ func TestLoadReportsManyProblems(t *testing.T) {
 		"unknown start software": {"world.yaml",
 			strings.Replace(string(base()["world.yaml"].Data), "id: pass_breaker, version: 1", "id: ghost, version: 1", 1),
 			"unknown program"},
+		// The state's own organisations are the government's faction, and
+		// nothing else is.
+		"state of no faction": {"orgs/police.yaml",
+			strings.Replace(string(policed(func(s string) string { return s })["orgs/police.yaml"].Data), "faction: GOVERNMENT\n", "", 1),
+			"the state's own organisations, and nothing else, belong to the GOVERNMENT faction"},
+		"government of a bank": {"orgs/bank.yaml",
+			strings.Replace(string(base()["orgs/bank.yaml"].Data), "faction: CORPORATE", "faction: GOVERNMENT", 1),
+			"the state's own organisations, and nothing else, belong to the GOVERNMENT faction"},
 		// The police who book an agent keep criminal records somewhere real.
 		"unknown police": {"world.yaml",
 			strings.Replace(string(base()["world.yaml"].Data), "epoch: 2049-01-01T00:00:00Z", "epoch: 2049-01-01T00:00:00Z\npolice: ghost", 1),

@@ -24,6 +24,7 @@ const cityPolice = `
 id: police
 name: City Police
 type: CRIMINAL_DATABASE
+faction: GOVERNMENT
 location: { x: 10, y: 85 }
 servers:
   - id: police-records

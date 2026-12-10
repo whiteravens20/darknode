@@ -159,6 +159,7 @@ servers:
 id: ssn
 name: Test Social Register
 type: SOCIAL_SECURITY
+faction: GOVERNMENT
 location: { x: 85, y: 40 }
 servers:
   - id: ssn-register

@@ -326,6 +326,9 @@ func (v *validator) org(w *World, orgIDs map[string]string, file string, of *org
 	if !factions[of.Faction] {
 		v.add("%s: unknown faction %q", where, of.Faction)
 	}
+	if of.Type.State() != (of.Faction == FactionGovernment) {
+		v.add("%s: the state's own organisations, and nothing else, belong to the %s faction", where, FactionGovernment)
+	}
 	v.point(where, "location", of.Location)
 	if len(of.Servers) == 0 {
 		v.add("%s: an organisation needs at least one server", where)

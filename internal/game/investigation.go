@@ -68,9 +68,10 @@ func competent(t world.ServerType) bool {
 }
 
 // federal reports whether reaching the hop next to the gateway is already
-// enough for an arrest: the state does not fine, it comes for you.
+// enough for an arrest: on the state's own servers the state does not fine,
+// it comes for you.
 func federal(t world.ServerType) bool {
-	return t == world.TypeGovernment || t == world.TypeSocialSecurity || t == world.TypeCriminalDatabase
+	return t.State()
 }
 
 // severityOf is what one act is worth. Reading what somebody marked

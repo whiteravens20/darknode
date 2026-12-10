@@ -20,16 +20,13 @@ import (
 func factionWorld(t *testing.T) *world.World {
 	t.Helper()
 	files := testCatalogue()
-	for file, faction := range map[string]string{
-		"orgs/fort.yaml": "CORPORATE", "orgs/bank.yaml": "CORPORATE", "orgs/ssn.yaml": "GOVERNMENT",
-	} {
+	for file, faction := range map[string]string{"orgs/fort.yaml": "CORPORATE", "orgs/bank.yaml": "CORPORATE"} {
 		data := string(files[file].Data)
 		at := strings.Index(data, "\ntype: ")
 		end := at + 1 + strings.Index(data[at+1:], "\n")
 		files[file].Data = []byte(data[:end] + "\nfaction: " + faction + data[end:])
 	}
-	files["orgs/police.yaml"] = &fstest.MapFile{Data: []byte(strings.Replace(cityPolice,
-		"type: CRIMINAL_DATABASE\n", "type: CRIMINAL_DATABASE\nfaction: GOVERNMENT\n", 1))}
+	files["orgs/police.yaml"] = &fstest.MapFile{Data: []byte(cityPolice)}
 	files["orgs/office.yaml"] = &fstest.MapFile{Data: []byte(`
 id: office
 name: Test Office

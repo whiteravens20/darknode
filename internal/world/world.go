@@ -47,6 +47,13 @@ func (t ServerType) Public() bool {
 	return t == TypeInterNIC || t == TypeNews
 }
 
+// State reports whether this kind of organisation is the state's own: a
+// government office, the social insurance, or a criminal database. Every one
+// of them belongs to the government's faction, and nothing else does.
+func (t ServerType) State() bool {
+	return t == TypeGovernment || t == TypeSocialSecurity || t == TypeCriminalDatabase
+}
+
 // Faction is one of the four factions an organisation can belong to.
 type Faction string
 
