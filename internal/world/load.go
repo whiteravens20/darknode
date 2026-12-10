@@ -96,10 +96,12 @@ type orgFile struct {
 			From   string `yaml:"from"`
 		} `yaml:"log"`
 		People []struct {
-			Name     string `yaml:"name"`
-			Role     string `yaml:"role"`
-			Home     string `yaml:"home"`
-			Evidence []struct {
+			Name        string   `yaml:"name"`
+			Role        string   `yaml:"role"`
+			Home        string   `yaml:"home"`
+			Personality string   `yaml:"personality"`
+			Weak        []string `yaml:"weak"`
+			Evidence    []struct {
 				Name    string `yaml:"name"`
 				SizeMB  int    `yaml:"size_mb"`
 				Content string `yaml:"content"`
@@ -488,7 +490,8 @@ func (v *validator) org(w *World, orgIDs map[string]string, file string, of *org
 			if !strings.HasPrefix(pp.Home, "/") || path.Clean(pp.Home) != pp.Home || pp.Home == "/" {
 				v.add("%s: home %q must be an absolute, clean directory", pat, pp.Home)
 			}
-			person := Person{Name: pp.Name, Role: pp.Role, Home: pp.Home}
+			person := Person{Name: pp.Name, Role: pp.Role, Home: pp.Home, Personality: pp.Personality, Weak: pp.Weak}
+			v.socially(pat, pp.Personality, pp.Weak)
 			// A home is found by what is in it, so it has to hold something.
 			if !slices.ContainsFunc(srv.Files, func(f File) bool { return person.Holds(f.Path) }) {
 				v.add("%s: home %s holds none of the server's files", pat, pp.Home)
@@ -640,6 +643,33 @@ func fileOn(srv *Server, path string) (File, bool) {
 		}
 	}
 	return File{}, false
+}
+
+// socially checks how somebody may be worked on for the password: a
+// personality of the three, with one to three weak points of the five, none
+// twice; or neither, for somebody nobody works on.
+func (v *validator) socially(at, personality string, weak []string) {
+	switch personality {
+	case "":
+		if len(weak) > 0 {
+			v.add("%s: weak points need a personality", at)
+		}
+		return
+	case Gullible, Cautious, Paranoid:
+	default:
+		v.add("%s: personality %q is not gullible, cautious or paranoid", at, personality)
+	}
+	if len(weak) < 1 || len(weak) > 3 {
+		v.add("%s: somebody with a personality has one to three weak points", at)
+	}
+	for i, w := range weak {
+		if !WeakPoint(w) {
+			v.add("%s: weak point %q is none of %s", at, w, strings.Join(weakPoints, ", "))
+		}
+		if slices.Contains(weak[:i], w) {
+			v.add("%s: weak point %q twice", at, w)
+		}
+	}
 }
 
 // criminalFile is a server's criminal records as the catalogue writes them.

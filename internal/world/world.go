@@ -9,6 +9,7 @@ package world
 import (
 	"net/netip"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 )
@@ -145,7 +146,28 @@ type Person struct {
 	// Evidence is what a client may send to frame them, one piece to a
 	// contract. Somebody with none is only somebody else's colleague.
 	Evidence []Evidence
+	// Personality is how they take to being worked on for the password —
+	// Gullible, Cautious or Paranoid — and Weak what they fall for; empty
+	// for somebody nobody can work on.
+	Personality string
+	Weak        []string
 }
+
+// The personalities somebody may be worked on with.
+const (
+	Gullible = "gullible"
+	Cautious = "cautious"
+	Paranoid = "paranoid"
+)
+
+// weakPoints are what somebody may fall for: opening what is sent, a call
+// from the helpdesk, reading nothing twice, not knowing who is who yet, and
+// telling strangers too much.
+var weakPoints = []string{"curious", "trusts_it", "overworked", "new", "talkative"}
+
+// WeakPoint reports whether a name is one of the weak points somebody may
+// have.
+func WeakPoint(name string) bool { return slices.Contains(weakPoints, name) }
 
 // Holds reports whether a path is among the person's own files.
 func (p Person) Holds(path string) bool { return strings.HasPrefix(path, p.Home+"/") }

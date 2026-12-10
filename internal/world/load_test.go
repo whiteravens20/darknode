@@ -4,6 +4,7 @@ package world
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -832,6 +833,60 @@ func TestTranscriptsAreRefusedWhereTheyCannotBe(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, err := Load(schooled(func(s string) string { return strings.Replace(s, c.from, c.to, 1) }))
+			if err == nil || !strings.Contains(err.Error(), c.want) {
+				t.Errorf("got %v, want %q", err, c.want)
+			}
+		})
+	}
+}
+
+// TestStaffMayBeWorkedOn: somebody may carry a personality and the weak
+// points social engineering finds; somebody without is worked on by nobody.
+func TestStaffMayBeWorkedOn(t *testing.T) {
+	fsys := base()
+	fsys["orgs/bank.yaml"] = &fstest.MapFile{Data: []byte(staffed(`
+      - { name: Ann Teller, role: cashier, home: /home/ateller, personality: cautious, weak: [trusts_it, talkative] }
+      - { name: Bob Clerk, role: clerk, home: /home/bclerk }`))}
+	w, err := Load(fsys)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, _ := w.ServerByID("central-bank")
+	ann, _ := s.Person("Ann Teller")
+	if ann.Personality != Cautious || !slices.Equal(ann.Weak, []string{"trusts_it", "talkative"}) {
+		t.Errorf("Ann Teller loaded as %+v", ann)
+	}
+	if bob, _ := s.Person("Bob Clerk"); bob.Personality != "" || len(bob.Weak) != 0 {
+		t.Errorf("Bob Clerk loaded as %+v", bob)
+	}
+	for _, w := range []string{"curious", "trusts_it", "overworked", "new", "talkative"} {
+		if !WeakPoint(w) {
+			t.Errorf("%s is no weak point", w)
+		}
+	}
+	if WeakPoint("greedy") {
+		t.Error("greedy is taken for a weak point")
+	}
+}
+
+// TestStaffIsRefusedWhereItCannotBeWorkedOn: a personality is one of three,
+// with one to three weak points of the five, none twice; weak points come
+// with a personality.
+func TestStaffIsRefusedWhereItCannotBeWorkedOn(t *testing.T) {
+	ann := "{ name: Ann Teller, role: cashier, home: /home/ateller, personality: cautious, weak: [trusts_it, talkative] }"
+	weak := "weak: [trusts_it, talkative]"
+	for name, c := range map[string]struct{ from, to, want string }{
+		"no such personality":       {"personality: cautious", "personality: careless", `personality "careless" is not gullible, cautious or paranoid`},
+		"weak points alone":         {" personality: cautious,", "", "weak points need a personality"},
+		"no weak point":             {weak, "weak: []", "somebody with a personality has one to three weak points"},
+		"four weak points":          {weak, "weak: [trusts_it, talkative, new, curious]", "somebody with a personality has one to three weak points"},
+		"no such weak point":        {weak, "weak: [greedy]", `weak point "greedy" is none of curious, trusts_it, overworked, new, talkative`},
+		"the same weak point twice": {weak, "weak: [talkative, talkative]", `weak point "talkative" twice`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			fsys := base()
+			fsys["orgs/bank.yaml"] = &fstest.MapFile{Data: []byte(staffed("\n      - " + strings.Replace(ann, c.from, c.to, 1)))}
+			_, err := Load(fsys)
 			if err == nil || !strings.Contains(err.Error(), c.want) {
 				t.Errorf("got %v, want %q", err, c.want)
 			}
