@@ -275,7 +275,7 @@ func socialRefusal(c cmd, err error) (Result, bool) {
 // approach has now.
 func profileLine(p world.Person, o store.Social) Line {
 	return Line{
-		Text: fmt.Sprintf("%s is %s, and falls for being %s. Phishing %d%%, a pretext call %d%%.",
+		Text: fmt.Sprintf("%s is %s; weak points: %s. Phishing %d%%, a pretext call %d%%.",
 			p.Name, p.Personality, weakText(p),
 			socialChance(p, approachPhish, true, o.Tries), socialChance(p, approachPretext, true, o.Tries)),
 		Kind: KindOK,

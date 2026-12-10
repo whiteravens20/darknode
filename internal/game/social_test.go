@@ -210,7 +210,7 @@ func TestALookIntoSomebody(t *testing.T) {
 	written, _ := office.Person("Pam Para")
 	pam := drawnPerson(mustRun(t, env, p.AccountID).ID, "acme-main", written)
 	phish, pretext := socialChance(pam, approachPhish, true, 0), socialChance(pam, approachPretext, true, 0)
-	found := fmt.Sprintf("Pam Para is %s, and falls for being %s. Phishing %d%%, a pretext call %d%%.", pam.Personality, weakText(pam), phish, pretext)
+	found := fmt.Sprintf("Pam Para is %s; weak points: %s. Phishing %d%%, a pretext call %d%%.", pam.Personality, weakText(pam), phish, pretext)
 	if got := alertTexts(rec, p.AccountID); !strings.Contains(got, found) {
 		t.Errorf("what the look found:\n%s\nwant %q", got, found)
 	}
