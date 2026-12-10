@@ -16,6 +16,7 @@ export function PanelButton({
   tone = 'ok',
   type = 'button',
   disabled = false,
+  name,
 }: {
   children: ReactNode;
   onClick?: () => void;
@@ -24,6 +25,8 @@ export function PanelButton({
   type?: 'button' | 'submit';
   /** disabled is a button that cannot be pressed yet. */
   disabled?: boolean;
+  /** name says what the button does where its text alone does not. */
+  name?: string | undefined;
 }) {
   const colours =
     tone === 'danger'
@@ -32,6 +35,7 @@ export function PanelButton({
   return (
     <button
       type={type}
+      aria-label={name}
       onClick={onClick}
       disabled={disabled}
       className={`rounded-md border px-2.5 py-1 font-sans text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 disabled:cursor-not-allowed disabled:opacity-40 ${colours}`}

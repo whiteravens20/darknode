@@ -1,9 +1,10 @@
 // Copyright (C) 2026 White Ravens. AGPL-3.0-only with an additional term; see LICENSE and NOTICE.
 
+import { useState } from 'react';
 import type { OwnRecord, RunState } from '../api';
 import { formatSize, formatSpeed } from '../format';
 import { Icon, type IconName } from '../icons/Icon';
-import { AskFirst, Bar, type Command, dollars, Heading, Note, youHave } from './ui';
+import { AskFirst, Bar, type Command, dollars, Heading, Note, PanelButton, youHave } from './ui';
 
 /**
  * GatewayPanel is the player's gateway: first the hardware it has, then what
@@ -64,9 +65,11 @@ function Record({ record }: { record: OwnRecord }) {
 
 /**
  * Upgrades are the bigger parts the shop sells: faster processors, which set
- * the pace of every program, and more memory, which lets more run at once.
- * They are bought here, beside the hardware they replace; spending money asks
- * first.
+ * the pace of every program, more memory, which lets more run at once,
+ * bigger disks, which hold more copies, and faster modems, which bring them
+ * down sooner. They are bought here, beside the hardware they replace;
+ * spending money asks first. A disk is asked for in TB and a modem in Gbps,
+ * as the shop takes them.
  */
 function Upgrades({ run, onCommand }: { run: RunState; onCommand: Command }) {
   const kinds = [
@@ -77,6 +80,7 @@ function Upgrades({ run, onCommand }: { run: RunState; onCommand: Command }) {
       offers: run.upgrades.cpu,
       size: (mhz: number) => `${(mhz / 1000).toFixed(1)} GHz`,
       thing: (mhz: number) => `a ${(mhz / 1000).toFixed(1)} GHz processor`,
+      typed: (mhz: number) => mhz,
     },
     {
       id: 'memory',
@@ -85,6 +89,25 @@ function Upgrades({ run, onCommand }: { run: RunState; onCommand: Command }) {
       offers: run.upgrades.ram,
       size: (mb: number) => `${Math.floor(mb / 1024)} GB`,
       thing: (mb: number) => `${Math.floor(mb / 1024)} GB of memory`,
+      typed: (mb: number) => mb,
+    },
+    {
+      id: 'disks',
+      heading: 'Bigger disks',
+      word: 'disk',
+      offers: run.upgrades.disk,
+      size: formatSize,
+      thing: (mb: number) => `a ${formatSize(mb)} disk`,
+      typed: (mb: number) => mb / 1_000_000,
+    },
+    {
+      id: 'modems',
+      heading: 'Faster modems',
+      word: 'modem',
+      offers: run.upgrades.modem,
+      size: formatSpeed,
+      thing: (mbps: number) => `a ${formatSpeed(mbps)} modem`,
+      typed: (mbps: number) => mbps / 1000,
     },
   ].filter((k) => k.offers.length > 0);
   if (kinds.length === 0) return null;
@@ -96,22 +119,65 @@ function Upgrades({ run, onCommand }: { run: RunState; onCommand: Command }) {
             <Heading id={`${k.id}-heading`}>{k.heading}</Heading>
             {i === 0 && <span className="text-xs text-neutral-500">{youHave(run)}</span>}
           </div>
-          <div className="flex flex-wrap items-center gap-2">
+          <ul className="divide-y divide-neutral-900">
             {k.offers.map((p) => (
-              <AskFirst
+              <UpgradeRow
                 key={p.size}
-                label={`Buy ${k.size(p.size)} for ${dollars(p.price)}`}
+                size={k.size(p.size)}
+                price={dollars(p.price)}
                 question={`Spend ${dollars(p.price)} on ${k.thing(p.size)}?`}
-                confirm="Buy"
-                keep="Not now"
-                tone="ok"
-                onConfirm={() => onCommand(`shop buy ${k.word} ${p.size}`)}
+                onBuy={() => onCommand(`shop buy ${k.word} ${k.typed(p.size)}`)}
               />
             ))}
-          </div>
+          </ul>
         </section>
       ))}
     </>
+  );
+}
+
+/**
+ * UpgradeRow is one part the shop sells, in a row of the same columns as the
+ * others: what it is, what it costs, and Buy on the right. Buying asks first,
+ * on a line of its own under the row, so that nothing in the columns moves.
+ */
+function UpgradeRow({
+  size,
+  price,
+  question,
+  onBuy,
+}: {
+  size: string;
+  price: string;
+  question: string;
+  onBuy: () => void;
+}) {
+  const [asking, setAsking] = useState(false);
+  return (
+    <li className="grid grid-cols-[minmax(0,1fr)_6rem_auto] items-center gap-x-3 py-1.5">
+      <span className="text-neutral-100">{size}</span>
+      <span className="text-right text-neutral-400">{price}</span>
+      {/* While it asks, the button keeps its place, unseen, so the columns stay. */}
+      <span className={`flex justify-end ${asking ? 'invisible' : ''}`}>
+        <PanelButton name={`Buy ${size} for ${price}…`} onClick={() => setAsking(true)}>
+          Buy…
+        </PanelButton>
+      </span>
+      {asking && (
+        <span className="col-span-3 mt-1.5 flex flex-wrap items-center justify-end gap-2">
+          <span className="font-sans text-xs text-neutral-300">{question}</span>
+          <PanelButton
+            onClick={() => {
+              setAsking(false);
+              onBuy();
+            }}
+          >
+            Buy
+          </PanelButton>
+          <PanelButton onClick={() => setAsking(false)}>Not now</PanelButton>
+        </span>
+      )}
+    </li>
   );
 }
 
