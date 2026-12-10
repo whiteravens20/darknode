@@ -1,7 +1,7 @@
 // Copyright (C) 2026 White Ravens. AGPL-3.0-only with an additional term; see LICENSE and NOTICE.
 
 import { expect, test } from '@playwright/test';
-import { screen, signUp, terminal } from './helpers';
+import { command, screen, signUp, terminal } from './helpers';
 import { ownNetwork } from './instance';
 
 test.use(ownNetwork(7));
@@ -101,6 +101,10 @@ test('the panel sends the commands a player would type', async ({ page }) => {
     await expect(screen(page).getByText('> cp /data/daybook.db')).toBeVisible();
     await expect(daybook).toContainText('on your gateway', { timeout: 30_000 });
     await expect(daybook.getByRole('button', { name: 'Copy to your gateway' })).toBeHidden();
+
+    // Reading what needs root is an act the log keeps; reading what is
+    // published under /pub is not.
+    await command(page, 'cat /sys/terminal.cfg');
 
     // Destroying a file asks first, and sends nothing until it is answered.
     const config = panel.getByRole('listitem').filter({ hasText: '/sys/terminal.cfg' });
