@@ -63,7 +63,8 @@ export function TopBar({
               {connectionText(run.connection)}
             </Chip>
             {run.trace && (
-              <Chip icon="radar" title="Trace" tone="danger">
+              // Past half way the trace makes itself felt.
+              <Chip icon="radar" title="Trace" tone="danger" pulse={run.trace.progress >= 0.5}>
                 {traceText(run.trace)}
               </Chip>
             )}
@@ -119,12 +120,15 @@ function Chip({
   title,
   tone = 'plain',
   give = 0,
+  pulse = false,
   children,
 }: {
   icon: IconName;
   title: string;
   tone?: keyof typeof tones;
   give?: number;
+  /** pulse makes the chip throb, where the browser allows motion. */
+  pulse?: boolean;
   children: ReactNode;
 }) {
   return (
@@ -133,7 +137,7 @@ function Chip({
       style={give > 0 ? { flexShrink: give } : undefined}
       className={`inline-flex h-7 items-center gap-1.5 rounded-full border px-2.5 ${
         give > 0 ? 'max-w-[26rem] min-w-[7rem]' : ''
-      } ${tones[tone]}`}
+      } ${pulse ? 'motion-safe:animate-pulse' : ''} ${tones[tone]}`}
     >
       <Icon name={icon} className="size-3.5 opacity-70" />
       <span className="truncate">{children}</span>
