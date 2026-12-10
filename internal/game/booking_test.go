@@ -5,6 +5,7 @@ package game
 import (
 	"context"
 	"math/rand/v2"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -686,5 +687,56 @@ func TestACleanDrawNamesNoClientOfTheStates(t *testing.T) {
 	}
 	if state == 0 {
 		t.Error("no draw at all names a client of the state's, so this shows nothing")
+	}
+}
+
+// TestThePanelShowsTheAgentsOwnRecord: the run's state carries the agent's
+// record once they are booked — where it is kept, each entry and where it
+// stands on the terminal, and what the entries that stand cost — and keeps
+// the entries cleared for good, which cost nothing.
+func TestThePanelShowsTheAgentsOwnRecord(t *testing.T) {
+	env, _, _, p := bookingSetup(t)
+	ctx := context.Background()
+	record := func() *OwnRecordView {
+		t.Helper()
+		v, err := env.RunState(ctx, p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v.Record
+	}
+	if r := record(); r != nil {
+		t.Fatalf("before any booking the record is %+v", r)
+	}
+	run := mustRun(t, env, p.AccountID)
+	if err := env.Store.AddMissions(ctx, []store.Mission{{
+		RunID: run.ID, Kind: MissionSteal, Target: "fort-annex", File: "/data/clients.db", Client: "City Police",
+		Difficulty: "EASY", Reward: 2000, State: store.MissionAvailable, CreatedAt: env.Now(),
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	fort, _ := env.World.ServerByID("fort-main")
+	if _, _, err := env.book(ctx, run, fort, 0); err != nil {
+		t.Fatal(err)
+	}
+	want := OwnRecordView{
+		Keeper: "City Police, Records", Org: "City Police", Address: "172.16.40.1",
+		Entries:  []OwnEntryView{{Text: month(env) + " break-in at Fort Holdings"}},
+		Standing: 1, Prison: 3, Cut: 15, Kept: 1,
+	}
+	if r := record(); r == nil || !reflect.DeepEqual(*r, want) {
+		t.Fatalf("with one entry the panel shows %+v, want %+v", r, want)
+	}
+	if err := env.Store.ClearRecords(ctx, run.ID, "police-records", []string{"agent"}); err != nil {
+		t.Fatal(err)
+	}
+	if r := record(); r == nil || r.Standing != 1 || !r.Entries[0].Cleared || r.Entries[0].Back == "" {
+		t.Errorf("cleared on the terminal alone the panel shows %+v", r)
+	}
+	if err := env.Store.ClearRecords(ctx, run.ID, "police-archive", []string{"agent"}); err != nil {
+		t.Fatal(err)
+	}
+	if r := record(); r == nil || r.Standing != 0 || r.Cut != 0 || r.Kept != 0 || !r.Entries[0].Cleared || r.Entries[0].Back != "" {
+		t.Errorf("cleared for good the panel shows %+v", r)
 	}
 }

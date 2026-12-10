@@ -103,6 +103,9 @@ type RunView struct {
 	Investigations []InvestigationView `json:"investigations"`
 	// Probe is AddressProbe at work, or null.
 	Probe *ProbingView `json:"probe"`
+	// Record is the agent's own record, once the police have booked them;
+	// null before.
+	Record *OwnRecordView `json:"record"`
 }
 
 // MapPoint is a place on the world map, each coordinate from 0 to 100.
@@ -449,6 +452,9 @@ func (e *Env) RunState(ctx context.Context, p Player) (*RunView, error) {
 		if v.Contracts, err = e.contractViews(ctx, r, missions, planted); err != nil {
 			return nil, err
 		}
+	}
+	if v.Record, err = e.ownRecordView(ctx, r, missions); err != nil {
+		return nil, err
 	}
 	for _, a := range r.Accounts {
 		if a.Primary {

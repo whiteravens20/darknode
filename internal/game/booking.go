@@ -242,3 +242,57 @@ func entriesText(n int) string {
 	}
 	return fmt.Sprintf("%d entries", n)
 }
+
+// OwnRecordView is the agent's own record as the panel shows it: where it is
+// kept, every entry and where it stands there, and what the entries that
+// stand cost — how much less a contract taken on pays, in percent, and how
+// many offers on the board they keep from the agent. Prison is how many
+// entries are prison.
+type OwnRecordView struct {
+	Keeper   string         `json:"keeper"`
+	Org      string         `json:"org"`
+	Address  string         `json:"address"`
+	Entries  []OwnEntryView `json:"entries"`
+	Standing int            `json:"standing"`
+	Prison   int            `json:"prison"`
+	Cut      int            `json:"cut"`
+	Kept     int            `json:"kept"`
+}
+
+// OwnEntryView is an entry of the agent's own record. Cleared says it is
+// cleared on the records terminal, and Back how long until the archive puts it
+// back there; empty for one cleared for good.
+type OwnEntryView struct {
+	Text    string `json:"text"`
+	Cleared bool   `json:"cleared"`
+	Back    string `json:"back,omitempty"`
+}
+
+// ownRecordView is the agent's own record for the panel, with the board it
+// is read against; nil while the police hold no entry on the agent at all.
+func (e *Env) ownRecordView(ctx context.Context, run *store.Run, missions []store.Mission) (*OwnRecordView, error) {
+	own, err := e.ownRecord(ctx, run)
+	if err != nil || len(own) == 0 {
+		return nil, err
+	}
+	police := e.World.Police
+	n := standingOf(own)
+	v := &OwnRecordView{
+		Keeper: police.Name, Org: police.Org.Name, Address: police.IP.String(),
+		Standing: n, Prison: PrisonEntries, Cut: n * BookedPayCut,
+	}
+	for _, w := range e.withheld(missions, n) {
+		if w {
+			v.Kept++
+		}
+	}
+	for _, en := range own {
+		ev := OwnEntryView{Text: e.entryText(en.Booking)}
+		var back int64
+		if ev.Cleared, back = en.state.shown(false); back > 0 {
+			ev.Back = FormatGameDuration(back)
+		}
+		v.Entries = append(v.Entries, ev)
+	}
+	return v, nil
+}
