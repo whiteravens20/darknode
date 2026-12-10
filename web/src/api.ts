@@ -397,6 +397,21 @@ export interface RunState {
   probe: Probing | null;
   /** record is the agent's own record, once the police have booked them; null before. */
   record: OwnRecord | null;
+  /** factions are the four factions as they see the run. */
+  factions: Faction[];
+  /** faction_kept is how many offers on the board the hostile factions keep from the run. */
+  faction_kept: number;
+}
+
+/**
+ * Faction is how a faction sees the agent: the standing, from -100 to +100,
+ * what it comes to, and what it does to them now, empty for nothing.
+ */
+export interface Faction {
+  name: string;
+  standing: number;
+  relation: 'hostile' | 'neutral' | 'friendly' | 'allied';
+  does: string;
 }
 
 /**

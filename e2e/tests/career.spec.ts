@@ -1,7 +1,7 @@
 // Copyright (C) 2026 White Ravens. AGPL-3.0-only with an additional term; see LICENSE and NOTICE.
 
 import { expect, test } from '@playwright/test';
-import { screen, signUp } from './helpers';
+import { command, screen, signUp } from './helpers';
 import { ownNetwork } from './instance';
 
 test.use(ownNetwork(8));
@@ -48,6 +48,18 @@ test('the contracts, the bank and the programs are in the panel', async ({ page 
     await panel.getByRole('button', { name: 'Look at the board' }).click();
     await expect(screen(page).getByText('> missions')).toBeVisible();
     await expect(panel.getByRole('button', { name: 'Accept' }).first()).toBeVisible();
+  });
+
+  await test.step('the factions see a new agent as nothing either way', async () => {
+    await expect(panel.getByRole('list', { name: 'Factions' }).getByRole('meter')).toHaveCount(4);
+    for (const name of ['Corporate', 'Government', 'Underground', 'Academic']) {
+      await expect(panel.getByRole('meter', { name: `${name} standing` })).toHaveAttribute(
+        'aria-valuetext',
+        '0, neutral',
+      );
+    }
+    await command(page, 'factions');
+    await expect(screen(page).getByText(/Hostile below -20, friendly above 20/)).toBeVisible();
   });
 
   await test.step('a contract is taken on, dropped after asking, and another taken on', async () => {

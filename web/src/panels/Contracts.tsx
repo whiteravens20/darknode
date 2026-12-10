@@ -1,7 +1,7 @@
 // Copyright (C) 2026 White Ravens. AGPL-3.0-only with an additional term; see LICENSE and NOTICE.
 
 import { type ReactNode, useState } from 'react';
-import type { Contract, OwnRecord, RunState } from '../api';
+import type { Contract, Faction, OwnRecord, RunState } from '../api';
 import { AskFirst, type Command, dollars, Heading, Note, PanelButton } from './ui';
 
 /**
@@ -13,22 +13,28 @@ export function ContractsPanel({ run, onCommand }: { run: RunState; onCommand: C
   const contracts = run.contracts;
   if (contracts === null) {
     return (
-      <section aria-labelledby="contracts-heading" className="space-y-2">
-        <Heading id="contracts-heading">Contracts</Heading>
-        <Note>Nobody has looked at the board yet this run.</Note>
-        <PanelButton onClick={() => onCommand('missions')}>Look at the board</PanelButton>
-      </section>
+      <div className="space-y-4">
+        <FactionsSection factions={run.factions} />
+        <section aria-labelledby="contracts-heading" className="space-y-2">
+          <Heading id="contracts-heading">Contracts</Heading>
+          <Note>Nobody has looked at the board yet this run.</Note>
+          <PanelButton onClick={() => onCommand('missions')}>Look at the board</PanelButton>
+        </section>
+      </div>
     );
   }
   const offered = contracts.filter((c) => !c.yours);
   const yours = contracts.filter((c) => c.yours);
+  const hostile = run.factions.filter((f) => f.relation === 'hostile');
   return (
     <div className="space-y-4">
+      <FactionsSection factions={run.factions} />
       <section aria-labelledby="offers-heading">
         <div className="flex items-baseline justify-between">
           <Heading id="offers-heading">On offer</Heading>
           <span className="text-xs text-neutral-500">your reputation {run.reputation}</span>
         </div>
+        {hostile.length > 0 && <FactionNote hostile={hostile} kept={run.faction_kept} />}
         {run.record && run.record.standing > 0 && <RecordNote record={run.record} />}
         {offered.length === 0 ? (
           <Note>Nothing on the board.</Note>
@@ -176,6 +182,106 @@ function RecordNote({ record }: { record: OwnRecord }) {
     <p className="mb-2 text-xs text-rose-300">
       {record.org} hold {entries} on you: {record.kept} {offers} kept from you, and what you take on
       pays {record.cut}% less. Clear your record at {record.keeper} and on its archive.
+    </p>
+  );
+}
+
+/** What each relation looks like: the word, and the fill of the bar. */
+const RELATION_TONE: Record<Faction['relation'], { word: string; fill: string }> = {
+  hostile: { word: 'text-rose-300', fill: 'bg-rose-400/80' },
+  neutral: { word: 'text-neutral-400', fill: 'bg-neutral-500/80' },
+  friendly: { word: 'text-emerald-300', fill: 'bg-emerald-400/80' },
+  allied: { word: 'text-sky-300', fill: 'bg-sky-400/80' },
+};
+
+/** Where the bands start on a bar from -100 to +100, in per cent of its width. */
+const BAND_EDGES = [40, 60, 75];
+
+/** signed writes a standing with its sign, as `factions` does. */
+function signed(n: number): string {
+  return n > 0 ? `+${n}` : String(n);
+}
+
+/**
+ * FactionsSection is how the four factions see the agent, as `factions` shows
+ * it: for each, a bar from -100 to +100 marked where hostile, friendly and
+ * allied begin, the standing and what it comes to, and under them what it
+ * does to the agent now.
+ */
+function FactionsSection({ factions }: { factions: Faction[] }) {
+  return (
+    <section aria-labelledby="factions-heading">
+      <Heading id="factions-heading">Factions</Heading>
+      <ul
+        aria-label="Factions"
+        className="grid grid-cols-[auto_minmax(3rem,1fr)_auto_auto] items-center gap-x-2 gap-y-1.5 text-xs"
+      >
+        {factions.map((f) => (
+          <li key={f.name} className="col-span-4 grid grid-cols-subgrid items-center gap-y-0.5">
+            <span className="text-neutral-200">{f.name}</span>
+            <StandingBar faction={f} />
+            <span className="text-right text-neutral-300 tabular-nums">{signed(f.standing)}</span>
+            <span className={RELATION_TONE[f.relation].word}>{f.relation}</span>
+            {f.does !== '' && (
+              <p className="col-span-3 col-start-2 text-[11px]/snug text-neutral-500">{f.does}</p>
+            )}
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+/**
+ * StandingBar is a standing from -100 to +100: filled from the middle to it,
+ * in the colour of what it comes to, with the edges of the bands marked.
+ */
+function StandingBar({ faction: f }: { faction: Faction }) {
+  const at = (Math.max(-100, Math.min(100, f.standing)) + 100) / 2;
+  return (
+    <div
+      role="meter"
+      aria-label={`${f.name} standing`}
+      aria-valuemin={-100}
+      aria-valuemax={100}
+      aria-valuenow={f.standing}
+      aria-valuetext={`${signed(f.standing)}, ${f.relation}`}
+      className="relative h-1.5 rounded-full bg-white/5"
+    >
+      {BAND_EDGES.map((edge) => (
+        <span
+          key={edge}
+          aria-hidden
+          className="absolute -top-0.5 h-2.5 w-px bg-neutral-700"
+          style={{ left: `${edge}%` }}
+        />
+      ))}
+      <span aria-hidden className="absolute -top-1 left-1/2 h-3.5 w-px bg-neutral-500" />
+      <span
+        aria-hidden
+        className={`absolute inset-y-0 rounded-full ${RELATION_TONE[f.relation].fill}`}
+        style={{ left: `${Math.min(50, at)}%`, width: `${Math.abs(at - 50)}%` }}
+      />
+    </div>
+  );
+}
+
+/**
+ * FactionNote says what the hostile factions keep from the agent, in the
+ * words `missions` uses: no work from MEDIUM up, how many offers that is
+ * now, and the way back.
+ */
+function FactionNote({ hostile, kept }: { hostile: Faction[]; kept: number }) {
+  const names = hostile.map((f) => f.name);
+  const joined =
+    names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`;
+  const one = hostile.length === 1;
+  const count =
+    kept === 1 ? ' (1 offer kept from you)' : kept > 1 ? ` (${kept} offers kept from you)` : '';
+  return (
+    <p className="mb-2 text-xs text-rose-300">
+      {joined} {one ? 'is' : 'are'} hostile to you: {one ? 'it gives' : 'they give'} you no work
+      from MEDIUM up{count}, and {one ? 'its' : 'their'} work below that is the way back.
     </p>
   );
 }
