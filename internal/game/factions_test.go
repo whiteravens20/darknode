@@ -374,3 +374,330 @@ func TestTheWayBackIsTheHostileFactionsWork(t *testing.T) {
 		t.Errorf("the way back dealt is %s work for %s, want the college's below MEDIUM", m.Difficulty, m.Client)
 	}
 }
+
+// TestTheRecordCountsWhatItKeepsAlone: with a hostile faction and an entry
+// on the record, the record's part of the panel counts the offers the record
+// keeps, not the ones the faction does.
+func TestTheRecordCountsWhatItKeepsAlone(t *testing.T) {
+	env, _, _, p := bookingSetup(t)
+	ctx := context.Background()
+	run := mustRun(t, env, p.AccountID)
+	offer := func(client, band string, reward int64) store.Mission {
+		return store.Mission{
+			RunID: run.ID, Kind: MissionSteal, Target: "fort-annex", File: "/data/clients.db",
+			Client: client, Difficulty: band, Reward: reward, ReputationGain: 1,
+			State: store.MissionAvailable, CreatedAt: env.Now(),
+		}
+	}
+	if err := env.Store.AddMissions(ctx, []store.Mission{
+		offer("Test Social Register", "MEDIUM", 9000),
+		offer("City Police", "EASY", 2000),
+		offer("Home Bank", "MEDIUM", 7000),
+		offer("Home Bank", "TRIVIAL", 800),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	fort, _ := env.World.ServerByID("fort-main")
+	if _, _, err := env.book(ctx, run, fort, 0); err != nil {
+		t.Fatal(err)
+	}
+	favour(t, env, p.AccountID, store.Repute{Factions: map[string]int{"GOVERNMENT": -25}})
+	run = mustRun(t, env, p.AccountID)
+	missions, err := env.Store.MissionsOfRun(ctx, run.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := env.holds(run, missions, 1)[:4]; !slices.Equal(got, []hold{heldByFaction, heldByRecord, heldByRecord, offered}) {
+		t.Fatalf("the offers are held %v", got)
+	}
+	v, err := env.ownRecordView(ctx, run, missions)
+	if err != nil || v == nil || v.Kept != 2 {
+		t.Errorf("the record's part of the panel is %+v (%v), want 2 offers kept by it", v, err)
+	}
+}
+
+// TestTheGovernmentPacesItsOwnServers: on the state's own servers, how the
+// government sees the agent sets how fast a trace runs — faster when it is
+// hostile, slower when it is friendly, slower still when allied — and how
+// soon a break-in there is noticed; elsewhere, and while it is neutral,
+// nothing changes.
+func TestTheGovernmentPacesItsOwnServers(t *testing.T) {
+	w := factionWorld(t)
+	ssn, _ := w.ServerByID("ssn-register")
+	fort, _ := w.ServerByID("fort-main")
+	for view, want := range map[int]struct {
+		pace  float64
+		start int64
+	}{
+		-21: {1.3, 8}, -20: {1, 12}, 20: {1, 12}, 21: {0.8, 14}, 51: {0.6, 17},
+	} {
+		run := &store.Run{Factions: map[string]int{"GOVERNMENT": view}}
+		if got := statePace(run, ssn); got != want.pace {
+			t.Errorf("with the government at %d a trace on the register runs at %v, want %v", view, got, want.pace)
+		}
+		if got := stateStart(run, ssn, 12); got != want.start {
+			t.Errorf("with the government at %d the register notices after %d, want %d", view, got, want.start)
+		}
+		if got := statePace(run, fort); got != 1 {
+			t.Errorf("with the government at %d a trace at a corporation runs at %v", view, got)
+		}
+		if got := stateStart(run, fort, 40); got != 40 {
+			t.Errorf("with the government at %d a corporation notices after %d", view, got)
+		}
+	}
+}
+
+// TestAHostileGovernmentTracesFasterAndLooksSooner: a trace armed on the
+// state's own server against an agent the government is hostile to runs 1.3
+// times as fast as against one it is neutral to, and the break-in is looked
+// into after 70% of the time.
+func TestAHostileGovernmentTracesFasterAndLooksSooner(t *testing.T) {
+	env, now, accounts := engineEnvIn(t, factionWorld(t), "calm", "wanted")
+	e := NewEngine(env, &recorder{}, quietLogger())
+	ctx := context.Background()
+	favour(t, env, accounts[1], store.Repute{Factions: map[string]int{"GOVERNMENT": -25}})
+	ssn, _ := env.World.ServerByID("ssn-register")
+	rates := make([]float64, 2)
+	for i, account := range accounts {
+		p := Player{AccountID: account, Username: []string{"calm", "wanted"}[i]}
+		run := mustRun(t, env, account)
+		if err := env.Store.LearnServer(ctx, run.ID, ssn.ID); err != nil {
+			t.Fatal(err)
+		}
+		e.Join(account)
+		connectTo(t, env, e, now, p, ssn.IP.String())
+		e.ArmTrace(account, mustRun(t, env, account))
+		if tr, _ := e.Trace(account); tr == nil {
+			t.Fatalf("%s: no trace armed", p.Username)
+		}
+		tr, _ := e.Trace(account)
+		rates[i] = tr.rate
+
+		if err := env.Store.AddLogs(ctx, run.ID, []store.LogEntry{{
+			Server: ssn.ID, WorldTime: env.Clock.Now(env.Now()), Action: ActionCopy, Severity: 2,
+		}}); err != nil {
+			t.Fatal(err)
+		}
+		if opened, err := env.OpenInvestigation(ctx, mustRun(t, env, account), ssn, nil); err != nil || !opened {
+			t.Fatalf("%s: no investigation (%v)", p.Username, err)
+		}
+	}
+	if want := rates[0] * 1.3; rates[1] != want {
+		t.Errorf("the hostile government's trace runs at %v, want %v", rates[1], want)
+	}
+	for i, want := range []int64{12, 8} {
+		run := mustRun(t, env, accounts[i])
+		walks, err := env.Store.InvestigationsOfRun(ctx, run.ID)
+		if err != nil || len(walks) != 1 {
+			t.Fatalf("walks: %+v (%v)", walks, err)
+		}
+		if got := walks[0].Due - run.ExposureSeconds; got != want {
+			t.Errorf("run %d is looked into after %d, want %d", i, got, want)
+		}
+	}
+}
+
+// TestTheFactionsSetThePrices: hostile corporations make the shop dearer by
+// a tenth, rounded up, whatever pays; friendly and allied ones take a tenth
+// and a fifth off what is paid clean; friendly and allied universities take
+// a fifth off their research paid clean, the better of the two discounts
+// counting; and an ally of the universities is given one research program,
+// once.
+func TestTheFactionsSetThePrices(t *testing.T) {
+	for _, c := range []struct {
+		name                string
+		corporate, academic int
+		taken, research     bool
+		list                int64
+		want                store.Price
+		clean               int64
+	}{
+		{"neutral", 0, 0, false, false, 3000, store.Price{List: 3000}, 0},
+		{"friendly corporations", 21, 0, false, false, 3000, store.Price{List: 3000, CleanOff: 10}, 2700},
+		{"allied corporations", 51, 0, false, false, 3000, store.Price{List: 3000, CleanOff: 20}, 2400},
+		{"hostile corporations", -21, 0, false, false, 3001, store.Price{List: 3302}, 0},
+		{"friendly universities, research", 0, 21, false, true, 3000, store.Price{List: 3000, CleanOff: 20}, 2400},
+		{"friendly universities, not research", 0, 21, false, false, 3000, store.Price{List: 3000}, 0},
+		{"friendly with both, research", 21, 21, false, true, 3000, store.Price{List: 3000, CleanOff: 20}, 2400},
+		{"allied universities, research", 0, 51, false, true, 3000, store.Price{List: 3000, CleanOff: 20, Gift: true}, 2400},
+		{"allied universities, the gift taken", 0, 51, true, true, 3000, store.Price{List: 3000, CleanOff: 20}, 2400},
+		{"hostile corporations, friendly universities, research", -21, 21, false, true, 3000, store.Price{List: 3300, CleanOff: 20}, 2640},
+	} {
+		run := &store.Run{Factions: map[string]int{"CORPORATE": c.corporate, "ACADEMIC": c.academic}, GiftTaken: c.taken}
+		got := priceOf(run, c.list, c.research)
+		if got.Price != c.want || got.Clean != c.clean {
+			t.Errorf("%s: %+v, clean %d, want %+v, clean %d", c.name, got.Price, got.Clean, c.want, c.clean)
+		}
+	}
+}
+
+// TestAnAllyOfTheUniversitiesIsGivenResearch: the shop lists the next
+// research program free for an ally of the universities and gives it, once;
+// after that the research is a fifth cheaper paid clean, and the shop and
+// the panel say so.
+func TestAnAllyOfTheUniversitiesIsGivenResearch(t *testing.T) {
+	env, _, accounts := engineEnvIn(t, factionWorld(t), "agent")
+	ctx := context.Background()
+	p := Player{AccountID: accounts[0], Username: "agent"}
+	favour(t, env, p.AccountID, store.Repute{Factions: map[string]int{"ACADEMIC": 55}})
+	holding(t, env, p, 10000, 0)
+
+	out := say(t, env, p, ctx, "shop")
+	if !strings.Contains(out, "v1 free, as the one gift") || !strings.Contains(out, "Free: the universities give an ally one research program, once.") {
+		t.Errorf("the shop before the gift:\n%s", out)
+	}
+	if out := say(t, env, p, ctx, "shop buy decrypter"); !strings.Contains(out,
+		"Decrypter v1 installed, free: the universities give an ally one research program, once. $10,000 left.") {
+		t.Errorf("taking the gift:\n%s", out)
+	}
+	if !mustRun(t, env, p.AccountID).GiftTaken {
+		t.Error("the run has not had the gift")
+	}
+	if v := shopItem(t, env, p, "decrypter"); len(v.ForSale) != 1 || v.ForSale[0] != (PriceView{
+		Version: 2, Price: 6000, Clean: 4800, About: "a second version · needs a 3.0 GHz processor and 8 GB of memory",
+	}) {
+		t.Errorf("the panel sells the second Decrypter as %+v", v.ForSale)
+	}
+	if out := say(t, env, p, ctx, "shop"); !strings.Contains(out, "v2 $6,000 ($4,800 clean)") || !strings.Contains(out, "20% off paid clean: Academic is allied.") ||
+		strings.Contains(out, "gift") {
+		t.Errorf("the shop after the gift:\n%s", out)
+	}
+	out = say(t, env, p, ctx, "shop buy decrypter")
+	if !strings.Contains(out, "Decrypter v2 installed. $5,200 left.") || !strings.Contains(out, "20% off paid clean: Academic is allied.") {
+		t.Errorf("buying the second Decrypter:\n%s", out)
+	}
+}
+
+// TestFriendlyCorporationsDiscountCleanMoneyAlone: what clean money pays for
+// is a tenth cheaper with friendly corporations; dirty money pays the list
+// price for the rest.
+func TestFriendlyCorporationsDiscountCleanMoneyAlone(t *testing.T) {
+	env, _, accounts := engineEnvIn(t, factionWorld(t), "agent")
+	ctx := context.Background()
+	p := Player{AccountID: accounts[0], Username: "agent"}
+	favour(t, env, p.AccountID, store.Repute{Factions: map[string]int{"CORPORATE": 30}})
+	holding(t, env, p, 1000, 10000)
+
+	out := say(t, env, p, ctx, "shop buy pass_breaker")
+	if !strings.Contains(out, "PassBreaker v2 installed.") || !strings.Contains(out, "10% off paid clean: Corporate is friendly.") {
+		t.Errorf("buying with both:\n%s", out)
+	}
+	if own := ownAccount(mustRun(t, env, p.AccountID)); own.Clean != 0 || own.Dirty != 10000-1889 {
+		t.Errorf("after paying $1,000 clean for $1,111 of the price and the rest dirty, the account holds %+v", own)
+	}
+	// With no clean money nothing is taken off, and nothing is said of it.
+	out = say(t, env, p, ctx, "shop buy informant")
+	if !strings.Contains(out, "Informant v1 installed.") || strings.Contains(out, "off paid clean") {
+		t.Errorf("buying with dirty money alone:\n%s", out)
+	}
+	if own := ownAccount(mustRun(t, env, p.AccountID)); own.Dirty != 10000-1889-2500 {
+		t.Errorf("after paying $2,500 dirty the account holds %+v", own)
+	}
+}
+
+// TestHostileCorporationsMakeTheShopDearer: with the corporations hostile a
+// part costs a tenth more, whatever pays, and the shop says why.
+func TestHostileCorporationsMakeTheShopDearer(t *testing.T) {
+	env, _, accounts := engineEnvIn(t, factionWorld(t), "agent")
+	ctx := context.Background()
+	p := Player{AccountID: accounts[0], Username: "agent"}
+	favour(t, env, p.AccountID, store.Repute{Factions: map[string]int{"CORPORATE": -30}})
+	holding(t, env, p, 4399, 0)
+
+	if out := say(t, env, p, ctx, "shop buy cpu"); !strings.Contains(out, "A 3.0 GHz processor costs $4,400 and you have $4,399.") {
+		t.Errorf("short of the dearer price:\n%s", out)
+	}
+	if out := say(t, env, p, ctx, "shop"); !strings.Contains(out, "3.0 GHz $4,400") || !strings.Contains(out, "10% more: Corporate is hostile to you.") {
+		t.Errorf("the shop with the corporations hostile:\n%s", out)
+	}
+	if v := env.upgradeViews(mustRun(t, env, p.AccountID)).CPU; len(v) == 0 || v[0] != (PartView{Size: 3000, Price: 4400}) {
+		t.Errorf("the panel sells processors as %+v", v)
+	}
+	holding(t, env, p, 4400, 0)
+	out := say(t, env, p, ctx, "shop buy cpu")
+	if !strings.Contains(out, "A 3.0 GHz processor is in your gateway. $0 left.") || !strings.Contains(out, "10% more: Corporate is hostile to you.") {
+		t.Errorf("buying at the dearer price:\n%s", out)
+	}
+}
+
+// shopItem is a program as the panel's shop shows it to the player.
+func shopItem(t *testing.T, env *Env, p Player, id string) ShopItemView {
+	t.Helper()
+	for _, v := range env.shopViews(mustRun(t, env, p.AccountID)) {
+		if v.ID == id {
+			return v
+		}
+	}
+	t.Fatalf("the shop does not sell %s", id)
+	return ShopItemView{}
+}
+
+// TestWhatEachFactionDoes: what a faction does to the agent, as `factions`
+// and the panel say it, for every faction and what it comes to.
+func TestWhatEachFactionDoes(t *testing.T) {
+	for _, c := range []struct {
+		faction world.Faction
+		view    int
+		taken   bool
+		want    string
+	}{
+		{world.FactionCorporate, 0, false, ""},
+		{world.FactionCorporate, -21, false, "no work from MEDIUM up; the shop 10% dearer"},
+		{world.FactionCorporate, 21, false, "10% off in the shop, paid clean"},
+		{world.FactionCorporate, 51, false, "20% off in the shop, paid clean"},
+		{world.FactionGovernment, -21, false, "no work from MEDIUM up; on its servers a trace runs 30% faster, and a break-in is noticed sooner"},
+		{world.FactionGovernment, 21, false, "on its servers a trace runs 20% slower, and a break-in is noticed later"},
+		{world.FactionGovernment, 51, false, "on its servers a trace runs 40% slower, and a break-in is noticed later"},
+		{world.FactionUnderground, -21, false, "no work from MEDIUM up"},
+		{world.FactionUnderground, 51, false, ""},
+		{world.FactionAcademic, -21, false, "no work from MEDIUM up"},
+		{world.FactionAcademic, 21, false, "20% off Decrypter and AddressProbe, paid clean"},
+		{world.FactionAcademic, 51, false, "20% off Decrypter and AddressProbe, paid clean; the next of them free, once"},
+		{world.FactionAcademic, 51, true, "20% off Decrypter and AddressProbe, paid clean"},
+	} {
+		run := &store.Run{Factions: map[string]int{string(c.faction): c.view}, GiftTaken: c.taken}
+		if got := does(run, c.faction, relationOf(c.view)); got != c.want {
+			t.Errorf("%s at %d: %q, want %q", c.faction, c.view, got, c.want)
+		}
+	}
+}
+
+// TestTheFactionsCommandSaysWhereTheAgentStands: `factions` lists the four
+// factions, each with its standing, what it comes to and what it does, and
+// the panel is given the same.
+func TestTheFactionsCommandSaysWhereTheAgentStands(t *testing.T) {
+	env, _, accounts := engineEnvIn(t, factionWorld(t), "agent")
+	ctx := context.Background()
+	p := Player{AccountID: accounts[0], Username: "agent"}
+	favour(t, env, p.AccountID, store.Repute{Factions: map[string]int{"CORPORATE": 12, "GOVERNMENT": -25, "ACADEMIC": 55}})
+
+	out := say(t, env, p, ctx, "factions")
+	lines := strings.Split(out, "\n")
+	for i, want := range [][]string{
+		{"FACTION", "STANDING", "WHAT IT DOES"},
+		{"Corporate", "+12", "neutral", "—"},
+		{"Government", "-25", "hostile", "no work from MEDIUM up; on its servers a trace runs 30% faster"},
+		{"Underground", " 0", "neutral", "—"},
+		{"Academic", "+55", "allied", "the next of them free, once"},
+	} {
+		for _, part := range want {
+			if i >= len(lines) || !strings.Contains(lines[i], part) {
+				t.Errorf("line %d does not say %q:\n%s", i, part, out)
+			}
+		}
+	}
+	if !strings.Contains(out, "Hostile below -20, friendly above 20, allied above 50.") {
+		t.Errorf("`factions` does not say the bands:\n%s", out)
+	}
+
+	v, err := env.RunState(ctx, p)
+	if err != nil || v == nil {
+		t.Fatalf("run state: %v", err)
+	}
+	if len(v.Factions) != 4 || v.Factions[1] != (FactionView{
+		Name: "Government", Standing: -25, Relation: "hostile",
+		Does: "no work from MEDIUM up; on its servers a trace runs 30% faster, and a break-in is noticed sooner",
+	}) || v.Factions[2] != (FactionView{Name: "Underground", Relation: "neutral"}) {
+		t.Errorf("the panel is given %+v", v.Factions)
+	}
+}
