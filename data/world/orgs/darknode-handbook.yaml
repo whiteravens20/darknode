@@ -32,6 +32,7 @@ servers:
             /help/after.txt        what happens once you have gone
             /help/record.txt       your own record, and what it costs
             /help/work.txt         contracts, money, and what you owe
+            /help/factions.txt     your name, and the four factions
 
           Nothing in this game is decided by your screen. Every timer, every
           roll and every outcome is the server's; the page only shows you what
@@ -256,6 +257,10 @@ servers:
           entry at all, the state's clients will not hire you. `missions` says
           how much of the board is kept from you.
 
+          Each entry also costs you five of reputation and five of standing
+          with Government, the moment it is written; neither comes back when
+          the entry is cleared.
+
           The third entry is prison, and the run is over.
 
           An entry stands until it is cleared for good, like anybody's record:
@@ -274,7 +279,9 @@ servers:
           machine and what is wanted there. `mission accept <#>` takes one on,
           and it comes with the address of its target. `mission submit <#>`
           delivers it, and `mission abandon <#>` drops it — whoever was paying
-          remembers that.
+          remembers that, and so does your name: a contract dropped, run past
+          its deadline or handed in wrong takes back the reputation it would
+          have earned.
 
           A contract is done by doing it. For a theft, the copy has to be on
           your gateway; for a destruction, the file has to be gone; for a
@@ -395,8 +402,9 @@ servers:
 
           Harder work asks for a name you have earned, and pays for it. A
           contract with a deadline counts it in the time you spend playing, not
-          in the days of the calendar. When nothing on the board is work your
-          name allows and your programs can do, a client finds you one that is.
+          in the days of the calendar, and is closed the moment it runs out.
+          When nothing on the board is work your name allows and your programs
+          can do, a client finds you one that is.
 
           `bank` shows what you have. `shop` sells programs —
           FirewallBypass and ProxyBypass are what take you past your first
@@ -410,3 +418,42 @@ servers:
           spent. `launder <amount>` brings dirty money back clean, less 20%,
           after six hours of play. A bank already looking into you sees the
           transfers go.
+      - path: /help/factions.txt
+        size_mb: 1
+        content: |
+          YOUR NAME, AND THE FOUR FACTIONS
+
+          Your reputation is the name that opens harder work: each band of
+          the board asks for so much of it. A contract done raises it by what
+          its band is worth; one dropped, run past its deadline or handed in
+          wrong takes that back, and an entry on your record costs you five.
+          It never falls below nothing.
+
+          Four factions keep a view of you of their own, from -100 to +100:
+          Corporate, Government, Underground and Academic. `factions` shows
+          where you stand with each, and what it does. Below -20 a faction is
+          hostile, above 20 friendly, above 50 allied. Every run starts at
+          nothing with all four.
+
+          Work moves them. A contract against a corporation costs you three
+          with Corporate and earns you two with the Underground; against the
+          state's own machines, five with Government and three with the
+          Underground; against a university, three with Academic; against a
+          bank, two with Corporate and two with Government. A client who
+          belongs to a faction thinks five better of you for work done, and
+          an entry on your record costs you five with Government.
+
+          A hostile faction gives you no work from MEDIUM up: its clients'
+          harder offers are kept from the board, and `missions` says so. Its
+          work below MEDIUM is the way back.
+
+          Hostile corporations make the shop ten per cent dearer, whatever
+          pays; friendly ones take ten per cent off what you pay in clean
+          money, allied ones twenty. Friendly and allied universities take
+          twenty per cent off Decrypter and AddressProbe paid clean — the
+          better of the two discounts counts — and an ally of theirs is given
+          the next of them free, once.
+
+          On the state's own servers a hostile government runs the trace 30%
+          faster and notices a break-in sooner; a friendly one runs it 20%
+          slower and notices later, an allied one 40% slower.

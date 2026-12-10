@@ -496,3 +496,39 @@ func dailySize(s *world.Server, path string) int {
 	}
 	return 0
 }
+
+// TestTheHandbookListsEveryPage: the handbook's first page lists every other
+// page of it, each once, and nothing that is not there.
+func TestTheHandbookListsEveryPage(t *testing.T) {
+	w, err := world.Load(os.DirFS("../../data/world"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	help, ok := w.ServerByID("darknode-help")
+	if !ok {
+		t.Fatal("the shipped world has no handbook")
+	}
+	var pages []string
+	start := ""
+	for _, f := range help.Files {
+		if strings.HasPrefix(f.Path, "/help/") {
+			pages = append(pages, f.Path)
+		}
+		if f.Path == "/help/start.txt" {
+			start = f.Content
+		}
+	}
+	var listed []string
+	for _, line := range strings.Split(start, "\n") {
+		if fields := strings.Fields(line); len(fields) > 0 && strings.HasPrefix(fields[0], "/help/") {
+			listed = append(listed, fields[0])
+		}
+	}
+	want := slices.DeleteFunc(slices.Clone(pages), func(p string) bool { return p == "/help/start.txt" })
+	got := slices.Clone(listed)
+	slices.Sort(got)
+	slices.Sort(want)
+	if !slices.Equal(got, want) || len(slices.Compact(slices.Clone(got))) != len(got) {
+		t.Errorf("the first page lists %v, want every other page once: %v", listed, want)
+	}
+}
