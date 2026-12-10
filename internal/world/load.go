@@ -43,8 +43,9 @@ var logAction = regexp.MustCompile(`^[A-Z]{2,16}$`)
 // fails the start-up instead of silently dropping a value.
 
 type worldFile struct {
-	Epoch time.Time `yaml:"epoch"`
-	Start struct {
+	Epoch  time.Time `yaml:"epoch"`
+	Police string    `yaml:"police"`
+	Start  struct {
 		Links    []string `yaml:"links"`
 		Bank     string   `yaml:"bank"`
 		Software []struct {
@@ -922,6 +923,17 @@ func (v *validator) start(w *World, wf *worldFile) {
 		v.add("world.yaml: start.bank %q must also be in start.links", wf.Start.Bank)
 	default:
 		w.Start.Bank = bank
+	}
+	if wf.Police != "" {
+		s, ok := w.serverByID[wf.Police]
+		switch {
+		case !ok:
+			v.add("world.yaml: police names unknown server %q", wf.Police)
+		case s.Criminal == nil:
+			v.add("world.yaml: police %q keeps no criminal records", wf.Police)
+		default:
+			w.Police = s
+		}
 	}
 	for _, ref := range wf.Start.Software {
 		sw, ok := w.softwareByID[ref.ID]

@@ -168,6 +168,13 @@ func TestLoadReportsManyProblems(t *testing.T) {
 		"unknown start software": {"world.yaml",
 			strings.Replace(string(base()["world.yaml"].Data), "id: pass_breaker, version: 1", "id: ghost, version: 1", 1),
 			"unknown program"},
+		// The police who book an agent keep criminal records somewhere real.
+		"unknown police": {"world.yaml",
+			strings.Replace(string(base()["world.yaml"].Data), "epoch: 2049-01-01T00:00:00Z", "epoch: 2049-01-01T00:00:00Z\npolice: ghost", 1),
+			"police names unknown server"},
+		"police without records": {"world.yaml",
+			strings.Replace(string(base()["world.yaml"].Data), "epoch: 2049-01-01T00:00:00Z", "epoch: 2049-01-01T00:00:00Z\npolice: test-1", 1),
+			"keeps no criminal records"},
 		"filename mismatch": {"orgs/academy.yaml",
 			strings.Replace(string(base()["orgs/academy.yaml"].Data), "id: academy", "id: school", 1),
 			"must be named school.yaml"},

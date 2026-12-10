@@ -5,6 +5,12 @@
 # moment the instance was first started, at sixty times real speed.
 epoch: 2049-01-01T00:00:00Z
 
+# The police whose records terminal keeps an agent's own record: an agent
+# caught at a small offence — a server of security 4 or less that is not the
+# state's — is booked there instead of losing the run, and the third entry
+# is prison.
+police: city-police-records
+
 start:
   # The addresses a new agent already has.
   links:

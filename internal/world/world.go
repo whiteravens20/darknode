@@ -453,6 +453,10 @@ type World struct {
 	CPUs  []Part
 	RAM   []Part
 	Start Start
+	// Police is the server that keeps the record of an agent the police
+	// booked for a small offence; nil in a world with no police, where
+	// every catch ends the run.
+	Police *Server
 
 	serverByID   map[string]*Server
 	serverByIP   map[netip.Addr]*Server

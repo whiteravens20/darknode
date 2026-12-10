@@ -36,6 +36,11 @@ func TestShippedCatalogueLoads(t *testing.T) {
 	if w.Epoch.IsZero() {
 		t.Fatal("no epoch")
 	}
+	// An agent caught at a small offence is booked at the city police's
+	// records terminal, which the handbook and the records' own files name.
+	if w.Police == nil || w.Police.ID != "city-police-records" {
+		t.Fatalf("the police keeping agents' records are %+v", w.Police)
+	}
 }
 
 // TestEveryStartingLinkIsReachable checks that what a new agent is given is
