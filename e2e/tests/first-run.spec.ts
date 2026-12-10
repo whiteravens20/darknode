@@ -35,6 +35,21 @@ test('an agent signs up, starts a run, reads it, and comes back to it', async ({
     await expect(page.getByRole('heading', { name: 'DarkNode', level: 1 })).toBeVisible();
   });
 
+  await test.step('the page says the game is early, and its footer where the source is', async () => {
+    await expect(page.getByText('Early development.')).toBeVisible();
+    const footer = page.getByRole('contentinfo');
+    for (const [name, href] of [
+      ['Source', 'https://github.com/whiteravens20/darknode'],
+      ['Docs', 'https://wrservices.link'],
+      ['Support us', 'https://ko-fi.com/whiteravens20'],
+      ['© White Ravens', 'https://whiteravens.net'],
+    ] as const) {
+      await expect(footer.getByRole('link', { name })).toHaveAttribute('href', href);
+    }
+    // `go run` builds the server without a version, so it says it is `dev`.
+    await expect(footer.getByText('dev', { exact: true })).toBeVisible();
+  });
+
   await test.step('registration hands out eight recovery codes', async () => {
     await page.getByRole('button', { name: 'New agent' }).click();
     await page.getByLabel('Agent name').fill(agent);
