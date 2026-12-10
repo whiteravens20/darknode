@@ -100,9 +100,14 @@ type hop struct {
 // trace is a live trace. It outlives the connection that started it: being
 // thrown off the target does not stop the trace coming down the route.
 type trace struct {
-	hops  []hop
-	total float64
-	rate  float64
+	// target is the server it started from, which decides what reaching the
+	// gateway comes to, and started when: a walk the same visit opened
+	// began after it.
+	target  *world.Server
+	started time.Time
+	hops    []hop
+	total   float64
+	rate    float64
 	// done is how much of the cost has been burned, in trace-seconds.
 	done float64
 	// admin says whether anybody is watching this server: a monitor, or
@@ -121,7 +126,7 @@ type trace struct {
 // stays masked for the whole trace, which is what makes masking it first
 // worth doing.
 func newTrace(c *Connection, gatewaySecurity int, rooted func(string) bool, now time.Time) *trace {
-	t := &trace{reported: now}
+	t := &trace{target: c.Target, started: now, reported: now}
 
 	t.hops = append(t.hops, hop{id: c.Target.ID, name: c.Target.Name, cost: CostTarget})
 	// The trace walks the route backwards: the relay nearest the target

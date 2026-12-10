@@ -52,16 +52,23 @@ func (e *Env) recordsNow(ctx context.Context, run *store.Run, keeper *world.Serv
 // the server that keeps it holds while the backup has not put it back — a
 // game day of play — and for good where the backup was cleared before then.
 func recordNow(run *store.Run, keeper *world.Server, person string, clears []store.RecordClear) recordState {
+	return recordSince(run, keeper, person, clears, 0)
+}
+
+// recordSince is where an entry written at a moment of the run's play stands:
+// only a clearing made then or later covers it. A record of the world's own is
+// there from the first moment.
+func recordSince(run *store.Run, keeper *world.Server, person string, clears []store.RecordClear, since int64) recordState {
 	var st recordState
 	var backedUp []int64
 	for _, c := range clears {
-		if c.Server == keeper.Criminal.Backup.ID && strings.EqualFold(c.Person, person) {
+		if c.Server == keeper.Criminal.Backup.ID && strings.EqualFold(c.Person, person) && c.Exposure >= since {
 			backedUp = append(backedUp, c.Exposure)
 		}
 	}
 	st.backup = len(backedUp) > 0
 	for _, c := range clears {
-		if c.Server != keeper.ID || !strings.EqualFold(c.Person, person) {
+		if c.Server != keeper.ID || !strings.EqualFold(c.Person, person) || c.Exposure < since {
 			continue
 		}
 		restore := c.Exposure + BackupAfter
@@ -140,14 +147,15 @@ func (e *Env) criminalLines(ctx context.Context, run *store.Run, s *world.Server
 	}
 	var rows [][]string
 	for _, r := range keeper.Criminal.List {
-		state := "on file"
-		switch cleared, back := states[strings.ToLower(r.Person)].shown(onBackup); {
-		case cleared && back > 0:
-			state = fmt.Sprintf("cleared, back from the backup in %s", FormatGameDuration(back))
-		case cleared:
-			state = "cleared"
-		}
-		rows = append(rows, []string{r.Person, strings.Join(r.Entries, "; "), state})
+		rows = append(rows, []string{r.Person, strings.Join(r.Entries, "; "), stateText(states[strings.ToLower(r.Person)], onBackup)})
+	}
+	// The agent's own record, an entry to a row, where the police keep it.
+	own, err := e.ownRecordOn(ctx, run, keeper)
+	if err != nil {
+		return nil, err
+	}
+	for _, en := range own {
+		rows = append(rows, []string{run.Agent, e.entryText(en.Booking), stateText(en.state, onBackup)})
 	}
 	lines := []Line{{Text: ""}}
 	lines = append(lines, tableLines([]string{"PERSON", "CONVICTED OF", "STATE"}, KindHead, rows)...)
@@ -156,6 +164,27 @@ func (e *Env) criminalLines(ctx context.Context, run *store.Run, s *world.Server
 		hint = fmt.Sprintf("  This is the copy %s puts its records back from each night. `record clear <person>` clears one here.", keeper.Name)
 	}
 	return append(lines, Line{Text: hint, Kind: KindDim}), nil
+}
+
+// stateText is where a record stands on a server listing it, as the list
+// says it.
+func stateText(st recordState, onBackup bool) string {
+	switch cleared, back := st.shown(onBackup); {
+	case cleared && back > 0:
+		return fmt.Sprintf("cleared, back from the backup in %s", FormatGameDuration(back))
+	case cleared:
+		return "cleared"
+	}
+	return "on file"
+}
+
+// ownRecordOn is the agent's own record on the server that keeps criminal
+// records, or on its backup: there only where the police keep it.
+func (e *Env) ownRecordOn(ctx context.Context, run *store.Run, keeper *world.Server) ([]ownEntry, error) {
+	if keeper != e.World.Police {
+		return nil, nil
+	}
+	return e.ownRecord(ctx, run)
 }
 
 // RecordsView is the criminal records a server keeps, or the copy of them on
@@ -201,14 +230,26 @@ func (e *Env) recordsView(ctx context.Context, run *store.Run, s *world.Server) 
 	}
 	v := &RecordsView{File: file, Backup: onBackup, Keeper: keeper.Name, Org: keeper.Org.Name}
 	for _, r := range keeper.Criminal.List {
-		rv := RecordView{Person: r.Person, Entries: r.Entries}
-		var back int64
-		if rv.Cleared, back = states[strings.ToLower(r.Person)].shown(onBackup); back > 0 {
-			rv.Back = FormatGameDuration(back)
-		}
-		v.List = append(v.List, rv)
+		v.List = append(v.List, recordView(r.Person, r.Entries, states[strings.ToLower(r.Person)], onBackup))
+	}
+	own, err := e.ownRecordOn(ctx, run, keeper)
+	if err != nil {
+		return nil, err
+	}
+	for _, en := range own {
+		v.List = append(v.List, recordView(run.Agent, []string{e.entryText(en.Booking)}, en.state, onBackup))
 	}
 	return v, nil
+}
+
+// recordView is a record as the panel shows it on a server listing it.
+func recordView(person string, entries []string, st recordState, onBackup bool) RecordView {
+	rv := RecordView{Person: person, Entries: entries}
+	var back int64
+	if rv.Cleared, back = st.shown(onBackup); back > 0 {
+		rv.Back = FormatGameDuration(back)
+	}
+	return rv
 }
 
 // record clears somebody's criminal record on the server the player is on:
@@ -229,6 +270,9 @@ func (e *Env) record(ctx context.Context, c cmd) (Result, error) {
 		return errorResult("Not without root here. The records are not yours to touch yet."), nil
 	}
 	person := strings.Join(c.args[1:], " ")
+	if keeper == e.World.Police && strings.EqualFold(person, c.run.Agent) {
+		return e.clearOwn(ctx, c, keeper, onBackup)
+	}
 	r, ok := keeper.Criminal.Record(person)
 	if !ok {
 		file := listOf(keeper, onBackup)
@@ -279,13 +323,70 @@ func (e *Env) record(ctx context.Context, c cmd) (Result, error) {
 	return Result{Changed: true, Lines: lines}, nil
 }
 
+// clearOwn clears the agent's own record on the records terminal that keeps
+// it, or on its archive: every entry written so far. An entry stops counting
+// against the agent once it is cleared for good, on the terminal and on the
+// archive before the archive puts it back.
+func (e *Env) clearOwn(ctx context.Context, c cmd, keeper *world.Server, onBackup bool) (Result, error) {
+	own, err := e.ownRecord(ctx, c.run)
+	if err != nil {
+		return Result{}, err
+	}
+	if len(own) == 0 {
+		return errorResult(fmt.Sprintf("%s keeps no record of you.", c.conn.Target.Name)), nil
+	}
+	if !slices.ContainsFunc(own, func(en ownEntry) bool { cleared, _ := en.state.shown(onBackup); return !cleared }) {
+		return errorResult("Your record is cleared here already."), nil
+	}
+	if err := e.logAct(ctx, c.run.ID, c.conn, ActionClear, true); err != nil {
+		return Result{}, err
+	}
+	if live, err := e.live(); err == nil {
+		live.ArmTrace(c.p.AccountID, c.run)
+	}
+	if err := e.Store.ClearRecords(ctx, c.run.ID, c.conn.Target.ID, []string{c.run.Agent}); err != nil {
+		return Result{}, err
+	}
+	if own, err = e.ownRecord(ctx, c.run); err != nil {
+		return Result{}, err
+	}
+	left := standingOf(own)
+	var lines []Line
+	switch {
+	case left == 0:
+		lines = []Line{
+			{Text: "Your record is cleared, here and on its backup: nothing stands against you now.", Kind: KindOK},
+		}
+	case onBackup:
+		lines = []Line{
+			{Text: "The backup of your record is gone.", Kind: KindOK},
+			{Text: fmt.Sprintf("  It still counts against you: clear it on %s too, before the night's restore puts back what is cleared there.",
+				keeper.Name), Kind: KindDim},
+		}
+	default:
+		lines = []Line{
+			{Text: "Your record is cleared here.", Kind: KindOK},
+			{Text: fmt.Sprintf("  %s puts its records back from a backup each night: clear it there too, or it is back in %s of play — and until it is gone from both, it counts against you.",
+				keeper.Org.Name, FormatGameDuration(BackupAfter)), Kind: KindDim},
+		}
+	}
+	return Result{Changed: true, Lines: lines}, nil
+}
+
 // purge destroys a file that lists criminal records, which `rm` has let
 // through, and every record on it with it: a louder line in the log than one
 // record cleared.
 func (e *Env) purge(ctx context.Context, c cmd, f world.File, keeper *world.Server, onBackup bool) (Result, error) {
-	people := make([]string, 0, len(keeper.Criminal.List))
+	people := make([]string, 0, len(keeper.Criminal.List)+1)
 	for _, r := range keeper.Criminal.List {
 		people = append(people, r.Person)
+	}
+	own, err := e.ownRecordOn(ctx, c.run, keeper)
+	if err != nil {
+		return Result{}, err
+	}
+	if len(own) > 0 {
+		people = append(people, c.run.Agent)
 	}
 	if err := e.Store.PurgeRecords(ctx, c.run.ID, c.conn.Target.ID, f.Path, people, e.Now()); err != nil {
 		return Result{}, err
@@ -308,7 +409,14 @@ func (e *Env) purge(ctx context.Context, c cmd, f world.File, keeper *world.Serv
 	}
 	after := fmt.Sprintf("  %s puts its records back from a backup each night: what the backup still holds is back in %s of play.",
 		keeper.Org.Name, FormatGameDuration(BackupAfter))
-	if !slices.ContainsFunc(slices.Collect(maps.Values(states)), func(st recordState) bool { return st.back > 0 }) {
+	// What the agent's own record will come to is what this run just did to
+	// it, read again.
+	if own, err = e.ownRecordOn(ctx, c.run, keeper); err != nil {
+		return Result{}, err
+	}
+	back := slices.ContainsFunc(slices.Collect(maps.Values(states)), func(st recordState) bool { return st.back > 0 }) ||
+		slices.ContainsFunc(own, func(en ownEntry) bool { return en.state.back > 0 })
+	if !back {
 		after = "  Nothing is left on its backup to put them back from: they stay cleared."
 	}
 	return Result{Changed: true, Lines: []Line{

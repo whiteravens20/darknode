@@ -1,0 +1,533 @@
+// Copyright (C) 2026 White Ravens. AGPL-3.0-only with an additional term; see LICENSE and NOTICE.
+
+package game
+
+import (
+	"context"
+	"strings"
+	"testing"
+	"testing/fstest"
+	"time"
+
+	"github.com/whiteravens20/darknode/internal/store"
+	"github.com/whiteravens20/darknode/internal/world"
+)
+
+// bookingWorld is the test world with the city police, whose records
+// terminal keeps the record of an agent caught at a small offence.
+func bookingWorld(t *testing.T) *world.World {
+	t.Helper()
+	files := testCatalogue()
+	files["orgs/police.yaml"] = &fstest.MapFile{Data: []byte(cityPolice)}
+	// A works of security 4, the most a small offence is at.
+	files["orgs/works.yaml"] = &fstest.MapFile{Data: []byte(`
+id: works
+name: Riverside Works
+type: CORPORATE
+location: { x: 85, y: 30 }
+servers:
+  - id: works-main
+    name: Riverside Works
+    ip: 172.16.0.20
+    security: 4
+    files:
+      - { path: /data/orders.db, size_mb: 3, sensitive: true, content: "What was ordered, and by whom." }
+`)}
+	files["world.yaml"].Data = []byte(strings.Replace(string(files["world.yaml"].Data),
+		"epoch: 2049-01-01T00:00:00Z\n", "epoch: 2049-01-01T00:00:00Z\npolice: police-records\n", 1))
+	w, err := world.Load(files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return w
+}
+
+// bookingSetup is an agent online in the world with the police.
+func bookingSetup(t *testing.T) (*Env, *Engine, *time.Time, Player) {
+	t.Helper()
+	env, now, accounts := engineEnvIn(t, bookingWorld(t), "agent")
+	e := NewEngine(env, &recorder{}, quietLogger())
+	p := Player{AccountID: accounts[0], Username: "agent"}
+	e.Join(p.AccountID)
+	return env, e, now, p
+}
+
+// bookings are the entries on the agent's own record.
+func bookings(t *testing.T, env *Env, p Player) []store.Booking {
+	t.Helper()
+	b, err := env.Store.Bookings(context.Background(), mustRun(t, env, p.AccountID).ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
+// month is the month of the game's clock now, as a record dates an entry.
+func month(env *Env) string { return env.Clock.Now(env.Now()).Format("2006-01") }
+
+// booked is how many entries of the agent's record stand.
+func booked(t *testing.T, env *Env, p Player) int {
+	t.Helper()
+	n, err := env.standingEntries(context.Background(), mustRun(t, env, p.AccountID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+// untilTheTraceIsGone runs the loop until the trace is over, or fails.
+func untilTheTraceIsGone(t *testing.T, env *Env, e *Engine, now *time.Time, p Player) {
+	t.Helper()
+	for range 20000 {
+		tickFor(env, e, now, Tick)
+		if tr, _ := e.Trace(p.AccountID); tr == nil {
+			return
+		}
+	}
+	t.Fatal("the trace never reached the gateway")
+}
+
+// TestATraceAtASmallServerBooksTheAgent: the trace from a server of security
+// 4 or less that is not the state's reaching the gateway cuts the connection
+// and writes an entry on the agent's record — what it was for, where, and
+// when — and the run goes on. The agent is told where the record is kept,
+// and has its address now. One visit is one entry: the walk the
+// administrator's cut opened for it is closed, and never books them again.
+func TestATraceAtASmallServerBooksTheAgent(t *testing.T) {
+	env, e, now, p := bookingSetup(t)
+	ctx := context.Background()
+	rec := e.out.(*recorder)
+
+	say(t, env, p, ctx, "bounce add 203.0.113.50")
+	say(t, env, p, ctx, "bounce add 203.0.113.51")
+	connectTo(t, env, e, now, p, "172.16.0.9")
+	if out := say(t, env, p, ctx, "run proxy_bypass"); !strings.Contains(out, "running against") {
+		t.Fatalf("setting ProxyBypass to work:\n%s", out)
+	}
+	for range 5000 {
+		tickFor(env, e, now, Tick)
+		if tr, _ := e.Trace(p.AccountID); tr != nil && tr.kicked {
+			break
+		}
+	}
+	run := mustRun(t, env, p.AccountID)
+	walks, err := env.Store.InvestigationsOfRun(ctx, run.ID)
+	if err != nil || len(walks) != 1 || walks[0].State != store.InvestigationRunning {
+		t.Fatalf("the administrator's cut opened %+v (%v), want one walk", walks, err)
+	}
+	untilTheTraceIsGone(t, env, e, now, p)
+
+	if runEnded(t, env, p) {
+		t.Fatal("a trace at a small server ended the run")
+	}
+	got := bookings(t, env, p)
+	if len(got) != 1 || got[0].Server != "fort-main" || got[0].Offence != "break-in" || got[0].Month != month(env) {
+		t.Fatalf("the record holds %+v, want one break-in at fort-main dated %s", got, month(env))
+	}
+	if e.Connection(p.AccountID) != nil {
+		t.Error("the agent is still connected after the trace reached the gateway")
+	}
+	if !mustRun(t, env, p.AccountID).Knows("police-records") {
+		t.Error("the agent was not given the address of the records terminal that keeps their record")
+	}
+	for _, want := range []string{
+		"The trace from Fort Holdings reached your gateway, and cut your connection.",
+		"City Police booked you: " + month(env) + " break-in at Fort Holdings. Your record is kept at City Police, Records (172.16.40.1).",
+		"One entry stands on your record: what you take on pays 15% less, the state's clients will not hire you, and one of the best paid jobs goes to somebody cleaner. Clear it at City Police, Records and on its archive; at three they lock you up.",
+	} {
+		if !alerted(rec, p.AccountID, want) {
+			t.Errorf("the agent was not told %q", want)
+		}
+	}
+
+	walks, err = env.Store.InvestigationsOfRun(ctx, run.ID)
+	if err != nil || len(walks) != 1 || walks[0].State != store.InvestigationAtGateway {
+		t.Errorf("after the booking the walk is %+v (%v), want it closed", walks, err)
+	}
+	for range 5 {
+		if err := env.Store.AddExposure(ctx, []int64{p.AccountID}, 100*InvestigationHop); err != nil {
+			t.Fatal(err)
+		}
+		e.advanceInvestigations(ctx)
+	}
+	if got := bookings(t, env, p); len(got) != 1 {
+		t.Errorf("one visit was booked %d times: %+v", len(got), got)
+	}
+}
+
+// TestAWalkFromASmallServerBooksTheAgent: a walk that follows the log of a
+// small server home books the agent for the worst of what was done there,
+// instead of arresting them, and the run goes on; every visit answers for
+// itself, and the third entry is prison, which the end of the run says.
+func TestAWalkFromASmallServerBooksTheAgent(t *testing.T) {
+	env, e, now, p := bookingSetup(t)
+	ctx := context.Background()
+	rec := e.out.(*recorder)
+	if err := env.Store.LearnServer(ctx, mustRun(t, env, p.AccountID).ID, "fort-annex"); err != nil {
+		t.Fatal(err)
+	}
+	visit := func() {
+		t.Helper()
+		rootOn(t, env, p, "fort-annex")
+		connectTo(t, env, e, now, p, "172.16.0.10")
+		if out := say(t, env, p, ctx, "cp /data/clients.db"); !strings.Contains(out, "coming down") {
+			t.Fatalf("taking a copy:\n%s", out)
+		}
+		tickFor(env, e, now, 2*time.Second)
+		say(t, env, p, ctx, "disconnect")
+		// The annex reads its log, and with no relay the walk's first step
+		// is the gateway.
+		if err := env.Store.AddExposure(ctx, []int64{p.AccountID}, 100*InvestigationHop); err != nil {
+			t.Fatal(err)
+		}
+		e.advanceInvestigations(ctx)
+	}
+
+	visit()
+	if runEnded(t, env, p) {
+		t.Fatal("a walk from a small server ended the run")
+	}
+	got := bookings(t, env, p)
+	if len(got) != 1 || got[0].Server != "fort-annex" || got[0].Offence != "data theft" {
+		t.Fatalf("the record holds %+v, want one data theft at fort-annex", got)
+	}
+	if !alerted(rec, p.AccountID, "Fort Holdings followed the trail to your gateway.") ||
+		!alerted(rec, p.AccountID, "City Police booked you: "+month(env)+" data theft at Fort Holdings.") {
+		t.Error("the agent was not told who followed them, and what they were booked for")
+	}
+
+	visit()
+	if runEnded(t, env, p) || booked(t, env, p) != 2 {
+		t.Fatalf("after a second visit the record stands at %d", booked(t, env, p))
+	}
+	if !alerted(rec, p.AccountID, "2 entries stand on your record: what you take on pays 30% less") ||
+		!alerted(rec, p.AccountID, "one more and they lock you up") {
+		t.Error("the agent was not told what two entries cost")
+	}
+
+	visit()
+	if !runEnded(t, env, p) {
+		t.Fatal("the third entry did not end the run")
+	}
+	last, err := env.Store.LastRun(ctx, p.AccountID)
+	if err != nil || last == nil || last.Outcome != store.OutcomePrison {
+		t.Fatalf("the run ended as %+v (%v), want prison", last, err)
+	}
+	if !alerted(rec, p.AccountID, "That is entry number 3 on your record. City Police came for you.") {
+		t.Error("the agent was not told why the run is over")
+	}
+	snap, err := env.Snapshot(ctx, p)
+	if err != nil || snap.Ended == nil || snap.Ended.Reason != "The police booked you a third time, and locked you up." {
+		t.Errorf("the end of the run says %+v (%v)", snap.Ended, err)
+	}
+}
+
+// TestThePracticeMachineOnlyCutsTheAgentOff: nobody books an agent for the
+// practice machine, in a world with police or without: the trace reaching
+// the gateway costs the connection, and the run goes on.
+func TestThePracticeMachineOnlyCutsTheAgentOff(t *testing.T) {
+	for name, w := range map[string]*world.World{"with police": bookingWorld(t), "without": testWorld(t)} {
+		t.Run(name, func(t *testing.T) {
+			env, now, accounts := engineEnvIn(t, w, "agent")
+			e := NewEngine(env, &recorder{}, quietLogger())
+			p := Player{AccountID: accounts[0], Username: "agent"}
+			e.Join(p.AccountID)
+			connectTo(t, env, e, now, p, "10.0.0.1")
+			say(t, env, p, context.Background(), "run pass_breaker")
+			untilTheTraceIsGone(t, env, e, now, p)
+			if runEnded(t, env, p) {
+				t.Fatal("the practice machine's trace ended the run")
+			}
+			if e.Connection(p.AccountID) != nil {
+				t.Error("the agent is still connected after the trace reached the gateway")
+			}
+			if got, err := env.Store.Bookings(context.Background(), mustRun(t, env, p.AccountID).ID); err != nil || len(got) != 0 {
+				t.Errorf("the practice machine booked the agent: %+v (%v)", got, err)
+			}
+			if !alerted(e.out.(*recorder), p.AccountID, "On the practice machine that costs you the connection and nothing more") {
+				t.Error("the agent was not told what the practice machine's trace cost")
+			}
+		})
+	}
+}
+
+// TestWhatACatchComesTo: the trace reaching the gateway books an agent at a
+// server of security 4 or less that is not the state's, and above it, or at
+// a server of the state's of any security, ends the run as it always did.
+func TestWhatACatchComesTo(t *testing.T) {
+	for _, c := range []struct {
+		name, server, ip, program string
+		ends                      bool
+	}{
+		{"a works of security 4 books", "works-main", "172.16.0.20", "pass_breaker", false},
+		{"a bank of security 5 ends the run", "home-bank", "172.16.0.1", "firewall_bypass", true},
+		{"the police archive, security 4, ends the run", "police-archive", "172.16.40.7", "pass_breaker", true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			env, e, now, p := bookingSetup(t)
+			ctx := context.Background()
+			if err := env.Store.LearnServer(ctx, mustRun(t, env, p.AccountID).ID, c.server); err != nil {
+				t.Fatal(err)
+			}
+			connectTo(t, env, e, now, p, c.ip)
+			if out := say(t, env, p, ctx, "run "+c.program); !strings.Contains(out, "running against") {
+				t.Fatalf("setting %s to work:\n%s", c.program, out)
+			}
+			for range 20000 {
+				tickFor(env, e, now, Tick)
+				if tr, _ := e.Trace(p.AccountID); tr == nil {
+					break
+				}
+			}
+			if !c.ends {
+				if runEnded(t, env, p) || len(bookings(t, env, p)) != 1 {
+					t.Fatalf("caught at %s the run ended, or the agent was not booked once", c.server)
+				}
+				return
+			}
+			last, err := env.Store.LastRun(ctx, p.AccountID)
+			if err != nil || last == nil || last.Outcome != store.OutcomeBusted {
+				t.Fatalf("caught at %s the run ended as %+v (%v), want busted", c.server, last, err)
+			}
+		})
+	}
+}
+
+// TestAnEntryNamesTheWorstOfAVisit: a visit is booked for the heaviest of its
+// acts, and of acts that weigh the same, for the worse offence; getting in
+// alone is a break-in.
+func TestAnEntryNamesTheWorstOfAVisit(t *testing.T) {
+	line := func(action string, sensitive bool) store.LogEntry {
+		return store.LogEntry{Action: action, Severity: severityOf(action, sensitive)}
+	}
+	for want, lines := range map[string][]store.LogEntry{
+		"break-in":            {line(ActionConnect, false), line(ActionRoot, false), line(ActionRead, true)},
+		"data theft":          {line(ActionConnect, false), line(ActionCopy, true), line(ActionRead, true)},
+		"fraud":               {line(ActionCopy, true), line(ActionSocial, false)},
+		"destruction of data": {line(ActionEdit, false), line(ActionDelete, true)},
+		"planting evidence":   {line(ActionDelete, true), line(ActionPlant, false)},
+		"sabotage":            {line(ActionRead, true), line(ActionKill, false), line(ActionPurge, false), line(ActionShutdown, false)},
+	} {
+		if got := offenceOf(lines); got != want {
+			t.Errorf("%v is booked as %q, want %q", lines, got, want)
+		}
+	}
+	if got := offenceOf(nil); got != "break-in" {
+		t.Errorf("a visit with nothing in the log is booked as %q", got)
+	}
+}
+
+// TestTheAgentsOwnRecordIsClearedLikeAnybodys: the records terminal lists
+// the agent's entries under their name. Cleared there, the record still
+// counts against them until it is cleared on the archive too before the
+// night's restore; then nothing stands. An entry written after a clearing is
+// not covered by it, and destroying both lists takes the agent's entries
+// with everybody else's.
+func TestTheAgentsOwnRecordIsClearedLikeAnybodys(t *testing.T) {
+	env, e, now, p := bookingSetup(t)
+	ctx := context.Background()
+	fort, _ := env.World.ServerByID("fort-main")
+	if _, _, err := env.book(ctx, mustRun(t, env, p.AccountID), fort, 0); err != nil {
+		t.Fatal(err)
+	}
+	entry := month(env) + " break-in at Fort Holdings"
+	rootOn(t, env, p, "police-records", "police-archive")
+	if err := env.Store.LearnServer(ctx, mustRun(t, env, p.AccountID).ID, "police-archive"); err != nil {
+		t.Fatal(err)
+	}
+	connectTo(t, env, e, now, p, "172.16.40.1")
+
+	out := say(t, env, p, ctx, "cat /records/criminal.db")
+	if row := rowOf(out, entry); !strings.HasPrefix(row, "agent") || !strings.HasSuffix(row, "on file") {
+		t.Fatalf("the records list the agent as %q:\n%s", row, out)
+	}
+	if out := say(t, env, p, ctx, "record clear Agent"); !strings.Contains(out, "Your record is cleared here.") ||
+		!strings.Contains(out, "until it is gone from both, it counts against you") {
+		t.Fatalf("clearing the agent's record on the terminal:\n%s", out)
+	}
+	if booked(t, env, p) != 1 {
+		t.Error("cleared on the terminal alone, the record no longer counts")
+	}
+	if row := rowOf(say(t, env, p, ctx, "cat /records/criminal.db"), entry); !strings.Contains(row, "cleared, back from the backup in") {
+		t.Errorf("after the clearing the terminal lists %q", row)
+	}
+
+	say(t, env, p, ctx, "disconnect")
+	connectTo(t, env, e, now, p, "172.16.40.7")
+	if out := say(t, env, p, ctx, "record clear agent"); !strings.Contains(out, "Your record is cleared, here and on its backup: nothing stands against you now.") {
+		t.Fatalf("clearing the agent's record on the archive:\n%s", out)
+	}
+	if booked(t, env, p) != 0 {
+		t.Error("cleared on the terminal and the archive, the record still counts")
+	}
+	if out := say(t, env, p, ctx, "record clear agent"); !strings.Contains(out, "Your record is cleared here already.") {
+		t.Errorf("clearing a cleared record again:\n%s", out)
+	}
+
+	// A new entry is not covered by the clearings made before it.
+	*now = now.Add(time.Second)
+	if err := env.Store.AddExposure(ctx, []int64{p.AccountID}, 60); err != nil {
+		t.Fatal(err)
+	}
+	if _, n, err := env.book(ctx, mustRun(t, env, p.AccountID), fort, 0); err != nil || n != 1 {
+		t.Fatalf("a new entry after the clearings leaves %d standing (%v), want 1", n, err)
+	}
+	view, err := env.recordsView(ctx, mustRun(t, env, p.AccountID), env.World.Police)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var mine []RecordView
+	for _, r := range view.List {
+		if r.Person == "agent" {
+			mine = append(mine, r)
+		}
+	}
+	if len(mine) != 2 || !mine[0].Cleared || mine[1].Cleared || mine[1].Entries[0] != entry {
+		t.Errorf("the panel lists the agent's record as %+v", mine)
+	}
+
+	// Cleared on the terminal alone, the new entry still counts: the
+	// archive's clearing was made before it, and covers only the old one.
+	say(t, env, p, ctx, "disconnect")
+	connectTo(t, env, e, now, p, "172.16.40.1")
+	if out := say(t, env, p, ctx, "record clear agent"); !strings.Contains(out, "Your record is cleared here.") {
+		t.Fatalf("clearing the new entry on the terminal:\n%s", out)
+	}
+	if booked(t, env, p) != 1 {
+		t.Error("an archive cleared before the entry was written counts as cleared for it")
+	}
+	// Destroying the archive's list takes the agent's copy with everybody's.
+	say(t, env, p, ctx, "disconnect")
+	connectTo(t, env, e, now, p, "172.16.40.7")
+	if out := say(t, env, p, ctx, "rm /backup/criminal.db"); !strings.Contains(out, "is gone") {
+		t.Fatalf("destroying the archive's list:\n%s", out)
+	}
+	if booked(t, env, p) != 0 {
+		t.Error("with the archive's list destroyed after the terminal was cleared, the record still counts")
+	}
+	// And the terminal's.
+	*now = now.Add(time.Second)
+	if err := env.Store.AddExposure(ctx, []int64{p.AccountID}, 60); err != nil {
+		t.Fatal(err)
+	}
+	if _, n, err := env.book(ctx, mustRun(t, env, p.AccountID), fort, 0); err != nil || n != 1 {
+		t.Fatalf("a third entry leaves %d standing (%v), want 1", n, err)
+	}
+	say(t, env, p, ctx, "disconnect")
+	connectTo(t, env, e, now, p, "172.16.40.1")
+	if out := say(t, env, p, ctx, "rm /records/criminal.db"); !strings.Contains(out, "is gone") {
+		t.Fatalf("destroying the terminal's list:\n%s", out)
+	}
+	say(t, env, p, ctx, "disconnect")
+	connectTo(t, env, e, now, p, "172.16.40.7")
+	if out := say(t, env, p, ctx, "record clear agent"); !strings.Contains(out, "Your record is cleared, here and on its backup") {
+		t.Errorf("with the terminal's list destroyed, clearing the archive:\n%s", out)
+	}
+	if booked(t, env, p) != 0 {
+		t.Error("with the terminal's list destroyed and the archive cleared, the record still counts")
+	}
+}
+
+// TestAWalkThatBooksTheAgentStopsTheVisitsTrace: one visit is one entry the
+// other way round too. A walk an administrator's cut opened that reaches the
+// gateway first books the agent, and the trace of that visit, still coming
+// down the route, stops.
+func TestAWalkThatBooksTheAgentStopsTheVisitsTrace(t *testing.T) {
+	env, e, now, p := bookingSetup(t)
+	ctx := context.Background()
+	say(t, env, p, ctx, "bounce add 203.0.113.50")
+	say(t, env, p, ctx, "bounce add 203.0.113.51")
+	connectTo(t, env, e, now, p, "172.16.0.9")
+	say(t, env, p, ctx, "run proxy_bypass")
+	for range 5000 {
+		tickFor(env, e, now, Tick)
+		if tr, _ := e.Trace(p.AccountID); tr != nil && tr.kicked {
+			break
+		}
+	}
+	for range 10 {
+		if len(bookings(t, env, p)) > 0 {
+			break
+		}
+		if err := env.Store.AddExposure(ctx, []int64{p.AccountID}, 100*InvestigationHop); err != nil {
+			t.Fatal(err)
+		}
+		e.advanceInvestigations(ctx)
+	}
+	if got := bookings(t, env, p); len(got) != 1 {
+		t.Fatalf("the walk left %+v on the record, want one entry", got)
+	}
+	if tr, _ := e.Trace(p.AccountID); tr != nil {
+		t.Error("the trace of a visit the walk booked the agent for is still coming")
+	}
+	tickFor(env, e, now, 3*time.Minute)
+	if got := bookings(t, env, p); len(got) != 1 || runEnded(t, env, p) {
+		t.Errorf("one visit left %d entries", len(got))
+	}
+}
+
+// TestAWalkAnswersForItsOwnVisitAlone: a walk books the agent for what was
+// done up to the moment it began, and leaves the trace of a later visit
+// coming.
+func TestAWalkAnswersForItsOwnVisitAlone(t *testing.T) {
+	env, e, now, p := bookingSetup(t)
+	ctx := context.Background()
+	if err := env.Store.LearnServer(ctx, mustRun(t, env, p.AccountID).ID, "fort-annex"); err != nil {
+		t.Fatal(err)
+	}
+	rootOn(t, env, p, "fort-annex")
+	// The first visit takes a copy, and its walk begins when it ends.
+	connectTo(t, env, e, now, p, "172.16.0.10")
+	say(t, env, p, ctx, "cp /data/clients.db")
+	tickFor(env, e, now, 2*time.Second)
+	say(t, env, p, ctx, "disconnect")
+	// The second destroys a file, and is still on when the first one's walk
+	// arrives.
+	connectTo(t, env, e, now, p, "172.16.0.10")
+	if out := say(t, env, p, ctx, "rm /pub/notice.txt"); !strings.Contains(out, "is gone") {
+		t.Fatalf("destroying the notice:\n%s", out)
+	}
+	if tr, _ := e.Trace(p.AccountID); tr == nil {
+		t.Fatal("the second visit started no trace")
+	}
+	if err := env.Store.AddExposure(ctx, []int64{p.AccountID}, 100*InvestigationHop); err != nil {
+		t.Fatal(err)
+	}
+	e.advanceInvestigations(ctx)
+	if got := bookings(t, env, p); len(got) != 1 || got[0].Offence != "data theft" {
+		t.Fatalf("the first visit's walk booked %+v, want one data theft", got)
+	}
+	if tr, _ := e.Trace(p.AccountID); tr == nil {
+		t.Error("the first visit's walk stopped the second visit's trace")
+	}
+	if e.Connection(p.AccountID) == nil {
+		t.Error("the first visit's walk cut the second visit's connection")
+	}
+}
+
+// TestWithoutPoliceACatchEndsTheRun: a world with no police has nobody to
+// book an agent, and a catch at a small server ends the run as it always did.
+func TestWithoutPoliceACatchEndsTheRun(t *testing.T) {
+	env, now, accounts := engineEnv(t, "agent")
+	e := NewEngine(env, &recorder{}, quietLogger())
+	p := Player{AccountID: accounts[0], Username: "agent"}
+	e.Join(p.AccountID)
+	ctx := context.Background()
+	if err := env.Store.LearnServer(ctx, mustRun(t, env, p.AccountID).ID, "fort-annex"); err != nil {
+		t.Fatal(err)
+	}
+	connectTo(t, env, e, now, p, "172.16.0.10")
+	if out := say(t, env, p, ctx, "run firewall_bypass"); !strings.Contains(out, "running against") {
+		t.Fatalf("setting FirewallBypass to work:\n%s", out)
+	}
+	for range 20000 {
+		tickFor(env, e, now, Tick)
+		if runEnded(t, env, p) {
+			break
+		}
+	}
+	last, err := env.Store.LastRun(ctx, p.AccountID)
+	if err != nil || last == nil || last.Outcome != store.OutcomeBusted {
+		t.Fatalf("without police the catch ended the run as %+v (%v), want busted", last, err)
+	}
+}

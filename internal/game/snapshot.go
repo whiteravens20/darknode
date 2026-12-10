@@ -50,6 +50,7 @@ var endReasons = map[string]string{
 	store.OutcomeBusted: "The trace reached your gateway.",
 	store.OutcomeArrest: "An investigation followed the trail you left in the logs. They have you.",
 	store.OutcomeDebt:   "The second window on your debt ran out.",
+	store.OutcomePrison: "The police booked you a third time, and locked you up.",
 }
 
 // WithSeq returns a copy of the snapshot numbered seq.

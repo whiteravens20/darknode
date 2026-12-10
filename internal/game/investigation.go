@@ -194,8 +194,10 @@ type investigationOutcome struct {
 	// fine is money owed, and seized the program taken.
 	fine   int64
 	seized string
-	// arrested ends the run.
+	// arrested ends the run, and booked, the server a small offence was at,
+	// writes an entry on the agent's record instead.
 	arrested bool
+	booked   *world.Server
 	// by is the server whose log the walk set out from, and reached the
 	// node of the route it has come to: what a penalty says it is for.
 	by, reached string
@@ -271,6 +273,11 @@ func (e *Env) StepInvestigation(ctx context.Context, in *store.Investigation, ru
 	switch {
 	case reached > relays:
 		in.State = store.InvestigationAtGateway
+		if e.catchAt(target) == catchBooks {
+			out.booked = target
+			out.alerts = append(out.alerts, fmt.Sprintf("%s followed the trail to your gateway.", target.Org.Name))
+			return out, nil
+		}
 		out.arrested = true
 		out.alerts = append(out.alerts, fmt.Sprintf(
 			"%s followed the trail to your gateway. They know who you are.", target.Org.Name))
@@ -400,6 +407,21 @@ func (e *Engine) applyOutcome(ctx context.Context, in store.Investigation, run *
 				"%s followed your trail to %s, the last link before your gateway: they came for your gear and took %s.",
 				out.by, out.reached, name))
 		}
+	}
+	if out.booked != nil {
+		booking, n, err := e.env.book(ctx, run, out.booked, in.LastLine)
+		if err != nil {
+			e.log.Error("book an agent a walk caught", "run", run.ID, "err", err)
+			return
+		}
+		// The visit is answered for: its trace, still coming after a cut,
+		// has nothing left to find.
+		e.stopTrace(in.AccountID, out.booked)
+		for _, text := range out.alerts {
+			e.out.Publish(in.AccountID, DeltaAlert, AlertDelta{Text: text, Kind: KindError})
+		}
+		e.booked(ctx, in.AccountID, run, booking, n)
+		return
 	}
 	if out.arrested {
 		if err := e.env.Store.EndRun(ctx, run.ID, e.env.Now(), store.OutcomeArrest); err != nil {

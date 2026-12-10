@@ -316,6 +316,10 @@ func (e *Engine) tick(ctx context.Context, dt time.Duration, now time.Time) {
 		e.refresh(ctx, account)
 	}
 	for _, b := range busted {
+		if b.server != nil {
+			e.caught(ctx, b)
+			continue
+		}
 		if err := e.env.Store.EndRun(ctx, b.runID, b.at, store.OutcomeBusted); err != nil && ctx.Err() == nil {
 			e.log.Error("end a run the trace caught", "run", b.runID, "err", err)
 			continue
@@ -324,6 +328,72 @@ func (e *Engine) tick(ctx context.Context, dt time.Duration, now time.Time) {
 		// The run is gone, and the loop cannot build a state without the
 		// database, so the browser is asked to take a fresh snapshot.
 		e.out.Publish(b.account, DeltaResync, ResyncDelta{})
+	}
+}
+
+// caught writes down what the trace reaching the gateway came to on a small
+// offence: an entry on the agent's record, the third of which is prison. The
+// visit is answered for, so a walk an administrator's cut opened for it has
+// nothing left to do.
+func (e *Engine) caught(ctx context.Context, b bustedRun) {
+	run, err := e.env.Store.ActiveRun(ctx, b.account)
+	if err != nil || run == nil || run.ID != b.runID {
+		if err != nil && ctx.Err() == nil {
+			e.log.Error("read the run the trace caught", "account", b.account, "err", err)
+		}
+		return
+	}
+	booking, n, err := e.env.book(ctx, run, b.server, 0)
+	if err != nil {
+		if ctx.Err() == nil {
+			e.log.Error("book an agent the trace caught", "run", run.ID, "err", err)
+		}
+		return
+	}
+	if err := e.env.Store.CloseWalks(ctx, run.ID, b.server.ID, b.since); err != nil && ctx.Err() == nil {
+		e.log.Error("close the walks of a visit answered for", "run", run.ID, "err", err)
+	}
+	e.out.Publish(b.account, DeltaAlert, AlertDelta{
+		Text: fmt.Sprintf("The trace from %s reached your gateway, and cut your connection.", b.server.Name), Kind: KindError,
+	})
+	e.booked(ctx, b.account, run, booking, n)
+}
+
+// booked tells the player of an entry the police wrote on their record, and
+// with the third, ends the run.
+func (e *Engine) booked(ctx context.Context, account int64, run *store.Run, b store.Booking, n int) {
+	for _, text := range e.env.bookedLines(b, n) {
+		e.out.Publish(account, DeltaAlert, AlertDelta{Text: text, Kind: KindError})
+	}
+	if n < PrisonEntries {
+		// The record, the board and the servers known have all moved.
+		e.publishRun(ctx, account)
+		return
+	}
+	if err := e.env.Store.EndRun(ctx, run.ID, e.env.Now(), store.OutcomePrison); err != nil {
+		if ctx.Err() == nil {
+			e.log.Error("end a run at the third entry", "run", run.ID, "err", err)
+		}
+		return
+	}
+	e.log.Info("run ended: the third entry on the record", "account", account, "run", run.ID)
+	e.out.Publish(account, DeltaAlert, AlertDelta{Text: "This run is over.", Kind: KindError})
+	e.out.Publish(account, DeltaResync, ResyncDelta{})
+}
+
+// stopTrace ends a trace still coming down the route after an administrator
+// cut the player off a server whose walk has caught them since: that visit is
+// answered for.
+func (e *Engine) stopTrace(account int64, server *world.Server) {
+	e.mu.Lock()
+	r := e.live[account]
+	stopped := r != nil && r.trace != nil && r.trace.kicked && r.trace.target == server
+	if stopped {
+		r.trace = nil
+	}
+	e.mu.Unlock()
+	if stopped {
+		e.out.Publish(account, DeltaTrace, TraceDelta{Trace: e.TraceView(account)})
 	}
 }
 
@@ -498,11 +568,15 @@ func (e *Engine) editDone(ctx context.Context, f finishedTool) {
 	e.publishRun(ctx, f.account)
 }
 
-// bustedRun is a run the trace reached the gateway of.
+// bustedRun is a run the trace reached the gateway of. With a server, it was
+// a small offence there: the agent is booked, and the run goes on; since is
+// when the trace started, which a walk of the same visit began after.
 type bustedRun struct {
 	account int64
 	runID   int64
 	at      time.Time
+	server  *world.Server
+	since   time.Time
 }
 
 // copiedFile is a file that finished coming down the line in this tick.
@@ -681,10 +755,29 @@ func (e *Engine) step(dt time.Duration, now time.Time) ([]finishedTool, []busted
 		progress := r.trace.advance(dt)
 		switch {
 		case progress >= 1:
-			// The trace is at the gateway. This run is over.
-			busted = append(busted, bustedRun{account: account, runID: r.runID, at: now})
-			alerts = append(alerts, alert{account, "The trace reached your gateway. This run is over.", KindError})
-			r.conn, r.trace, r.probe = nil, nil, nil
+			// The trace is at the gateway. What that comes to depends on
+			// where it came from: the end of the run, an entry on the
+			// agent's record, or on the practice machine, the connection.
+			switch e.env.catchAt(r.trace.target) {
+			case catchEnds:
+				busted = append(busted, bustedRun{account: account, runID: r.runID, at: now})
+				alerts = append(alerts, alert{account, "The trace reached your gateway. This run is over.", KindError})
+				r.conn, r.trace, r.probe = nil, nil, nil
+				continue
+			case catchBooks:
+				busted = append(busted, bustedRun{account: account, runID: r.runID, at: now,
+					server: r.trace.target, since: r.trace.started})
+			case catchPractice:
+				alerts = append(alerts, alert{account,
+					"The trace reached your gateway. On the practice machine that costs you the connection and nothing more; in the field it would be an entry on your record at the police.",
+					KindError})
+			}
+			if r.conn != nil {
+				r.conn = nil
+				connected = append(connected, account)
+			}
+			r.trace = nil
+			traced = append(traced, account)
 			continue
 
 		case r.trace.admin && progress >= AdminKicks && !r.trace.kicked:

@@ -134,3 +134,14 @@ var (
 	SocialAnalysisWork = 3 * float64(StartGateway.CPUMHz)
 	SocialTryWork      = 4 * float64(StartGateway.CPUMHz)
 )
+
+// The agent's own record. A small offence is one at a server of SmallSecurity
+// or less that is not the state's: caught at one, the agent is booked, not
+// taken. Each entry standing takes BookedPayCut percent off what a contract
+// taken on pays, and keeps one of the best paid offers from MEDIUM up off the
+// board; PrisonEntries of them is prison.
+const (
+	SmallSecurity = 4
+	BookedPayCut  = 15
+	PrisonEntries = 3
+)
