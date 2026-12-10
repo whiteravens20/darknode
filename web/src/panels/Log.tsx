@@ -29,7 +29,7 @@ export function LogPanel({
     return <Note>The connection is still coming up.</Note>;
   }
   if (target.log === null)
-    return <Note>Not without root here. The log is not yours to read yet.</Note>;
+    return <Note>Access denied: you are logged in as a guest. Get root first.</Note>;
   // A form left open on one server is not carried to the next.
   return (
     <LogOf

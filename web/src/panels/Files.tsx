@@ -125,8 +125,12 @@ export function FilesPanel({
   const evidence = (run.contracts ?? []).filter(
     (c) => c.yours && c.evidence !== undefined && c.address === here.ip,
   );
+  // Without root a player is a guest, shown only what is open to them: what a
+  // server publishes under /pub, and on a public service what it keeps open.
+  const guest = !connection.root && !connection.public;
+  const visible = guest ? here.files.filter((f) => f.readable) : here.files;
   const sought = query.trim().toLowerCase();
-  const shown = here.files.filter(
+  const shown = visible.filter(
     (f) =>
       sought === '' ||
       f.path.toLowerCase().includes(sought) ||
@@ -136,7 +140,12 @@ export function FilesPanel({
   return (
     <section aria-labelledby="files-heading">
       <Heading id="files-heading">Files on {connection.target.name}</Heading>
-      {here.files.length > 0 && (
+      {guest && visible.length > 0 && (
+        <p className="mb-2 text-xs text-neutral-400">
+          You are logged in as a guest: only what is published shows. Get root for the rest.
+        </p>
+      )}
+      {visible.length > 0 && (
         <input
           type="search"
           aria-label="Search the files"
@@ -151,7 +160,9 @@ export function FilesPanel({
           className="mb-2 w-full border border-neutral-700 bg-neutral-950 px-2 py-1 text-xs text-neutral-100 placeholder:text-neutral-500 focus:border-sky-500 focus:outline-none"
         />
       )}
-      {here.files.length === 0 ? (
+      {guest && visible.length === 0 ? (
+        <Note>Access denied: you are logged in as a guest. Get root first.</Note>
+      ) : here.files.length === 0 ? (
         <Note>Nothing on this machine.</Note>
       ) : shown.length === 0 ? (
         <Note>Nothing here matches “{query.trim()}”.</Note>
