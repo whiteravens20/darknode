@@ -42,7 +42,9 @@ test('an agent signs up, starts a run, reads it, and comes back to it', async ({
     await page.locator('form').getByRole('button', { name: 'Create the account' }).click();
 
     await expect(page.getByRole('heading', { name: 'Your recovery codes' })).toBeVisible();
-    await expect(page.getByRole('listitem')).toHaveCount(8);
+    await expect(
+      page.getByRole('list', { name: 'Recovery codes' }).getByRole('listitem'),
+    ).toHaveCount(8);
 
     await page.getByRole('checkbox').check();
     await page.getByRole('button', { name: 'Start playing' }).click();

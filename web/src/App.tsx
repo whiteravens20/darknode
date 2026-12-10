@@ -1,7 +1,7 @@
 // Copyright (C) 2026 White Ravens. AGPL-3.0-only with an additional term; see LICENSE and NOTICE.
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ApiError, api, type Line, type Registration } from './api';
+import { ApiError, api, type InstanceConfig, type Line } from './api';
 import { useSounds } from './useSounds';
 import { MapPane } from './panels/Map';
 import { SidePanel, type TabId } from './panels/SidePanel';
@@ -14,7 +14,7 @@ import { useStream } from './useStream';
 
 export function App() {
   const [username, setUsername] = useState<string | null>(null);
-  const [registration, setRegistration] = useState<Registration>('open');
+  const [config, setConfig] = useState<InstanceConfig | null>(null);
   const [ready, setReady] = useState(false);
 
   // On load, ask the server who we are: the session lives in a cookie the
@@ -22,8 +22,7 @@ export function App() {
   useEffect(() => {
     void (async () => {
       try {
-        const config = await api.config();
-        setRegistration(config.registration);
+        setConfig(await api.config());
       } catch {
         // An instance that cannot be reached still shows the sign-in page.
       }
@@ -44,7 +43,7 @@ export function App() {
 
   if (!ready) return <div className="p-6 font-mono text-sm text-neutral-500">Loading…</div>;
   if (username === null) {
-    return <SignIn registration={registration} onSignedIn={setUsername} />;
+    return <SignIn config={config} onSignedIn={setUsername} />;
   }
   return <Desk username={username} stream={stream} onSignedOut={signedOut} />;
 }

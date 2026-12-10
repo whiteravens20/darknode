@@ -7,7 +7,10 @@ export type Registration = 'open' | 'invite' | 'closed';
 
 export interface InstanceConfig {
   registration: Registration;
+  /** version is the build that runs, as its image was tagged: `edge-ced17d8`, or `dev`. */
   version: string;
+  /** source is where the source code of the running version can be had. */
+  source: string;
 }
 
 export interface Line {

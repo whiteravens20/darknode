@@ -1,7 +1,8 @@
 // Copyright (C) 2026 White Ravens. AGPL-3.0-only with an additional term; see LICENSE and NOTICE.
 
 import { type ReactNode, useEffect, useRef, useState } from 'react';
-import { ApiError, api, solve, type Registration } from './api';
+import { ApiError, api, solve, type InstanceConfig } from './api';
+import { Footer } from './Footer';
 import { Icon, type IconName } from './icons/Icon';
 
 type Mode = 'login' | 'register' | 'recover';
@@ -15,12 +16,14 @@ interface Puzzle {
 }
 
 export function SignIn({
-  registration,
+  config,
   onSignedIn,
 }: {
-  registration: Registration;
+  /** config is what the instance said about itself, or null when it could not be asked. */
+  config: InstanceConfig | null;
   onSignedIn: (username: string) => void;
 }) {
+  const registration = config?.registration ?? 'open';
   const [mode, setMode] = useState<Mode>('login');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
@@ -130,14 +133,14 @@ export function SignIn({
   }
 
   if (codes) {
-    return <RecoveryCodes codes={codes} onDone={() => onSignedIn(username)} />;
+    return <RecoveryCodes codes={codes} config={config} onDone={() => onSignedIn(username)} />;
   }
 
   const closed = mode === 'register' && registration === 'closed';
 
   return (
-    <Backdrop>
-      <div className="mx-auto grid min-h-screen max-w-6xl items-center gap-x-16 gap-y-10 px-6 py-12 lg:grid-cols-[1.15fr_1fr]">
+    <Backdrop config={config}>
+      <div className="mx-auto grid w-full max-w-6xl flex-1 items-center gap-x-16 gap-y-10 px-6 py-12 lg:grid-cols-[1.15fr_1fr]">
         <section>
           <h1 className="flex items-center gap-3 text-2xl font-semibold tracking-tight text-neutral-50">
             <img src="/favicon.svg" alt="" width={40} height={40} className="rounded-xl" />
@@ -311,11 +314,12 @@ const POINTS: { icon: IconName; title: string; text: string }[] = [
 
 /**
  * Backdrop is the dark of the page before the game: a faint grid, a route
- * across it and a gateway at its end, drawn for the look alone.
+ * across it and a gateway at its end, drawn for the look alone, with the
+ * footer at the bottom.
  */
-function Backdrop({ children }: { children: ReactNode }) {
+function Backdrop({ config, children }: { config: InstanceConfig | null; children: ReactNode }) {
   return (
-    <div className="relative min-h-screen overflow-hidden">
+    <div className="relative flex min-h-screen flex-col overflow-hidden">
       <div
         aria-hidden
         className="pointer-events-none absolute inset-0 bg-[radial-gradient(60rem_40rem_at_15%_-10%,rgb(16_185_129/0.14),transparent_60%),radial-gradient(50rem_40rem_at_100%_110%,rgb(245_158_11/0.06),transparent_60%)]"
@@ -361,16 +365,27 @@ function Backdrop({ children }: { children: ReactNode }) {
         />
         <rect x={11} y={81} width={2} height={2} rx={0.4} className="fill-emerald-400" />
       </svg>
-      <div className="relative">{children}</div>
+      <div className="relative flex flex-1 flex-col">{children}</div>
+      <div className="relative">
+        <Footer config={config} />
+      </div>
     </div>
   );
 }
 
-function RecoveryCodes({ codes, onDone }: { codes: string[]; onDone: () => void }) {
+function RecoveryCodes({
+  codes,
+  config,
+  onDone,
+}: {
+  codes: string[];
+  config: InstanceConfig | null;
+  onDone: () => void;
+}) {
   const [kept, setKept] = useState(false);
   return (
-    <Backdrop>
-      <div className="mx-auto flex min-h-screen max-w-md flex-col justify-center p-6">
+    <Backdrop config={config}>
+      <div className="mx-auto flex w-full max-w-md flex-1 flex-col justify-center p-6">
         <div className="rounded-2xl border border-white/10 bg-neutral-900/70 p-6 shadow-2xl shadow-black/50 backdrop-blur-xl sm:p-8">
           <h2 className="text-xl font-semibold tracking-tight text-neutral-50">
             Your recovery codes
@@ -379,7 +394,10 @@ function RecoveryCodes({ codes, onDone }: { codes: string[]; onDone: () => void 
             Each code works once and sets a new password. They are shown now and never again, so
             write them down or save them somewhere safe.
           </p>
-          <ul className="my-5 grid grid-cols-2 gap-2 rounded-lg border border-white/10 bg-black/40 p-4 font-mono text-sm text-emerald-100">
+          <ul
+            aria-label="Recovery codes"
+            className="my-5 grid grid-cols-2 gap-2 rounded-lg border border-white/10 bg-black/40 p-4 font-mono text-sm text-emerald-100"
+          >
             {codes.map((c) => (
               <li key={c}>{c}</li>
             ))}
