@@ -332,6 +332,15 @@ servers:
           A contract to clear a record counts it once it is cleared for good,
           whenever you did it.
 
+          A university keeps its students' transcripts, one record each, with
+          a mark from A to F for every course and their average worked out
+          under them; its records file lists who is where. A contract names
+          the student and the average the client wants: at least so much for
+          one of their own, at most so much for a rival.
+          `edit <transcript> <course>=<mark>` changes a mark, with root, and
+          the average follows. Every mark changed is a line in the log, so
+          change no more than you need.
+
           Harder work asks for a name you have earned, and pays for it. A
           contract with a deadline counts it in the time you spend playing, not
           in the days of the calendar. When nothing on the board is work your
