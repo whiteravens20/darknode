@@ -191,11 +191,18 @@ func statesOf(t *testing.T, env *Env, runID int64) string {
 // paid nothing.
 func earn(t *testing.T, env *Env, account int64, n int) {
 	t.Helper()
+	favour(t, env, account, store.Repute{Reputation: n})
+}
+
+// favour gives the run a contract done that made the change given to how
+// the world sees it, and paid nothing.
+func favour(t *testing.T, env *Env, account int64, r store.Repute) {
+	t.Helper()
 	ctx := context.Background()
 	run := mustRun(t, env, account)
 	if err := env.Store.AddMissions(ctx, []store.Mission{{
 		RunID: run.ID, Kind: MissionDestroy, Target: "fort-main", File: "/data/earned.db",
-		Client: "Somebody", Difficulty: "TRIVIAL", Reward: 300, ReputationGain: n,
+		Client: "Somebody", Difficulty: "TRIVIAL", Reward: 300, ReputationGain: r.Reputation,
 		State: store.MissionAccepted, CreatedAt: env.Now(),
 	}}); err != nil {
 		t.Fatal(err)
@@ -204,7 +211,7 @@ func earn(t *testing.T, env *Env, account int64, n int) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := env.Store.CompleteMission(ctx, run.ID, missions[len(missions)-1].ID, 0, store.Repute{Reputation: n}); err != nil {
+	if err := env.Store.CompleteMission(ctx, run.ID, missions[len(missions)-1].ID, 0, r); err != nil {
 		t.Fatal(err)
 	}
 }

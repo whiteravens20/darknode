@@ -1,0 +1,132 @@
+// Copyright (C) 2026 White Ravens. AGPL-3.0-only with an additional term; see LICENSE and NOTICE.
+
+package game
+
+import (
+	"fmt"
+	"maps"
+	"strings"
+
+	"github.com/whiteravens20/darknode/internal/store"
+	"github.com/whiteravens20/darknode/internal/world"
+)
+
+// Factions. Four factions keep a view of every agent, from -100 to +100: the
+// corporations, the government, the underground and the universities. Work
+// moves it. A contract done against an organisation of one kind costs the
+// agent with its faction and pleases another, and a client with a faction
+// thinks better of the agent who did its work. An entry on the agent's record
+// costs them with the government.
+
+// How far a faction's view of an agent has to go before it acts on it.
+const (
+	// HostileBelow is the view below which a faction is hostile.
+	HostileBelow = -20
+	// FriendlyAbove is the view above which a faction is friendly.
+	FriendlyAbove = 20
+	// AlliedAbove is the view above which a faction is allied.
+	AlliedAbove = 50
+	// ClientRegard is how much better a client with a faction thinks of the
+	// agent who did its work.
+	ClientRegard = 5
+)
+
+// factionOrder is the factions in the order the game names them.
+var factionOrder = []world.Faction{world.FactionCorporate, world.FactionGovernment, world.FactionUnderground, world.FactionAcademic}
+
+// factionNames are the factions as the game names them.
+var factionNames = map[world.Faction]string{
+	world.FactionCorporate:   "Corporate",
+	world.FactionGovernment:  "Government",
+	world.FactionUnderground: "Underground",
+	world.FactionAcademic:    "Academic",
+}
+
+// relation is what a faction's view of an agent comes to.
+type relation int
+
+const (
+	neutral relation = iota
+	hostile
+	friendly
+	allied
+)
+
+// relationOf is what a view comes to.
+func relationOf(view int) relation {
+	switch {
+	case view < HostileBelow:
+		return hostile
+	case view > AlliedAbove:
+		return allied
+	case view > FriendlyAbove:
+		return friendly
+	}
+	return neutral
+}
+
+func (r relation) String() string {
+	return [...]string{"neutral", "hostile", "friendly", "allied"}[r]
+}
+
+// targetMoves is what a contract done against a server of a kind does to how
+// each faction sees the agent.
+var targetMoves = map[world.ServerType]map[world.Faction]int{
+	world.TypeCorporate:        {world.FactionCorporate: -3, world.FactionUnderground: 2},
+	world.TypeGovernment:       {world.FactionGovernment: -5, world.FactionUnderground: 3},
+	world.TypeSocialSecurity:   {world.FactionGovernment: -5, world.FactionUnderground: 3},
+	world.TypeCriminalDatabase: {world.FactionGovernment: -5, world.FactionUnderground: 3},
+	world.TypeUniversity:       {world.FactionAcademic: -3},
+	world.TypeBank:             {world.FactionCorporate: -2, world.FactionGovernment: -2},
+}
+
+// contractMoves is what a contract done does to how each faction sees the
+// agent: by the kind of server it was against, and by its client's faction.
+// A faction whose two moves cancel out is left out.
+func (e *Env) contractMoves(m store.Mission) map[string]int {
+	moves := map[string]int{}
+	if s, ok := e.World.ServerByID(m.Target); ok {
+		for f, move := range targetMoves[s.Type()] {
+			moves[string(f)] += move
+		}
+	}
+	if f := e.clientFaction(m.Client); f != world.FactionNone {
+		moves[string(f)] += ClientRegard
+	}
+	maps.DeleteFunc(moves, func(_ string, move int) bool { return move == 0 })
+	return moves
+}
+
+// clientFaction is the faction of the organisation a client is, or none for
+// a client of no faction, and for one who gave no name.
+func (e *Env) clientFaction(client string) world.Faction {
+	for _, org := range e.World.Orgs {
+		if org.Name == client {
+			return org.Faction
+		}
+	}
+	return world.FactionNone
+}
+
+// viewOf is how a faction sees the run.
+func viewOf(run *store.Run, f world.Faction) int {
+	return run.Factions[string(f)]
+}
+
+// movesText says, as a sentence, how the moves given change the views of the
+// run as it stands, each kept within the bounds a view has; empty when none
+// changes.
+func movesText(run *store.Run, moves map[string]int) string {
+	var parts []string
+	for _, f := range factionOrder {
+		before := viewOf(run, f)
+		after := min(max(before+moves[string(f)], store.FactionMin), store.FactionMax)
+		if after != before {
+			parts = append(parts, fmt.Sprintf("%s %+d, to %d", factionNames[f], after-before, after))
+		}
+	}
+	if len(parts) == 0 {
+		return ""
+	}
+	return "Standing: " + strings.Join(parts, "; ") + "."
+}

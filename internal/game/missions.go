@@ -1408,7 +1408,8 @@ func (e *Env) missionSubmit(ctx context.Context, c cmd, m store.Mission, number 
 	// Closing the contract and paying for it are one step, and the contract
 	// has to still be open for it: a second submit of the same work finds it
 	// closed and is paid nothing.
-	err := e.Store.CompleteMission(ctx, c.run.ID, m.ID, m.Reward, store.Repute{Reputation: m.ReputationGain})
+	moves := e.contractMoves(m)
+	err := e.Store.CompleteMission(ctx, c.run.ID, m.ID, m.Reward, store.Repute{Reputation: m.ReputationGain, Factions: moves})
 	if errors.Is(err, store.ErrMissionMoved) {
 		return errorResult("That contract is not one of yours."), nil
 	}
@@ -1418,10 +1419,12 @@ func (e *Env) missionSubmit(ctx context.Context, c cmd, m store.Mission, number 
 	if err := e.refillBoard(ctx, c.p.AccountID); err != nil {
 		return Result{}, err
 	}
-	return Result{Changed: true, Lines: []Line{
-		{Text: fmt.Sprintf("Delivered. $%s paid, and %s thinks better of you by %d.",
-			money(m.Reward), m.Client, m.ReputationGain), Kind: KindOK},
-	}}, nil
+	lines := []Line{{Text: fmt.Sprintf("Delivered. $%s paid, and %s thinks better of you by %d.",
+		money(m.Reward), m.Client, m.ReputationGain), Kind: KindOK}}
+	if moved := movesText(c.run, moves); moved != "" {
+		lines = append(lines, Line{Text: moved, Kind: KindDim})
+	}
+	return Result{Changed: true, Lines: lines}, nil
 }
 
 // missionDone reads the state of the run to decide whether a contract is
