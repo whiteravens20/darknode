@@ -1,7 +1,7 @@
 // Copyright (C) 2026 White Ravens. AGPL-3.0-only with an additional term; see LICENSE and NOTICE.
 
 import { useState } from 'react';
-import type { Connection, CriminalRecords, RunState, Trace } from '../api';
+import type { Connection, CriminalRecords, RunState, StaffMember, Trace } from '../api';
 import { BreakInDiagram } from './BreakIn';
 import { WorkAnimation } from './Work';
 import { Bar, type Command, Heading, Note, PanelButton } from './ui';
@@ -9,7 +9,7 @@ import { Bar, type Command, Heading, Note, PanelButton } from './ui';
 /**
  * ConnectionView is a tab of the Connection panel, under the trace.
  */
-export type ConnectionView = 'way-in' | 'services' | 'records';
+export type ConnectionView = 'way-in' | 'services' | 'records' | 'staff';
 
 /**
  * ConnectionPanel is the live connection: the server, the button that leaves
@@ -50,12 +50,15 @@ export function ConnectionPanel({
   // What the server holds is the target's, once it is the server the
   // player is on.
   const target = run.target;
-  const records = target !== null && target.ip === connection.target.ip ? target.records : null;
+  const here = target !== null && target.ip === connection.target.ip ? target : null;
+  const records = here?.records ?? null;
+  const staff = here?.staff && here.staff.length > 0 ? here.staff : null;
   const services =
     connection.services && connection.services.length > 0 ? connection.services : null;
   const views: { id: ConnectionView; label: string }[] = [{ id: 'way-in', label: 'Way in' }];
   if (services) views.push({ id: 'services', label: 'Services' });
   if (records) views.push({ id: 'records', label: 'Records' });
+  if (staff) views.push({ id: 'staff', label: 'Staff' });
   const shown = views.some((v) => v.id === view) ? view : 'way-in';
   const tabbed = views.length > 1;
 
@@ -116,6 +119,9 @@ export function ConnectionPanel({
         {shown === 'way-in' && <WayIn run={run} connection={connection} onCommand={onCommand} />}
         {shown === 'services' && services && <Services services={services} onCommand={onCommand} />}
         {shown === 'records' && records && <Records records={records} onCommand={onCommand} />}
+        {shown === 'staff' && staff && (
+          <Staff staff={staff} connection={connection} onCommand={onCommand} />
+        )}
       </div>
     </div>
   );
@@ -307,6 +313,104 @@ function Records({ records, onCommand }: { records: CriminalRecords; onCommand: 
         {records.backup
           ? `This is the copy ${records.keeper} puts its records back from each night.`
           : `${records.org} puts its records back from a backup each night: clear one there too, or it is back a day of play later.`}
+      </p>
+    </section>
+  );
+}
+
+/** OUTER are the layers that stand in front of the password. */
+const OUTER = ['encryption', 'proxy', 'firewall'];
+
+/**
+ * Staff are the people of the server the player may work on for its
+ * password: each with their role, what a look into them found and the chance
+ * of each approach after it, and buttons that look into them, send an e-mail
+ * or make a call. A try waits for the layers in front of the password, and
+ * none is for somebody who will not talk, or with root held.
+ */
+function Staff({
+  staff,
+  connection,
+  onCommand,
+}: {
+  staff: StaffMember[];
+  connection: Connection;
+  onCommand: Command;
+}) {
+  const job = connection.tools.find((t) => t.id === 'social');
+  const busy = job !== undefined;
+  const blocked = connection.layers.some((l) => OUTER.includes(l.name) && !l.open);
+  return (
+    <section aria-label="Staff">
+      {job && (
+        <div className="mb-2">
+          <p className="flex items-baseline justify-between gap-2 text-xs">
+            <span className="text-neutral-200">{job.name}</span>
+            <span className="text-neutral-400">{job.left_seconds.toFixed(1)} s left</span>
+          </p>
+          <Bar label={`${job.name} progress`} value={job.progress} />
+        </div>
+      )}
+      <ul className="divide-y divide-neutral-900">
+        {staff.map((s) => {
+          const cannotTry = busy || blocked || connection.root || s.silent !== undefined;
+          return (
+            <li key={s.name} className="py-1.5">
+              <div className="flex items-baseline justify-between gap-2">
+                <span className="text-neutral-100">{s.name}</span>
+                <span className="text-xs text-neutral-400">{s.role}</span>
+              </div>
+              <p className="text-xs text-neutral-400">
+                {s.analyzed
+                  ? `${s.personality ?? ''} · weak points: ${(s.weak ?? []).join(', ')}`
+                  : 'not looked into yet'}
+              </p>
+              <p className="text-xs">
+                {s.analyzed ? (
+                  <span className="text-sky-300">
+                    phishing {s.phish}% · a pretext call {s.pretext}%
+                  </span>
+                ) : (
+                  <span className="text-neutral-500">chances unknown until a look</span>
+                )}
+                {s.silent && (
+                  <span className="ml-2 text-amber-300">will not talk for {s.silent}</span>
+                )}
+              </p>
+              <div className="mt-1 flex flex-wrap gap-2">
+                {!s.analyzed && (
+                  <PanelButton
+                    disabled={busy}
+                    onClick={() => onCommand(`social analyze ${s.name}`)}
+                  >
+                    Look into
+                  </PanelButton>
+                )}
+                <PanelButton
+                  tone="danger"
+                  disabled={cannotTry}
+                  onClick={() => onCommand(`social phish ${s.name}`)}
+                >
+                  Phish
+                </PanelButton>
+                <PanelButton
+                  tone="danger"
+                  disabled={cannotTry}
+                  onClick={() => onCommand(`social pretext ${s.name}`)}
+                >
+                  Call
+                </PanelButton>
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+      <p className="mt-1 text-xs text-neutral-500">
+        {connection.root
+          ? 'You hold root here: nobody needs talking into anything.'
+          : blocked
+            ? 'Open the layers in front of the password first; a look needs nothing.'
+            : 'A look makes every chance better. Every try makes the next less likely; somebody cautious writes it down, somebody paranoid reports you.'}
       </p>
     </section>
   );

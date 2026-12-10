@@ -158,6 +158,23 @@ export interface TargetState {
    * anywhere else.
    */
   records: CriminalRecords | null;
+  /** staff are the people of the server the player may work on for its password, root or not. */
+  staff?: StaffMember[];
+}
+
+/** StaffMember is somebody on the server, as social engineering sees them. */
+export interface StaffMember {
+  name: string;
+  role: string;
+  /** analyzed says the run has looked into them; what the look found and the chances follow it. */
+  analyzed: boolean;
+  personality?: string;
+  weak?: string[];
+  /** phish and pretext are the chance of each approach, in percent. */
+  phish?: number;
+  pretext?: number;
+  /** silent is how long they will not talk to the player, absent when they will. */
+  silent?: string;
 }
 
 /** CriminalRecords are a server's criminal records as a player with root there sees them. */

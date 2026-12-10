@@ -27,6 +27,9 @@ type TargetView struct {
 	// them, for a player with root there while the file listing them is
 	// on it; null anywhere else.
 	Records *RecordsView `json:"records"`
+	// Staff are the people of the server the player may work on for its
+	// password, root or not; empty where there are none.
+	Staff []StaffView `json:"staff,omitempty"`
 }
 
 // FileView is a file on the server the player is connected to.
@@ -265,6 +268,9 @@ func (e *Env) targetView(ctx context.Context, run *store.Run, conn *ConnectionVi
 		return nil, err
 	}
 	v := &TargetView{IP: conn.Target.IP, Files: files}
+	if v.Staff, err = e.staffView(ctx, run, s); err != nil {
+		return nil, err
+	}
 	if conn.Root {
 		if v.Log, err = e.logOn(ctx, run, s); err != nil {
 			return nil, err

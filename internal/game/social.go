@@ -179,6 +179,55 @@ func staffLines(run *store.Run, s *world.Server, staff []world.Person, known map
 	})
 }
 
+// StaffView is somebody on the server the player may work on, as the panel
+// shows them.
+type StaffView struct {
+	Name string `json:"name"`
+	Role string `json:"role"`
+	// Analyzed says the run has looked into them: Personality and Weak are
+	// what the look found, and Phish and Pretext the chance each approach
+	// has now, in points of percent — all of them empty before.
+	Analyzed    bool     `json:"analyzed"`
+	Personality string   `json:"personality,omitempty"`
+	Weak        []string `json:"weak,omitempty"`
+	Phish       int      `json:"phish,omitempty"`
+	Pretext     int      `json:"pretext,omitempty"`
+	// Silent is how long they will not talk to the player, in the game's
+	// time; empty when they will.
+	Silent string `json:"silent,omitempty"`
+}
+
+// staffView is a server's staff as the panel shows them, as `social` lists
+// them.
+func (e *Env) staffView(ctx context.Context, run *store.Run, s *world.Server) ([]StaffView, error) {
+	staff := staffOf(s)
+	if len(staff) == 0 {
+		return nil, nil
+	}
+	known, err := e.socialOn(ctx, run, s)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]StaffView, 0, len(staff))
+	for _, p := range staff {
+		o := known[strings.ToLower(p.Name)]
+		v := StaffView{Name: p.Name, Role: p.Role, Analyzed: o.Analyzed}
+		if o.Analyzed {
+			p = drawnPerson(run.ID, s.ID, p)
+			v.Personality, v.Phish, v.Pretext = p.Personality,
+				socialChance(p, approachPhish, true, o.Tries), socialChance(p, approachPretext, true, o.Tries)
+			for _, w := range p.Weak {
+				v.Weak = append(v.Weak, weakNames[w])
+			}
+		}
+		if left := o.SilentUntil - run.ExposureSeconds; left > 0 {
+			v.Silent = FormatGameDuration(left)
+		}
+		out = append(out, v)
+	}
+	return out, nil
+}
+
 // social works on the staff of the server the player is on.
 func (e *Env) social(ctx context.Context, c cmd) (Result, error) {
 	if c.conn.State != StateConnected {

@@ -5,6 +5,7 @@ package game
 import (
 	"context"
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -463,5 +464,55 @@ func TestEveryRunMeetsItsOwnStaff(t *testing.T) {
 	}
 	if pam.Personality != world.Paranoid || !slices.Equal(pam.Weak, []string{"new", "talkative"}) {
 		t.Errorf("drawing changed the world's data: %+v", pam)
+	}
+}
+
+// TestTheStaffShowInThePanel: the panel is given the staff of the server the
+// player is on, root or not, with what a look found and the chances after
+// it, and how long somebody will not talk; nothing known before a look.
+func TestTheStaffShowInThePanel(t *testing.T) {
+	env, e, now, p, _ := acmeSetup(t, same)
+	ctx := context.Background()
+	run := mustRun(t, env, p.AccountID)
+	staff := func() []StaffView {
+		t.Helper()
+		v, err := env.RunState(ctx, p)
+		if err != nil || v.Target == nil {
+			t.Fatalf("no target in the panel: %+v (%v)", v, err)
+		}
+		return v.Target.Staff
+	}
+	want := []StaffView{{Name: "Gil Gull", Role: "clerk"}, {Name: "Cara Care", Role: "office manager"}, {Name: "Pam Para", Role: "administrator"}}
+	if got := staff(); !reflect.DeepEqual(got, want) {
+		t.Errorf("before any look the panel is given %+v", got)
+	}
+	say(t, env, p, ctx, "social analyze Pam Para")
+	work(e, now, 3*time.Second)
+	office, _ := env.World.ServerByID("acme-main")
+	written, _ := office.Person("Pam Para")
+	pam := drawnPerson(run.ID, "acme-main", written)
+	var weak []string
+	for _, w := range pam.Weak {
+		weak = append(weak, weakNames[w])
+	}
+	got := staff()
+	if len(got) != 3 || !got[2].Analyzed || got[2].Personality != pam.Personality || !slices.Equal(got[2].Weak, weak) ||
+		got[2].Phish != socialChance(pam, approachPhish, true, 0) || got[2].Pretext != socialChance(pam, approachPretext, true, 0) {
+		t.Errorf("after a look into Pam Para the panel is given %+v, she being %+v", got, pam)
+	}
+	cara, _ := office.Person("Cara Care")
+	cara.Personality = world.Cautious
+	if _, err := e.StartSocial(p.AccountID, run, socialWork{person: cara, approach: approachPhish}); err != nil {
+		t.Fatal(err)
+	}
+	work(e, now, 4*time.Second)
+	if got := staff(); got[1].Silent != "1d 00h 00m" || got[1].Analyzed {
+		t.Errorf("after Cara Care saw through a try the panel is given %+v", got[1])
+	}
+	say(t, env, p, ctx, "disconnect")
+	rootOn(t, env, p, "acme-main")
+	connectTo(t, env, e, now, p, "172.16.60.1")
+	if got := staff(); len(got) != 3 {
+		t.Errorf("with root the panel is given %+v", got)
 	}
 }
