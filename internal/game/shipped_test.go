@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/whiteravens20/darknode/internal/store"
 	"github.com/whiteravens20/darknode/internal/world"
@@ -365,4 +366,133 @@ func TestEveryShippedPersonCanBeWorkedOn(t *testing.T) {
 	if people < 11 {
 		t.Errorf("the world ships %d people", people)
 	}
+}
+
+// bandModem is the modem a band's work asks for: the one a new gateway comes
+// with for TRIVIAL work, and from EASY up one of the shop's, a step faster
+// for every band.
+func bandModem(security int) int {
+	switch {
+	case security <= 2:
+		return StartGateway.ModemMbps
+	case security <= 4:
+		return 250 * world.MbpsPerGbps
+	case security <= 6:
+		return 1000 * world.MbpsPerGbps
+	case security <= 8:
+		return 2500 * world.MbpsPerGbps
+	}
+	return 10000 * world.MbpsPerGbps
+}
+
+// window is how long a connection to a server has before it is lost: until
+// an administrator cuts it, on a server anybody watches, or until the trace
+// reaches the gateway.
+func window(c *Connection) time.Duration {
+	tr := newTrace(c, StartGateway.Security, func(string) bool { return false }, time.Time{})
+	if tr.admin {
+		return time.Duration(float64(tr.TraceTime()) * AdminKicks)
+	}
+	return tr.TraceTime()
+}
+
+// TestTheShippedFilesComeDownInTime: the biggest sensitive file of every
+// shipped server comes down before the connection is lost, at the modem its
+// band asks for, through two relays and with any monitor masked — the work
+// of each band is a matter of a faster modem, not of luck.
+func TestTheShippedFilesComeDownInTime(t *testing.T) {
+	w, err := world.Load(os.DirFS("../../data/world"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var relays []*world.Server
+	for _, s := range w.Servers {
+		if s.Type() == world.TypeISP && len(relays) < 2 {
+			relays = append(relays, s)
+		}
+	}
+	if len(relays) < 2 {
+		t.Fatal("the world has no two relays to route through")
+	}
+	for _, s := range w.Servers {
+		biggest := 0
+		for _, f := range s.Files {
+			if f.Sensitive {
+				biggest = max(biggest, f.SizeMB)
+			}
+		}
+		for _, d := range s.Daily {
+			if d.Sensitive {
+				biggest = max(biggest, d.SizeMB)
+			}
+		}
+		if biggest == 0 {
+			continue
+		}
+		c := &Connection{Target: s, Route: relays, open: map[Layer]bool{LayerMonitor: true}}
+		if took, left := TransferTime(biggest, bandModem(s.Security)), window(c); took >= left {
+			t.Errorf("%s: %d MB takes %v at %d Mbps, and the connection is lost after %v",
+				s.ID, biggest, took, bandModem(s.Security), left)
+		}
+	}
+}
+
+// TestAShippedFirstBoardFitsANewGateway: every file a new agent's first board
+// asks to be taken fits the disk a new gateway has, and comes down at its
+// modem before a trace through no relay at all reaches the gateway.
+func TestAShippedFirstBoardFitsANewGateway(t *testing.T) {
+	w, err := world.Load(os.DirFS("../../data/world"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	env, _, accounts := engineEnvIn(t, w, "one", "two", "three", "four", "five", "six")
+	ctx := context.Background()
+	taken := 0
+	for _, account := range accounts {
+		if _, err := env.Execute(ctx, Player{AccountID: account, Username: "agent"}, "missions"); err != nil {
+			t.Fatal(err)
+		}
+		run := mustRun(t, env, account)
+		free, err := env.diskFree(ctx, account, run)
+		if err != nil {
+			t.Fatal(err)
+		}
+		missions, err := env.Store.MissionsOfRun(ctx, run.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, m := range missions {
+			if m.Kind != MissionSteal {
+				continue
+			}
+			s, _ := w.ServerByID(m.Target)
+			f, ok := fileAt(s, m.File)
+			if !ok {
+				f.SizeMB = dailySize(s, m.File)
+			}
+			taken++
+			if f.SizeMB > free {
+				t.Errorf("%s on %s is %d MB, and a new gateway has %d MB free", m.File, s.ID, f.SizeMB, free)
+			}
+			c := &Connection{Target: s, open: map[Layer]bool{}}
+			if took, left := TransferTime(f.SizeMB, StartGateway.ModemMbps), window(c); took >= left {
+				t.Errorf("%s on %s takes %v to come down, and the trace arrives after %v", m.File, s.ID, took, left)
+			}
+		}
+	}
+	if taken == 0 {
+		t.Fatal("no first board asked for a file to be taken, so this shows nothing")
+	}
+}
+
+// dailySize is the size of the daily file of a server a path names on some
+// day, 0 for none.
+func dailySize(s *world.Server, path string) int {
+	for _, d := range s.Daily {
+		prefix, suffix, _ := strings.Cut(d.Path, world.DateMark)
+		if strings.HasPrefix(path, prefix) && strings.HasSuffix(path, suffix) {
+			return d.SizeMB
+		}
+	}
+	return 0
 }
