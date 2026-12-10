@@ -6,6 +6,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -78,6 +80,10 @@ type Run struct {
 	// layers of a connection close when it ends; root outlives it, for as
 	// long as the game says root lasts.
 	Root []HeldRoot
+	// Factions is how each faction regards the run, from FactionMin to
+	// FactionMax; a faction missing from it regards the run as nothing
+	// either way.
+	Factions map[string]int
 }
 
 // HeldRoot is root a run won on a server, and the online time its day counts
@@ -189,7 +195,64 @@ func (s *Store) ActiveRun(ctx context.Context, accountID int64) (*Run, error) {
 	if err != nil {
 		return nil, err
 	}
+	type standing struct {
+		faction string
+		value   int
+	}
+	factions, err := collect(ctx, s, "SELECT faction, standing FROM run_faction WHERE run_id = $1", r.ID,
+		func(row pgx.CollectableRow) (standing, error) {
+			var f standing
+			err := row.Scan(&f.faction, &f.value)
+			return f, err
+		})
+	if err != nil {
+		return nil, err
+	}
+	r.Factions = make(map[string]int, len(factions))
+	for _, f := range factions {
+		r.Factions[f.faction] = f.value
+	}
 	return r, nil
+}
+
+// FactionMin and FactionMax are as far as a faction's regard for a run goes.
+const (
+	FactionMin = -100
+	FactionMax = 100
+)
+
+// Repute is a change to how the world regards a run: its reputation, which
+// never falls below nothing, and how each faction named regards it, which
+// stays within FactionMin and FactionMax.
+type Repute struct {
+	Reputation int
+	Factions   map[string]int
+}
+
+// apply makes the change, in the transaction of whatever caused it.
+func (r Repute) apply(ctx context.Context, tx pgx.Tx, runID int64) error {
+	if r.Reputation != 0 {
+		if _, err := tx.Exec(ctx, "UPDATE run SET reputation = GREATEST(reputation + $2, 0) WHERE id = $1",
+			runID, r.Reputation); err != nil {
+			return err
+		}
+	}
+	// In the order of the names, so that two changes made at once take
+	// their rows in the same order and never wait on each other.
+	for _, faction := range slices.Sorted(maps.Keys(r.Factions)) {
+		move := r.Factions[faction]
+		if move == 0 {
+			continue
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO run_faction (run_id, faction, standing)
+			VALUES ($1, $2, LEAST(GREATEST($3::int, $4::int), $5::int))
+			ON CONFLICT (run_id, faction) DO UPDATE
+			SET standing = LEAST(GREATEST(run_faction.standing + $3, $4), $5)`,
+			runID, faction, move, FactionMin, FactionMax); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // LearnServer gives the run an address it did not have. Contracts and the
@@ -1041,10 +1104,14 @@ type Booking struct {
 }
 
 // Book writes an entry on the agent's own record, at the run's play time now.
-func (s *Store) Book(ctx context.Context, runID int64, b Booking) error {
-	_, err := s.pool.Exec(ctx, `INSERT INTO run_booking (run_id, server, offence, month, exposure)
-		SELECT id, $2, $3, $4, exposure_seconds FROM run WHERE id = $1`, runID, b.Server, b.Offence, b.Month)
-	return err
+func (s *Store) Book(ctx context.Context, runID int64, b Booking, r Repute) error {
+	return s.tx(ctx, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `INSERT INTO run_booking (run_id, server, offence, month, exposure)
+			SELECT id, $2, $3, $4, exposure_seconds FROM run WHERE id = $1`, runID, b.Server, b.Offence, b.Month); err != nil {
+			return err
+		}
+		return r.apply(ctx, tx, runID)
+	})
 }
 
 // Bookings returns the entries on the agent's own record, oldest first.
@@ -1557,11 +1624,18 @@ func (s *Store) AcceptMission(ctx context.Context, runID, id, exposure int64, at
 		WHERE id = $1 AND run_id = $2 AND state = $6`, id, runID, MissionAccepted, exposure, at, MissionAvailable, reward)
 }
 
-// FailMission closes a contract the run held without paying for it: out of
-// time, or dropped.
-func (s *Store) FailMission(ctx context.Context, runID, id int64) error {
-	return moveMission(ctx, s.pool, `UPDATE mission SET state = $3
-		WHERE id = $1 AND run_id = $2 AND state = $4`, id, runID, MissionFailed, MissionAccepted)
+// FailMission closes a contract the run held without paying for it — out of
+// time, dropped, or done wrong — and makes the change to the run's name that
+// comes of it, in the same transaction: a contract closed twice at once
+// costs the run once.
+func (s *Store) FailMission(ctx context.Context, runID, id int64, r Repute) error {
+	return s.tx(ctx, func(tx pgx.Tx) error {
+		if err := moveMission(ctx, tx, `UPDATE mission SET state = $3
+			WHERE id = $1 AND run_id = $2 AND state = $4`, id, runID, MissionFailed, MissionAccepted); err != nil {
+			return err
+		}
+		return r.apply(ctx, tx, runID)
+	})
 }
 
 // WithdrawMission closes a contract on a file its owner no longer keeps, on
@@ -1574,8 +1648,8 @@ func (s *Store) WithdrawMission(ctx context.Context, runID, id int64) error {
 
 // CompleteMission closes a contract the run held as done and pays for it in
 // the same transaction: the clean reward into the primary account, and the
-// reputation it earns.
-func (s *Store) CompleteMission(ctx context.Context, runID, id, reward int64, reputation int) error {
+// change to the run's name it earns.
+func (s *Store) CompleteMission(ctx context.Context, runID, id, reward int64, r Repute) error {
 	return s.tx(ctx, func(tx pgx.Tx) error {
 		if err := moveMission(ctx, tx, `UPDATE mission SET state = $3
 			WHERE id = $1 AND run_id = $2 AND state = $4`, id, runID, MissionDone, MissionAccepted); err != nil {
@@ -1585,8 +1659,7 @@ func (s *Store) CompleteMission(ctx context.Context, runID, id, reward int64, re
 			WHERE run_id = $1 AND is_primary`, runID, reward); err != nil {
 			return err
 		}
-		_, err := tx.Exec(ctx, "UPDATE run SET reputation = reputation + $2 WHERE id = $1", runID, reputation)
-		return err
+		return r.apply(ctx, tx, runID)
 	})
 }
 

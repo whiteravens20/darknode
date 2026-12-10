@@ -1382,7 +1382,7 @@ func (e *Env) missionSubmit(ctx context.Context, c cmd, m store.Mission, number 
 			return errorResult(fmt.Sprintf("%q is not an address.", c.args[2])), nil
 		}
 		if ip.String() != m.Value {
-			err := e.Store.FailMission(ctx, c.run.ID, m.ID)
+			err := e.Store.FailMission(ctx, c.run.ID, m.ID, store.Repute{})
 			if errors.Is(err, store.ErrMissionMoved) {
 				return errorResult("That contract is not one of yours."), nil
 			}
@@ -1408,7 +1408,7 @@ func (e *Env) missionSubmit(ctx context.Context, c cmd, m store.Mission, number 
 	// Closing the contract and paying for it are one step, and the contract
 	// has to still be open for it: a second submit of the same work finds it
 	// closed and is paid nothing.
-	err := e.Store.CompleteMission(ctx, c.run.ID, m.ID, m.Reward, m.ReputationGain)
+	err := e.Store.CompleteMission(ctx, c.run.ID, m.ID, m.Reward, store.Repute{Reputation: m.ReputationGain})
 	if errors.Is(err, store.ErrMissionMoved) {
 		return errorResult("That contract is not one of yours."), nil
 	}
@@ -1789,7 +1789,7 @@ func outOfTime(m store.Mission, run *store.Run) bool {
 // closeLate closes a contract that has run past its deadline, whatever the
 // player came to do with it.
 func (e *Env) closeLate(ctx context.Context, c cmd, m store.Mission) (Result, error) {
-	err := e.Store.FailMission(ctx, c.run.ID, m.ID)
+	err := e.Store.FailMission(ctx, c.run.ID, m.ID, store.Repute{})
 	if errors.Is(err, store.ErrMissionMoved) {
 		return errorResult("That contract is not one of yours."), nil
 	}
@@ -1869,7 +1869,7 @@ func (e *Env) missionAbandon(ctx context.Context, c cmd, m store.Mission) (Resul
 	if m.State != store.MissionAccepted {
 		return errorResult("That contract is not one of yours."), nil
 	}
-	err := e.Store.FailMission(ctx, c.run.ID, m.ID)
+	err := e.Store.FailMission(ctx, c.run.ID, m.ID, store.Repute{})
 	if errors.Is(err, store.ErrMissionMoved) {
 		return errorResult("That contract is not one of yours."), nil
 	}

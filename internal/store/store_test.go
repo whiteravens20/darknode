@@ -5,6 +5,8 @@ package store_test
 import (
 	"context"
 	"errors"
+	"fmt"
+	"maps"
 	"sync"
 	"testing"
 	"time"
@@ -360,7 +362,7 @@ func TestARunEndsOnceAndSaysWhy(t *testing.T) {
 		if err := s.AcceptMission(ctx, run, m.ID, 0, time.Now(), m.Reward); err != nil {
 			t.Fatal(err)
 		}
-		if err := s.CompleteMission(ctx, run, m.ID, m.Reward, m.ReputationGain); err != nil {
+		if err := s.CompleteMission(ctx, run, m.ID, m.Reward, store.Repute{Reputation: m.ReputationGain}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -494,7 +496,7 @@ func TestAContractMovesOnlyFromTheStateItIsIn(t *testing.T) {
 		}
 	}
 
-	moved(s.CompleteMission(ctx, run, id, 900, 2), "paying for a contract still on the board")
+	moved(s.CompleteMission(ctx, run, id, 900, store.Repute{Reputation: 2}), "paying for a contract still on the board")
 	moved(s.AcceptMission(ctx, other, id, 0, time.Now(), 900), "another run taking the contract")
 	if err := s.AcceptMission(ctx, run, id, 10, time.Now(), 765); err != nil {
 		t.Fatal(err)
@@ -504,11 +506,11 @@ func TestAContractMovesOnlyFromTheStateItIsIn(t *testing.T) {
 		t.Errorf("the contract taken on pays %+v, want the $765 agreed (%v)", missions, err)
 	}
 	moved(s.AcceptMission(ctx, run, id, 10, time.Now(), 900), "taking the contract a second time")
-	if err := s.CompleteMission(ctx, run, id, 900, 2); err != nil {
+	if err := s.CompleteMission(ctx, run, id, 900, store.Repute{Reputation: 2}); err != nil {
 		t.Fatal(err)
 	}
-	moved(s.CompleteMission(ctx, run, id, 900, 2), "paying for the contract a second time")
-	moved(s.FailMission(ctx, run, id), "dropping a contract that is done")
+	moved(s.CompleteMission(ctx, run, id, 900, store.Repute{Reputation: 2}), "paying for the contract a second time")
+	moved(s.FailMission(ctx, run, id, store.Repute{}), "dropping a contract that is done")
 
 	r, err := s.ActiveRun(ctx, account)
 	if err != nil || r == nil {
@@ -722,7 +724,7 @@ func TestAnotherCopyIsPaidOnlyForAContractHeld(t *testing.T) {
 	if paid, _, err := s.AnotherCopy(ctx, run, id, 60, watch); err != nil || !paid || clean() != 40 || copies() != 2 {
 		t.Errorf("with the money: paid %v (%v), $%d left, %d copies", paid, err, clean(), copies())
 	}
-	if err := s.FailMission(ctx, run, id); err != nil {
+	if err := s.FailMission(ctx, run, id, store.Repute{}); err != nil {
 		t.Fatal(err)
 	}
 	if paid, _, err := s.AnotherCopy(ctx, run, id, 10, watch); !errors.Is(err, store.ErrMissionMoved) || paid || clean() != 40 || copies() != 2 {
@@ -1184,5 +1186,155 @@ func TestEveryGatewayMovesToTerabytes(t *testing.T) {
 	}
 	if g := run.Gateway; g.StorageMB != 2_000_000 || g.ModemMbps != 100_000 || g.CPUMHz != 3000 || g.RAMMB != 8192 {
 		t.Errorf("after the move the gateway is %+v, want 2 TB, 100 Gbps and its own processor and memory", g)
+	}
+}
+
+// TestHowTheWorldRegardsARun: a new run stands at nothing with every
+// faction; a change moves reputation, never below nothing, and each faction
+// it names, never past ±100; failing a contract takes the change with it,
+// and a contract failed twice at once costs the run once; a booking makes
+// its change with the entry.
+func TestHowTheWorldRegardsARun(t *testing.T) {
+	s := storetest.Open(t)
+	ctx := context.Background()
+	a, err := s.CreateAccount(ctx, newAccount("player"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	run, err := s.CreateRun(ctx, store.NewRun{
+		AccountID: a.ID,
+		Gateway:   store.Gateway{CPUMHz: 2000, RAMMB: 4096, ModemMbps: 100, StorageMB: 256000, NICCount: 2, Security: 1},
+		Bank:      "home-bank", Balance: 100,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	regard := func() (int, map[string]int) {
+		t.Helper()
+		r, err := s.ActiveRun(ctx, a.ID)
+		if err != nil || r == nil {
+			t.Fatalf("no run (%v)", err)
+		}
+		return r.Reputation, r.Factions
+	}
+	if rep, factions := regard(); rep != 0 || len(factions) != 0 {
+		t.Fatalf("a new run has reputation %d and factions %v, want nothing", rep, factions)
+	}
+
+	var ids []int64
+	for i := range 4 {
+		if err := s.AddMissions(ctx, []store.Mission{{
+			RunID: run, Kind: "STEAL_FILE", Target: "test-1", File: fmt.Sprintf("/data/f%d.db", i), Client: "Somebody",
+			Difficulty: "EASY", Reward: 900, ReputationGain: 2, State: store.MissionAvailable, CreatedAt: time.Now(),
+		}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	missions, err := s.MissionsOfRun(ctx, run)
+	if err != nil || len(missions) != 4 {
+		t.Fatalf("missions: %+v %v", missions, err)
+	}
+	for _, m := range missions {
+		if err := s.AcceptMission(ctx, run, m.ID, 0, time.Now(), m.Reward); err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, m.ID)
+	}
+
+	if err := s.CompleteMission(ctx, run, ids[0], 900, store.Repute{Reputation: 3,
+		Factions: map[string]int{"CORPORATE": 90, "GOVERNMENT": -95, "UNDERGROUND": 0}}); err != nil {
+		t.Fatal(err)
+	}
+	if rep, factions := regard(); rep != 3 || !maps.Equal(factions, map[string]int{"CORPORATE": 90, "GOVERNMENT": -95}) {
+		t.Errorf("after a contract done: reputation %d, factions %v", rep, factions)
+	}
+	if err := s.CompleteMission(ctx, run, ids[1], 900, store.Repute{Reputation: 4,
+		Factions: map[string]int{"CORPORATE": 15, "GOVERNMENT": -15, "ACADEMIC": 7}}); err != nil {
+		t.Fatal(err)
+	}
+	if rep, factions := regard(); rep != 7 || !maps.Equal(factions, map[string]int{"CORPORATE": 100, "GOVERNMENT": -100, "ACADEMIC": 7}) {
+		t.Errorf("past the edges: reputation %d, factions %v, want 7 and ±100", rep, factions)
+	}
+
+	// Two failings of one contract at once: one goes through, and the run
+	// pays for it once.
+	var wg sync.WaitGroup
+	errs := make([]error, 2)
+	for i := range 2 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			errs[i] = s.FailMission(ctx, run, ids[2], store.Repute{Reputation: -2, Factions: map[string]int{"ACADEMIC": -3}})
+		}()
+	}
+	wg.Wait()
+	through, refused := 0, 0
+	for _, err := range errs {
+		switch {
+		case err == nil:
+			through++
+		case errors.Is(err, store.ErrMissionMoved):
+			refused++
+		}
+	}
+	if through != 1 || refused != 1 {
+		t.Errorf("two failings at once came to %v and %v, want one through and one moved", errs[0], errs[1])
+	}
+	if rep, factions := regard(); rep != 5 || factions["ACADEMIC"] != 4 {
+		t.Errorf("after one failing: reputation %d, academic %d, want 5 and 4", rep, factions["ACADEMIC"])
+	}
+
+	// Reputation never falls below nothing.
+	if err := s.FailMission(ctx, run, ids[3], store.Repute{Reputation: -9}); err != nil {
+		t.Fatal(err)
+	}
+	if rep, _ := regard(); rep != 0 {
+		t.Errorf("reputation fell to %d, want it held at nothing", rep)
+	}
+
+	if err := s.Book(ctx, run, store.Booking{Server: "test-1", Offence: "BREAK_IN", Month: "2059-01"},
+		store.Repute{Reputation: -5, Factions: map[string]int{"GOVERNMENT": -5, "UNDERGROUND": 2}}); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := s.Bookings(ctx, run); err != nil || len(b) != 1 {
+		t.Errorf("bookings: %+v (%v)", b, err)
+	}
+	if rep, factions := regard(); rep != 0 || factions["GOVERNMENT"] != -100 || factions["UNDERGROUND"] != 2 {
+		t.Errorf("after a booking: reputation %d, factions %v", rep, factions)
+	}
+}
+
+// TestEveryRunStartsNeutral: runs from before factions stand at nothing with
+// every faction.
+func TestEveryRunStartsNeutral(t *testing.T) {
+	ctx := context.Background()
+	s, err := store.Open(ctx, storetest.URL(t), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(s.Close)
+	if err := s.MigrateUpTo(ctx, 30); err != nil {
+		t.Fatal(err)
+	}
+	a, err := s.CreateAccount(ctx, newAccount("agent"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.CreateRun(ctx, store.NewRun{
+		AccountID: a.ID,
+		Gateway:   store.Gateway{CPUMHz: 3000, RAMMB: 8192, ModemMbps: 100000, StorageMB: 2000000, NICCount: 2, Security: 1},
+		Bank:      "home-bank", Balance: 100,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	run, err := s.ActiveRun(ctx, a.ID)
+	if err != nil || run == nil {
+		t.Fatal(err)
+	}
+	if len(run.Factions) != 0 {
+		t.Errorf("a run from before factions stands at %v", run.Factions)
 	}
 }

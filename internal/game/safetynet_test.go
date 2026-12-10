@@ -196,7 +196,7 @@ func TestTheSafetyNetDealsTheHardestWorkWithinReach(t *testing.T) {
 	if err := env.Store.AcceptMission(ctx, run.ID, 1, 0, env.Now(), 500); err != nil {
 		t.Fatal(err)
 	}
-	if err := env.Store.CompleteMission(ctx, run.ID, 1, 500, 3); err != nil {
+	if err := env.Store.CompleteMission(ctx, run.ID, 1, 500, store.Repute{Reputation: 3}); err != nil {
 		t.Fatal(err)
 	}
 	// A full board of work far beyond that name.

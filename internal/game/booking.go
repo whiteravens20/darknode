@@ -160,7 +160,7 @@ func (e *Env) book(ctx context.Context, run *store.Run, s *world.Server, upTo in
 		lines = slices.DeleteFunc(lines, func(l store.LogEntry) bool { return l.ID > upTo })
 	}
 	b := store.Booking{Server: s.ID, Offence: offenceOf(lines), Month: e.Clock.Now(e.Now()).Format("2006-01")}
-	if err := e.Store.Book(ctx, run.ID, b); err != nil {
+	if err := e.Store.Book(ctx, run.ID, b, store.Repute{}); err != nil {
 		return store.Booking{}, 0, err
 	}
 	if err := e.Store.LearnServer(ctx, run.ID, e.World.Police.ID); err != nil {

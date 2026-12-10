@@ -565,7 +565,7 @@ func TestABookedAgentIsDealtWorkTheyCanTake(t *testing.T) {
 	if err := env.Store.AcceptMission(ctx, run.ID, 1, 0, env.Now(), 500); err != nil {
 		t.Fatal(err)
 	}
-	if err := env.Store.CompleteMission(ctx, run.ID, 1, 500, 8); err != nil {
+	if err := env.Store.CompleteMission(ctx, run.ID, 1, 500, store.Repute{Reputation: 8}); err != nil {
 		t.Fatal(err)
 	}
 	var full []store.Mission

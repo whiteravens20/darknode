@@ -168,7 +168,7 @@ func TestTheShippedBoardOffersWorkToAStuckAgent(t *testing.T) {
 	if err := env.Store.AcceptMission(ctx, run.ID, 1, 0, env.Now(), 500); err != nil {
 		t.Fatal(err)
 	}
-	if err := env.Store.CompleteMission(ctx, run.ID, 1, 500, 5); err != nil {
+	if err := env.Store.CompleteMission(ctx, run.ID, 1, 500, store.Repute{Reputation: 5}); err != nil {
 		t.Fatal(err)
 	}
 	for _, s := range w.Servers {
