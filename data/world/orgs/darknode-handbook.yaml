@@ -445,7 +445,10 @@ servers:
 
           A hostile faction gives you no work from MEDIUM up: its clients'
           harder offers are kept from the board, and `missions` says so. Its
-          work below MEDIUM is the way back.
+          work below MEDIUM is the way back, and while none of it is on the
+          board, one of its clients offers you some. The way back to the
+          government starts with a clean record: while an entry stands, the
+          state hires you for nothing.
 
           Hostile corporations make the shop ten per cent dearer, whatever
           pays; friendly ones take ten per cent off what you pay in clean
