@@ -965,7 +965,8 @@ func (e *Engine) flush(ctx context.Context) []int64 {
 // refreshDeadlines sends the run state again to the players whose online time
 // was just written down and who hold a contract with a deadline: the time
 // left on it is counted in that online time, and nothing else would tell the
-// browser it went down.
+// browser it went down. A contract that ran out of it is closed there and
+// then, and the player told.
 func (e *Engine) refreshDeadlines(ctx context.Context, accounts []int64) {
 	holding, err := e.env.Store.HoldingDeadlines(ctx, accounts)
 	if err != nil {
@@ -975,6 +976,13 @@ func (e *Engine) refreshDeadlines(ctx context.Context, accounts []int64) {
 		return
 	}
 	for _, account := range holding {
+		lines, err := e.env.CloseOverdue(ctx, account)
+		if err != nil && ctx.Err() == nil {
+			e.log.Error("close the contracts past their deadline", "account", account, "err", err)
+		}
+		for _, l := range lines {
+			e.out.Publish(account, DeltaAlert, AlertDelta{Text: l.Text, Kind: l.Kind})
+		}
 		e.publishRun(ctx, account)
 	}
 }

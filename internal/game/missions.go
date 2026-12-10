@@ -1382,7 +1382,7 @@ func (e *Env) missionSubmit(ctx context.Context, c cmd, m store.Mission, number 
 			return errorResult(fmt.Sprintf("%q is not an address.", c.args[2])), nil
 		}
 		if ip.String() != m.Value {
-			err := e.Store.FailMission(ctx, c.run.ID, m.ID, store.Repute{})
+			err := e.Store.FailMission(ctx, c.run.ID, m.ID, lostOn(m))
 			if errors.Is(err, store.ErrMissionMoved) {
 				return errorResult("That contract is not one of yours."), nil
 			}
@@ -1393,7 +1393,7 @@ func (e *Env) missionSubmit(ctx context.Context, c cmd, m store.Mission, number 
 				return Result{}, err
 			}
 			return Result{Changed: true, Lines: []Line{{
-				Text: fmt.Sprintf("Nobody came from %s that night. The client takes the contract back.", ip), Kind: KindError,
+				Text: fmt.Sprintf("Nobody came from %s that night. The client takes the contract back.%s", ip, reputationFalls(c.run, m)), Kind: KindError,
 			}}}, nil
 		}
 	} else {
@@ -1789,7 +1789,7 @@ func outOfTime(m store.Mission, run *store.Run) bool {
 // closeLate closes a contract that has run past its deadline, whatever the
 // player came to do with it.
 func (e *Env) closeLate(ctx context.Context, c cmd, m store.Mission) (Result, error) {
-	err := e.Store.FailMission(ctx, c.run.ID, m.ID, store.Repute{})
+	err := e.Store.FailMission(ctx, c.run.ID, m.ID, lostOn(m))
 	if errors.Is(err, store.ErrMissionMoved) {
 		return errorResult("That contract is not one of yours."), nil
 	}
@@ -1800,7 +1800,7 @@ func (e *Env) closeLate(ctx context.Context, c cmd, m store.Mission) (Result, er
 		return Result{}, err
 	}
 	return Result{Changed: true, Lines: []Line{
-		{Text: "You are past the deadline. The contract is closed.", Kind: KindError},
+		{Text: "You are past the deadline. The contract is closed." + reputationFalls(c.run, m), Kind: KindError},
 	}}, nil
 }
 
@@ -1869,7 +1869,7 @@ func (e *Env) missionAbandon(ctx context.Context, c cmd, m store.Mission) (Resul
 	if m.State != store.MissionAccepted {
 		return errorResult("That contract is not one of yours."), nil
 	}
-	err := e.Store.FailMission(ctx, c.run.ID, m.ID, store.Repute{})
+	err := e.Store.FailMission(ctx, c.run.ID, m.ID, lostOn(m))
 	if errors.Is(err, store.ErrMissionMoved) {
 		return errorResult("That contract is not one of yours."), nil
 	}
@@ -1880,6 +1880,66 @@ func (e *Env) missionAbandon(ctx context.Context, c cmd, m store.Mission) (Resul
 		return Result{}, err
 	}
 	return Result{Changed: true, Lines: []Line{
-		{Text: "Dropped. Whoever was paying will remember it.", Kind: KindOK},
+		{Text: "Dropped. Whoever was paying will remember it." + reputationFalls(c.run, m), Kind: KindOK},
 	}}, nil
+}
+
+// lostOn is what a contract closed undone — dropped, late, or done wrong —
+// costs the run: the reputation it would have earned.
+func lostOn(m store.Mission) store.Repute {
+	return store.Repute{Reputation: -m.ReputationGain}
+}
+
+// reputationFalls says, as a sentence to follow another, what closing a
+// contract undone did to the run's reputation, which never falls below
+// nothing; empty when there was none to lose.
+func reputationFalls(run *store.Run, m store.Mission) string {
+	switch before := run.Reputation; {
+	case before <= 0 || m.ReputationGain <= 0:
+		return ""
+	case before >= m.ReputationGain:
+		return fmt.Sprintf(" Your reputation falls by %d, to %d.", m.ReputationGain, before-m.ReputationGain)
+	default:
+		return " Your reputation falls to 0."
+	}
+}
+
+// CloseOverdue closes the contracts the player holds that have run past
+// their deadline, each taking back the reputation it would have earned, and
+// deals the board again. It returns what the player is told, one line for
+// each; nothing when none was overdue. A contract the player closed
+// themselves meanwhile is left to them.
+func (e *Env) CloseOverdue(ctx context.Context, account int64) ([]Line, error) {
+	run, err := e.Store.ActiveRun(ctx, account)
+	if err != nil || run == nil {
+		return nil, err
+	}
+	missions, err := e.Store.MissionsOfRun(ctx, run.ID)
+	if err != nil {
+		return nil, err
+	}
+	var lines []Line
+	for i, m := range missions {
+		if m.State != store.MissionAccepted || !outOfTime(m, run) {
+			continue
+		}
+		err := e.Store.FailMission(ctx, run.ID, m.ID, lostOn(m))
+		if errors.Is(err, store.ErrMissionMoved) {
+			continue
+		}
+		if err != nil {
+			return lines, err
+		}
+		lines = append(lines, Line{
+			Text: fmt.Sprintf("Contract #%d ran past its deadline, and %s takes it back.%s", i+1, m.Client, reputationFalls(run, m)),
+			Kind: KindError,
+		})
+		run.Reputation = max(run.Reputation-m.ReputationGain, 0)
+	}
+	if len(lines) > 0 {
+		if err := e.refillBoard(ctx, account); err != nil {
+			return lines, err
+		}
+	}
+	return lines, nil
 }

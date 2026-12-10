@@ -359,12 +359,19 @@ func TestAWrongAddressLosesTheTrace(t *testing.T) {
 		t.Errorf("an address with a theft:\n%s", out)
 	}
 	before := balance(mustRun(t, env, p.AccountID))
+	// The steal is done, and earns the run a name to lose.
+	if err := env.Store.CompleteMission(ctx, run.ID, mustMission(t, env, run.ID, 1).ID, 0, store.Repute{Reputation: 6}); err != nil {
+		t.Fatal(err)
+	}
 	if out := say(t, env, p, ctx, "mission submit 1 198.51.100.78"); !strings.Contains(out,
-		"Nobody came from 198.51.100.78 that night. The client takes the contract back.") {
+		"Nobody came from 198.51.100.78 that night. The client takes the contract back. Your reputation falls by 4, to 2.") {
 		t.Errorf("handing in a wrong address:\n%s", out)
 	}
+	if got := mustRun(t, env, p.AccountID).Reputation; got != 2 {
+		t.Errorf("after a wrong address the reputation is %d, want 2", got)
+	}
 	missions, _ := env.Store.MissionsOfRun(ctx, run.ID)
-	if missions[0].State != store.MissionFailed || missions[1].State != store.MissionAccepted {
+	if missions[0].State != store.MissionFailed || missions[1].State != store.MissionDone {
 		t.Errorf("after a wrong address the contracts are %s and %s", missions[0].State, missions[1].State)
 	}
 	if out := say(t, env, p, ctx, "mission submit 1 198.51.100.77"); !strings.Contains(out, "That contract is not one of yours.") {
@@ -474,4 +481,15 @@ func traceSetup(t *testing.T) (*Env, *Engine, *time.Time, Player) {
 	p := Player{AccountID: accounts[0], Username: "agent"}
 	e.Join(p.AccountID)
 	return env, e, now, p
+}
+
+// mustMission is the run's contract at an index, in the order they are
+// numbered.
+func mustMission(t *testing.T, env *Env, runID int64, i int) store.Mission {
+	t.Helper()
+	missions, err := env.Store.MissionsOfRun(context.Background(), runID)
+	if err != nil || len(missions) <= i {
+		t.Fatalf("no contract %d: %+v (%v)", i, missions, err)
+	}
+	return missions[i]
 }
