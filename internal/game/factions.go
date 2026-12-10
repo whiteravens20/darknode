@@ -166,8 +166,9 @@ type priced struct {
 // cheaper paid in clean money when they are friendly or allied, and for the
 // universities' research, cheaper paid clean when the universities are
 // friendly or allied — whichever discount takes more off. An ally of the
-// universities is given one research program, once a run.
-func priceOf(run *store.Run, list int64, research bool) priced {
+// universities is given one research program, once a run: the next version
+// up of one, which is what buying it without a version takes.
+func priceOf(run *store.Run, list int64, research, next bool) priced {
 	p := priced{Price: store.Price{List: list}}
 	switch relationOf(viewOf(run, world.FactionCorporate)) {
 	case hostile:
@@ -183,7 +184,7 @@ func priceOf(run *store.Run, list int64, research bool) priced {
 		if AcademicOff > p.CleanOff {
 			p.CleanOff, by = AcademicOff, world.FactionAcademic
 		}
-		if academic == allied && !run.GiftTaken {
+		if academic == allied && !run.GiftTaken && next {
 			p.Gift = true
 			p.Why = append(p.Why, "free: the universities give an ally one research program, once")
 		}
@@ -269,7 +270,7 @@ func does(run *store.Run, f world.Faction, r relation) string {
 			parts = append(parts, fmt.Sprintf("%d%% off Decrypter and AddressProbe, paid clean", AcademicOff))
 		}
 		if r == allied && !run.GiftTaken {
-			parts = append(parts, "the next of them free, once")
+			parts = append(parts, "the next version of one of them free, once")
 		}
 	}
 	return strings.Join(parts, "; ")

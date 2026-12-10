@@ -520,11 +520,12 @@ func TestTheFactionsSetThePrices(t *testing.T) {
 		{"friendly universities, not research", 0, 21, false, false, 3000, store.Price{List: 3000}, 0},
 		{"friendly with both, research", 21, 21, false, true, 3000, store.Price{List: 3000, CleanOff: 20}, 2400},
 		{"allied universities, research", 0, 51, false, true, 3000, store.Price{List: 3000, CleanOff: 20, Gift: true}, 2400},
+		{"allied universities, research past the next version", 0, 51, false, true, 3000, store.Price{List: 3000, CleanOff: 20}, 2400},
 		{"allied universities, the gift taken", 0, 51, true, true, 3000, store.Price{List: 3000, CleanOff: 20}, 2400},
 		{"hostile corporations, friendly universities, research", -21, 21, false, true, 3000, store.Price{List: 3300, CleanOff: 20}, 2640},
 	} {
 		run := &store.Run{Factions: map[string]int{"CORPORATE": c.corporate, "ACADEMIC": c.academic}, GiftTaken: c.taken}
-		got := priceOf(run, c.list, c.research)
+		got := priceOf(run, c.list, c.research, !strings.HasSuffix(c.name, "past the next version"))
 		if got.Price != c.want || got.Clean != c.clean {
 			t.Errorf("%s: %+v, clean %d, want %+v, clean %d", c.name, got.Price, got.Clean, c.want, c.clean)
 		}
@@ -532,9 +533,9 @@ func TestTheFactionsSetThePrices(t *testing.T) {
 }
 
 // TestAnAllyOfTheUniversitiesIsGivenResearch: the shop lists the next
-// research program free for an ally of the universities and gives it, once;
-// after that the research is a fifth cheaper paid clean, and the shop and
-// the panel say so.
+// version of a research program free for an ally of the universities, and
+// only that one, and gives it, once; after that the research is a fifth
+// cheaper paid clean, and the shop and the panel say so.
 func TestAnAllyOfTheUniversitiesIsGivenResearch(t *testing.T) {
 	env, _, accounts := engineEnvIn(t, factionWorld(t), "agent")
 	ctx := context.Background()
@@ -543,8 +544,12 @@ func TestAnAllyOfTheUniversitiesIsGivenResearch(t *testing.T) {
 	holding(t, env, p, 10000, 0)
 
 	out := say(t, env, p, ctx, "shop")
-	if !strings.Contains(out, "v1 free, as the one gift") || !strings.Contains(out, "Free: the universities give an ally one research program, once.") {
+	if !strings.Contains(out, "v1 free, as the one gift") || !strings.Contains(out, "v2 $6,000 ($4,800 clean)") ||
+		!strings.Contains(out, "Free: the universities give an ally one research program, once.") {
 		t.Errorf("the shop before the gift:\n%s", out)
+	}
+	if v := shopItem(t, env, p, "decrypter"); len(v.ForSale) != 2 || !v.ForSale[0].Free || v.ForSale[1].Free {
+		t.Errorf("the panel sells the Decrypter as %+v, want the first version alone free", v.ForSale)
 	}
 	if out := say(t, env, p, ctx, "shop buy decrypter"); !strings.Contains(out,
 		"Decrypter v1 installed, free: the universities give an ally one research program, once. $10,000 left.") {
@@ -652,7 +657,7 @@ func TestWhatEachFactionDoes(t *testing.T) {
 		{world.FactionUnderground, 51, false, ""},
 		{world.FactionAcademic, -21, false, "no work from MEDIUM up"},
 		{world.FactionAcademic, 21, false, "20% off Decrypter and AddressProbe, paid clean"},
-		{world.FactionAcademic, 51, false, "20% off Decrypter and AddressProbe, paid clean; the next of them free, once"},
+		{world.FactionAcademic, 51, false, "20% off Decrypter and AddressProbe, paid clean; the next version of one of them free, once"},
 		{world.FactionAcademic, 51, true, "20% off Decrypter and AddressProbe, paid clean"},
 	} {
 		run := &store.Run{Factions: map[string]int{string(c.faction): c.view}, GiftTaken: c.taken}
@@ -678,7 +683,7 @@ func TestTheFactionsCommandSaysWhereTheAgentStands(t *testing.T) {
 		{"Corporate", "+12", "neutral", "—"},
 		{"Government", "-25", "hostile", "no work from MEDIUM up; on its servers a trace runs 30% faster"},
 		{"Underground", " 0", "neutral", "—"},
-		{"Academic", "+55", "allied", "the next of them free, once"},
+		{"Academic", "+55", "allied", "the next version of one of them free, once"},
 	} {
 		for _, part := range want {
 			if i >= len(lines) || !strings.Contains(lines[i], part) {
@@ -699,5 +704,21 @@ func TestTheFactionsCommandSaysWhereTheAgentStands(t *testing.T) {
 		Does: "no work from MEDIUM up; on its servers a trace runs 30% faster, and a break-in is noticed sooner",
 	}) || v.Factions[2] != (FactionView{Name: "Underground", Relation: "neutral"}) {
 		t.Errorf("the panel is given %+v", v.Factions)
+	}
+}
+
+// TestTheGiftIsForTheNextVersion: a version past the next one, bought
+// first, is paid for, and the gift is still there for the next.
+func TestTheGiftIsForTheNextVersion(t *testing.T) {
+	env, _, accounts := engineEnvIn(t, factionWorld(t), "agent")
+	ctx := context.Background()
+	p := Player{AccountID: accounts[0], Username: "agent"}
+	favour(t, env, p.AccountID, store.Repute{Factions: map[string]int{"ACADEMIC": 55}})
+	holding(t, env, p, 10000, 0)
+	if out := say(t, env, p, ctx, "shop buy decrypter 2"); !strings.Contains(out, "Decrypter v2 installed. $5,200 left.") {
+		t.Errorf("buying the second Decrypter first:\n%s", out)
+	}
+	if mustRun(t, env, p.AccountID).GiftTaken {
+		t.Error("a version past the next one took the gift")
 	}
 }

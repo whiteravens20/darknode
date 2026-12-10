@@ -38,7 +38,7 @@ func (e *Env) shop(ctx context.Context, c cmd) (Result, error) {
 	for _, item := range e.shopViews(c.run) {
 		var sale []string
 		for _, v := range item.ForSale {
-			p := priceOf(c.run, int64(e.listPrice(item.ID, v.Version)), researchPrograms[item.ID])
+			p := priceOf(c.run, int64(e.listPrice(item.ID, v.Version)), researchPrograms[item.ID], v.Version == item.Owned+1)
 			note(p)
 			text := fmt.Sprintf("v%d %s", v.Version, p.short())
 			if v.About != "" {
@@ -69,7 +69,7 @@ func (e *Env) shop(ctx context.Context, c cmd) (Result, error) {
 			if part.Size <= h.has(c.run.Gateway) {
 				continue
 			}
-			p := priceOf(c.run, int64(part.Price), false)
+			p := priceOf(c.run, int64(part.Price), false, false)
 			note(p)
 			sale = append(sale, fmt.Sprintf("%s %s", h.size(part.Size), p.short()))
 		}
@@ -187,7 +187,7 @@ func (h hardwareKind) offers(w *world.World, run *store.Run) []PartView {
 	out := []PartView{}
 	for _, p := range h.parts(w) {
 		if p.Size > h.has(run.Gateway) {
-			price := priceOf(run, int64(p.Price), false)
+			price := priceOf(run, int64(p.Price), false, false)
 			out = append(out, PartView{Size: p.Size, Price: price.List, Clean: price.Clean})
 		}
 	}
@@ -242,7 +242,7 @@ func (e *Env) shopBuy(ctx context.Context, c cmd) (Result, error) {
 		return noRoom(fmt.Sprintf("%s v%d", sw.Name, version), v.SizeMB, free), nil
 	}
 
-	price := priceOf(c.run, int64(v.Price), researchPrograms[sw.ID])
+	price := priceOf(c.run, int64(v.Price), researchPrograms[sw.ID], version == owned+1)
 	got, paid, err := e.Store.BuySoftware(ctx, c.run.ID, sw.ID, version, price.Price, watch)
 	switch {
 	case err != nil:
@@ -322,7 +322,7 @@ func (e *Env) buyHardware(ctx context.Context, c cmd, h hardwareKind) (Result, e
 		}
 	}
 
-	price := priceOf(c.run, int64(want.Price), false)
+	price := priceOf(c.run, int64(want.Price), false, false)
 	got, paid, err := h.buy(e.Store, ctx, c.run.ID, want.Size, price.Price, watch)
 	switch {
 	case err != nil:
@@ -447,7 +447,7 @@ func (e *Env) shopViews(run *store.Run) []ShopItemView {
 				item.OwnedAbout = versionAbout(sw, v)
 			}
 			if v.Version > item.Owned {
-				price := priceOf(run, int64(v.Price), researchPrograms[sw.ID])
+				price := priceOf(run, int64(v.Price), researchPrograms[sw.ID], v.Version == item.Owned+1)
 				item.ForSale = append(item.ForSale, PriceView{
 					Version: v.Version, Price: price.List, Clean: price.Clean, Free: price.Gift, About: versionAbout(sw, v),
 				})
