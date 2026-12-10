@@ -27,6 +27,7 @@ const kindClass: Record<string, string> = {
   ok: 'text-emerald-400',
   error: 'text-rose-400',
   field: 'text-sky-300',
+  total: 'text-sky-200 font-semibold',
 };
 
 /** Commands the terminal answers itself, without asking the server. */

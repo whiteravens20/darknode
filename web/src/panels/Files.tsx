@@ -331,9 +331,14 @@ function paragraphs(lines: Line[]): Line[] {
   return out;
 }
 
+/** MARKS are the marks a transcript's fields take, best first. */
+const MARKS = ['A', 'B', 'C', 'D', 'F'];
+
 /**
  * Contents is a file opened in the panel: what is in it, and for a record its
- * fields, each with a way to change it while the player holds root.
+ * fields, each with a way to change it while the player holds root, and what
+ * they come to under them. A transcript's fields are marks, picked from the
+ * five there are.
  */
 function Contents({
   path,
@@ -359,8 +364,12 @@ function Contents({
   } | null>(null);
   // The first line of the answer is the file's own path; the rest is what is
   // in it, or why it cannot be read, and for a record its fields.
-  const text = paragraphs(preview.lines.filter((l) => l.kind !== 'head' && l.kind !== 'field'));
+  const text = paragraphs(
+    preview.lines.filter((l) => l.kind !== 'head' && l.kind !== 'field' && l.kind !== 'total'),
+  );
   const fields = preview.lines.filter((l) => l.kind === 'field').map(field);
+  const totals = preview.lines.filter((l) => l.kind === 'total').map(field);
+  const marks = totals.length > 0;
 
   const save = () => {
     if (editing === null) return;
@@ -420,31 +429,56 @@ function Contents({
                       save();
                     }}
                   >
-                    <input
-                      id={`field-${f.name}`}
-                      value={editing.value}
-                      onChange={(event) => {
-                        const value = event.target.value;
-                        setEditing((e) => (e === null ? e : { ...e, value }));
-                      }}
-                      onKeyDown={(event) => {
-                        if (event.key === 'Escape') {
-                          event.preventDefault();
-                          cancel();
-                        }
-                      }}
-                      maxLength={48}
-                      autoFocus
-                      // What the field holds is picked when the form opens,
-                      // so what is typed takes its place. After a refusal
-                      // what was typed is left as it was, to be mended.
-                      onFocus={(event) => {
-                        if (editing.refusal.length === 0) event.currentTarget.select();
-                      }}
-                      autoComplete="off"
-                      spellCheck={false}
-                      className="min-w-0 flex-1 border border-neutral-700 bg-neutral-950 px-1 text-sky-300 focus:border-sky-500 focus:outline-none"
-                    />
+                    {marks ? (
+                      <select
+                        id={`field-${f.name}`}
+                        value={editing.value}
+                        onChange={(event) => {
+                          const value = event.target.value;
+                          setEditing((e) => (e === null ? e : { ...e, value }));
+                        }}
+                        onKeyDown={(event) => {
+                          if (event.key === 'Escape') {
+                            event.preventDefault();
+                            cancel();
+                          }
+                        }}
+                        autoFocus
+                        className="border border-neutral-700 bg-neutral-950 px-1 text-sky-300 focus:border-sky-500 focus:outline-none"
+                      >
+                        {MARKS.map((m) => (
+                          <option key={m} value={m}>
+                            {m}
+                          </option>
+                        ))}
+                      </select>
+                    ) : (
+                      <input
+                        id={`field-${f.name}`}
+                        value={editing.value}
+                        onChange={(event) => {
+                          const value = event.target.value;
+                          setEditing((e) => (e === null ? e : { ...e, value }));
+                        }}
+                        onKeyDown={(event) => {
+                          if (event.key === 'Escape') {
+                            event.preventDefault();
+                            cancel();
+                          }
+                        }}
+                        maxLength={48}
+                        autoFocus
+                        // What the field holds is picked when the form opens,
+                        // so what is typed takes its place. After a refusal
+                        // what was typed is left as it was, to be mended.
+                        onFocus={(event) => {
+                          if (editing.refusal.length === 0) event.currentTarget.select();
+                        }}
+                        autoComplete="off"
+                        spellCheck={false}
+                        className="min-w-0 flex-1 border border-neutral-700 bg-neutral-950 px-1 text-sky-300 focus:border-sky-500 focus:outline-none"
+                      />
+                    )}
                     <PanelButton type="submit">Save</PanelButton>
                     <PanelButton onClick={cancel}>Cancel</PanelButton>
                     {editing.refusal.map((line, i) => (
@@ -465,6 +499,14 @@ function Contents({
                     )}
                   </>
                 )}
+              </dd>
+            </Fragment>
+          ))}
+          {totals.map((f) => (
+            <Fragment key={f.name}>
+              <dt className="border-t border-neutral-800 pt-1 text-neutral-300">{f.name}</dt>
+              <dd className="border-t border-neutral-800 pt-1 font-semibold text-sky-200">
+                {f.value}
               </dd>
             </Fragment>
           ))}

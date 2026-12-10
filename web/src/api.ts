@@ -12,8 +12,12 @@ export interface InstanceConfig {
 
 export interface Line {
   text: string;
-  /** field is a field of a record, which a panel can offer to change. */
-  kind?: '' | 'head' | 'dim' | 'ok' | 'error' | 'field';
+  /**
+   * field is a field of a record, which a panel can offer to change; total is
+   * what a record's fields come to — a transcript's average of the marks —
+   * shown under them and never changed.
+   */
+  kind?: '' | 'head' | 'dim' | 'ok' | 'error' | 'field' | 'total';
 }
 
 /**
