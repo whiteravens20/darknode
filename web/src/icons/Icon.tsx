@@ -238,6 +238,11 @@ const paths = {
     'M8 15a18 18 0 0 0 1.8 6',
     'M4.9 19a22 22 0 0 1 -.9 -7v-1a8 8 0 0 1 12 -6.95',
   ],
+  'alert-triangle': [
+    'M12 9v4',
+    'M10.363 3.591l-8.106 13.534a1.914 1.914 0 0 0 1.636 2.871h16.214a1.914 1.914 0 0 0 1.636 -2.87l-8.106 -13.536a1.914 1.914 0 0 0 -3.274 0',
+    'M12 16h.01',
+  ],
 } satisfies Record<string, string[]>;
 
 /** IconName is the name of one of the icons the game draws. */
