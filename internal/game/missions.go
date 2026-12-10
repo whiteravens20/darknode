@@ -103,6 +103,9 @@ type boardState struct {
 	// clean, when set, keeps the draw to what an agent with a record is
 	// offered: below MEDIUM, from a client who is not the state's.
 	clean bool
+	// by, when set, keeps the draw to the way back into a hostile faction's
+	// favour: below MEDIUM, from a client of that faction.
+	by world.Faction
 }
 
 // turnedAway are the trails the run has turned away, as server\x00address:
@@ -401,6 +404,34 @@ func (e *Env) fillBoard(ctx context.Context, run *store.Run) ([]store.Mission, b
 	if err != nil {
 		return nil, false, err
 	}
+	// Work the player holds keeps its target; an offer they cannot do does
+	// not keep it from one they can.
+	safe := st
+	safe.taken = map[string]bool{}
+	for _, m := range missions {
+		if m.State == store.MissionAccepted && !e.lapsed(m) {
+			safe.taken[m.Target] = true
+		}
+	}
+	for id := range down {
+		safe.taken[id] = true
+	}
+	// A faction hostile to the agent keeps its harder work from them, and
+	// its work below MEDIUM is the way back into its favour: while none of
+	// that is on offer, one is dealt. The state's way back starts with a
+	// clean record, as with an entry standing none of its work is offered.
+	for i, f := range hostileTo(run) {
+		all := append(slices.Clone(missions), fresh...)
+		if (f == world.FactionGovernment && booked > 0) || e.wayBackOnOffer(run, k, all, e.holds(run, all, booked), f) {
+			continue
+		}
+		way := safe
+		way.by = f
+		dice := rand.New(rand.NewPCG(uint64(run.ID), uint64(len(missions)+len(fresh)+1)|uint64(i+1)<<40))
+		if m, ok := e.drawWorkable(run, dice, way, k); ok {
+			fresh = append(fresh, m)
+		}
+	}
 	all := append(slices.Clone(missions), fresh...)
 	hidden := e.holds(run, all, booked)
 	something := false
@@ -411,19 +442,7 @@ func (e *Env) fillBoard(ctx context.Context, run *store.Run) ([]store.Mission, b
 		}
 	}
 	if !something {
-		// Work the player holds keeps its target; an offer they cannot do
-		// does not keep it from one they can.
-		safe := st
 		safe.clean = booked > 0 || len(hostileTo(run)) > 0
-		safe.taken = map[string]bool{}
-		for _, m := range missions {
-			if m.State == store.MissionAccepted && !e.lapsed(m) {
-				safe.taken[m.Target] = true
-			}
-		}
-		for id := range down {
-			safe.taken[id] = true
-		}
 		dice := rand.New(rand.NewPCG(uint64(run.ID), uint64(len(missions)+len(fresh)+1)))
 		if m, ok := e.drawWorkable(run, dice, safe, k); ok {
 			fresh = append(fresh, m)
@@ -571,12 +590,24 @@ func (e *Env) contractViews(ctx context.Context, run *store.Run, missions []stor
 	return append(append([]ContractView{}, onOffer...), yours...), nil
 }
 
+// wayBackOnOffer reports whether the board offers the agent work below
+// MEDIUM from a client of a faction, that they can take on and do.
+func (e *Env) wayBackOnOffer(run *store.Run, k kit, missions []store.Mission, holds []hold, f world.Faction) bool {
+	for i, m := range missions {
+		if m.State == store.MissionAvailable && holds[i] == offered && !highBand(m.Difficulty) &&
+			e.clientFaction(m.Client) == f && e.workable(run, k, m) {
+			return true
+		}
+	}
+	return false
+}
+
 // drawWorkable makes one contract the player can take on and do with the
 // programs they have, in the hardest band their name carries that has any.
 func (e *Env) drawWorkable(run *store.Run, dice *rand.Rand, st boardState, k kit) (store.Mission, bool) {
 	st.kit = &k
 	for i := len(difficulties) - 1; i >= 0; i-- {
-		if band := difficulties[i]; band.reputationRequired <= run.Reputation && !(st.clean && highBand(band.name)) {
+		if band := difficulties[i]; band.reputationRequired <= run.Reputation && !((st.clean || st.by != world.FactionNone) && highBand(band.name)) {
 			if m, ok := e.drawIn(run, dice, st, band, ""); ok {
 				return m, true
 			}
@@ -959,11 +990,15 @@ func (e *Env) drawIn(run *store.Run, dice *rand.Rand, st boardState, band diffic
 	if graded.server != nil {
 		field, value, person = gradeTo, gradeTarget, graded.file.Transcript
 	}
+	client, ok := e.client(dice, st, clientOf...)
+	if !ok {
+		return store.Mission{}, false
+	}
 	return store.Mission{
 		RunID: run.ID, Kind: kind, Target: pick.server.ID, File: pick.file.Path,
 		Field: field, Value: value, ToAccount: toAccount, Moment: moment, Route: route,
 		Person: person, Evidence: framed.evidence.Name,
-		Client: e.client(dice, st.clean, clientOf...), Difficulty: band.name, Reward: reward,
+		Client: client, Difficulty: band.name, Reward: reward,
 		ReputationRequired: band.reputationRequired, ReputationGain: band.reputationGain,
 		Deadline: int64(band.deadlineHours) * GameHour,
 		State:    store.MissionAvailable, CreatedAt: e.Now(),
@@ -971,13 +1006,15 @@ func (e *Env) drawIn(run *store.Run, dice *rand.Rand, st boardState, band diffic
 }
 
 // client is who is paying: another organisation of the catalogue, or nobody
-// who gave a name.
-func (e *Env) client(dice *rand.Rand, clean bool, targets ...*world.Server) string {
+// who gave a name. A draw kept to the way back into a faction's favour has a
+// client of that faction, or none at all.
+func (e *Env) client(dice *rand.Rand, st boardState, targets ...*world.Server) (string, bool) {
 	var others []string
 	for _, org := range e.World.Orgs {
 		// Nobody hires an agent from a home network, and where the draw is
 		// kept clean, the state hires nobody.
-		named := org.Type.Public() || org.Type == world.TypeLANHost || (clean && federal(org.Type))
+		named := org.Type.Public() || org.Type == world.TypeLANHost || (st.clean && federal(org.Type)) ||
+			(st.by != world.FactionNone && org.Faction != st.by)
 		for _, t := range targets {
 			named = named || org.ID == t.Org.ID
 		}
@@ -985,10 +1022,13 @@ func (e *Env) client(dice *rand.Rand, clean bool, targets ...*world.Server) stri
 			others = append(others, org.Name)
 		}
 	}
-	if len(others) == 0 {
-		return "a client who did not give a name"
+	switch {
+	case len(others) > 0:
+		return others[dice.IntN(len(others))], true
+	case st.by != world.FactionNone:
+		return "", false
 	}
-	return others[dice.IntN(len(others))]
+	return "a client who did not give a name", true
 }
 
 func (e *Env) missions(ctx context.Context, c cmd) (Result, error) {

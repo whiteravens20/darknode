@@ -724,10 +724,10 @@ func TestACleanDrawNamesNoClientOfTheStates(t *testing.T) {
 	fort, _ := env.World.ServerByID("fort-main")
 	state := 0
 	for seed := range uint64(200) {
-		if c := env.client(rand.New(rand.NewPCG(seed, 1)), true, fort); env.stateClient(c) {
+		if c, _ := env.client(rand.New(rand.NewPCG(seed, 1)), boardState{clean: true}, fort); env.stateClient(c) {
 			t.Fatalf("seed %d: a clean draw names %s", seed, c)
 		}
-		if env.stateClient(env.client(rand.New(rand.NewPCG(seed, 1)), false, fort)) {
+		if c, _ := env.client(rand.New(rand.NewPCG(seed, 1)), boardState{}, fort); env.stateClient(c) {
 			state++
 		}
 	}
