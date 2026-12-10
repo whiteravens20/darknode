@@ -255,8 +255,9 @@ servers:
           The third entry is prison, and the run is over.
 
           An entry stands until it is cleared for good, like anybody's record:
-          `record clear <your name>` on the police's records terminal, and on
-          the archive it is put back from each night, before the night comes.
+          `record clear <your name>` on the police's records terminal and on
+          the archive it is put back from: cleared on the terminal alone, it
+          is back a day of play later, and the archive first works as well.
           Your first booking tells you where the terminal is. The police are
           the state: caught breaking into them, you are not booked, you are
           taken.
@@ -365,10 +366,10 @@ servers:
 
           A criminal database keeps people's records in a file of its own.
           With root, `cat` it, and `record clear <person>` clears one: a line
-          in the log, and the trace starts. Each night the server puts its
-          records back from a backup that another of its servers keeps — its
-          own files say which — so a record cleared there alone is back a day
-          of play later. Clear it on the backup too before then, and it stays
+          in the log, and the trace starts. A day after a change the server
+          puts its records back from a backup that another of its servers
+          keeps — its own files say which — so a record cleared there alone is
+          back a day of play later. Clear it on the backup too before then, and it stays
           cleared; the backup first works as well. Destroying the list clears
           every record on it at once, with a heavier line in the log, and
           destroying the backup's copy leaves nothing to put them back from.

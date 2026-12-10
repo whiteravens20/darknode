@@ -18,8 +18,8 @@ import (
 )
 
 // cityPolice is the test world's city police: a records server keeping two
-// people's criminal records, backed up each night to its archive, which a
-// file of the records server names.
+// people's criminal records, put back from its archive a day after a
+// change, which a file of the records server names.
 const cityPolice = `
 id: police
 name: City Police
@@ -46,7 +46,7 @@ servers:
     location: { x: 18, y: 92 }
     files:
       - { path: /backup/criminal.db, size_mb: 4, sensitive: true, content: Last night's copy of everybody on file. }
-      - { path: /sys/restore.cfg, size_mb: 1, content: "The records terminal is put back from here each night." }
+      - { path: /sys/restore.cfg, size_mb: 1, content: "The records terminal is put back from here a day after a change." }
 `
 
 // policeWorldWith is the test world with the city police, its file changed
@@ -91,7 +91,7 @@ func TestARecordIsClearedWhereItIsKeptAndOnItsBackup(t *testing.T) {
 	run := mustRun(t, env, p.AccountID)
 	out := say(t, env, p, ctx, "cat /records/criminal.db")
 	for _, want := range []string{"Everybody on file.", "Owen Pryce", "2047-03 theft of a vehicle; 2048-11 assault", "Tilda Vale", "on file",
-		"`record clear <person>` clears one. City Police puts its records back from a backup each night."} {
+		"`record clear <person>` clears one. City Police puts its records back from a backup a day after a change."} {
 		if !strings.Contains(out, want) {
 			t.Errorf("the records lack %q:\n%s", want, out)
 		}
@@ -101,7 +101,7 @@ func TestARecordIsClearedWhereItIsKeptAndOnItsBackup(t *testing.T) {
 		t.Errorf("the backup's configuration:\n%s", out)
 	}
 	if out := say(t, env, p, ctx, "record clear owen pryce"); !strings.Contains(out, "Owen Pryce's record is cleared here.") ||
-		!strings.Contains(out, "City Police puts its records back from a backup each night: clear it there too, or it is back in 1d 00h 00m of play.") {
+		!strings.Contains(out, "City Police puts its records back from a backup a day after a change: clear it there too, or it is back in 1d 00h 00m of play.") {
 		t.Fatalf("clearing the record:\n%s", out)
 	}
 	if tr, _ := e.Trace(p.AccountID); tr == nil {
@@ -133,7 +133,7 @@ func TestARecordIsClearedWhereItIsKeptAndOnItsBackup(t *testing.T) {
 	say(t, env, p, ctx, "disconnect")
 	connectTo(t, env, e, now, p, "172.16.40.7")
 	out = say(t, env, p, ctx, "cat /backup/criminal.db")
-	if row := rowOf(out, "Owen Pryce"); !strings.HasSuffix(row, "on file") || !strings.Contains(out, "This is the copy City Police, Records puts its records back from each night.") {
+	if row := rowOf(out, "Owen Pryce"); !strings.HasSuffix(row, "on file") || !strings.Contains(out, "This is the copy City Police, Records puts its records back from a day after a change.") {
 		t.Errorf("the backup, with the record cleared where it is kept:\n%s", out)
 	}
 	if out := say(t, env, p, ctx, "cat /sys/restore.cfg"); strings.Contains(out, "Owen Pryce") {
@@ -271,7 +271,7 @@ func TestAClearedRecordIsDone(t *testing.T) {
 		t.Fatal(err)
 	}
 	if out := say(t, env, p, ctx, "mission accept 1"); !strings.Contains(out, "Taken on: clear the criminal record of Owen Pryce on City Police, Records at 172.16.40.1") ||
-		!strings.Contains(out, "It is put back each night from a backup kept on another machine, which the records' own files name. Clear it in both places: `record clear Owen Pryce`.") {
+		!strings.Contains(out, "A day after a change it is put back from a backup kept on another machine, which the records' own files name. Clear it in both places: `record clear Owen Pryce`.") {
 		t.Fatalf("taking it on:\n%s", out)
 	}
 	submit := func(want string) {
@@ -466,7 +466,7 @@ func TestDestroyingTheListClearsEveryRecord(t *testing.T) {
 	run := mustRun(t, env, p.AccountID)
 	out := say(t, env, p, ctx, "rm /records/criminal.db")
 	if !strings.Contains(out, "/records/criminal.db is gone, and every record it listed with it.") ||
-		!strings.Contains(out, "City Police puts its records back from a backup each night: what the backup still holds is back in 1d 00h 00m of play.") {
+		!strings.Contains(out, "City Police puts its records back from a backup a day after a change: what the backup still holds is back in 1d 00h 00m of play.") {
 		t.Fatalf("destroying the list:\n%s", out)
 	}
 	if tr, _ := e.Trace(p.AccountID); tr == nil {

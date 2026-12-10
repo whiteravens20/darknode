@@ -55,7 +55,7 @@ function Record({ record }: { record: OwnRecord }) {
       </ul>
       <p className="mt-1 text-xs text-neutral-500">
         {record.standing > 0
-          ? `${record.standing} of ${record.prison} stand: at ${record.prison} they lock you up. An entry stands until it is cleared on the terminal and on its archive before the night's restore.`
+          ? `${record.standing} of ${record.prison} stand: at ${record.prison} they lock you up. An entry stands until it is cleared on the terminal and on its archive: cleared on the terminal alone, it is back a day of play later.`
           : 'Nothing on it stands against you.'}
       </p>
     </section>

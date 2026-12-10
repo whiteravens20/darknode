@@ -181,7 +181,7 @@ export interface StaffMember {
 export interface CriminalRecords {
   /** file is the file that lists them. */
   file: string;
-  /** backup says this is the copy on the backup, which keeper puts them back from each night. */
+  /** backup says this is the copy on the backup, which keeper puts them back from a day after a change. */
   backup: boolean;
   /** keeper is the server that keeps them, and org whose they are. */
   keeper: string;

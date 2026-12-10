@@ -229,7 +229,8 @@ type Server struct {
 
 // Criminal are the criminal records a server keeps: the file of the
 // server's that lists them, the server and the file there that a copy of
-// them is backed up to each night, and the records.
+// them is backed up to, which puts them back a day after a change, and the
+// records.
 type Criminal struct {
 	File       string
 	Backup     *Server

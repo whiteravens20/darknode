@@ -313,8 +313,8 @@ function Records({ records, onCommand }: { records: CriminalRecords; onCommand: 
       </ul>
       <p className="mt-1 text-xs text-neutral-500">
         {records.backup
-          ? `This is the copy ${records.keeper} puts its records back from each night.`
-          : `${records.org} puts its records back from a backup each night: clear one there too, or it is back a day of play later.`}
+          ? `This is the copy ${records.keeper} puts its records back from a day after a change.`
+          : `${records.org} puts its records back from a backup a day after a change: clear one there too, or it is back a day of play later.`}
       </p>
     </section>
   );

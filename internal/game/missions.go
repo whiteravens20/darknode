@@ -1305,7 +1305,7 @@ func (e *Env) missionAccept(ctx context.Context, c cmd, m store.Mission, all []s
 	}
 	if m.Kind == MissionClearRecord {
 		lines = append(lines, Line{
-			Text: fmt.Sprintf("  It is put back each night from a backup kept on another machine, which the records' own files name. Clear it in both places: `record clear %s`.", m.Person),
+			Text: fmt.Sprintf("  A day after a change it is put back from a backup kept on another machine, which the records' own files name. Clear it in both places: `record clear %s`.", m.Person),
 			Kind: KindDim,
 		})
 	}

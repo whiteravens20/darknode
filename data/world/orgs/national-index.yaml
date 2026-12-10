@@ -1,6 +1,6 @@
 # The national criminal index: every conviction for a crime the state
 # prosecutes itself, wherever in the country it was handed down. Better
-# defended than any police force, and put back each night from an archive
+# defended than any police force, and put back a day after a change from an archive
 # of its own, a step less defended, which the index's own files name. No
 # agent starts with either address: a contract that wants a record cleared
 # comes with the index's.
@@ -42,8 +42,8 @@ servers:
       - path: /etc/replication.cfg
         size_mb: 1
         content: |
-          The index is restored nightly from the archive copy; manual edits
-          do not persist. Archive: National Criminal Index, Archive.
+          The index is restored from the archive copy a day after any
+          change; manual edits do not persist. Archive: National Criminal Index, Archive.
         reveals: [national-index-archive]
       - path: /home/mbeck/audit.txt
         size_mb: 1
@@ -75,9 +75,9 @@ servers:
       - path: /archive/criminal.db
         size_mb: 40
         sensitive: true
-        content: The copy the index is put back from each night.
+        content: The copy the index is put back from, a day after any change.
       - path: /etc/restore.cfg
         size_mb: 1
         content: |
-          Restore target: National Criminal Index, nightly. This copy is the
+          Restore target: National Criminal Index, a day after any change. This copy is the
           one that counts.

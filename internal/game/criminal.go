@@ -15,9 +15,10 @@ import (
 
 // Clearing a criminal record. A criminal database's server keeps people's
 // records and lists them in a file of its own; with root there, `record
-// clear <person>` clears one. Each night the server puts its records back
-// from a backup on another server of its own — where, its own files say —
-// so a record cleared there alone is back a game day of play later. Cleared
+// clear <person>` clears one. A day after a change the server puts its
+// records back from a backup on another server of its own — where, its own
+// files say — so a record cleared there alone is back a game day of play
+// later. Cleared
 // on the backup too, before that, it stays cleared.
 //
 // Destroying the file that lists them clears every record on it at once,
@@ -159,9 +160,9 @@ func (e *Env) criminalLines(ctx context.Context, run *store.Run, s *world.Server
 	}
 	lines := []Line{{Text: ""}}
 	lines = append(lines, tableLines([]string{"PERSON", "CONVICTED OF", "STATE"}, KindHead, rows)...)
-	hint := fmt.Sprintf("  `record clear <person>` clears one. %s puts its records back from a backup each night.", keeper.Org.Name)
+	hint := fmt.Sprintf("  `record clear <person>` clears one. %s puts its records back from a backup a day after a change.", keeper.Org.Name)
 	if onBackup {
-		hint = fmt.Sprintf("  This is the copy %s puts its records back from each night. `record clear <person>` clears one here.", keeper.Name)
+		hint = fmt.Sprintf("  This is the copy %s puts its records back from a day after a change. `record clear <person>` clears one here.", keeper.Name)
 	}
 	return append(lines, Line{Text: hint, Kind: KindDim}), nil
 }
@@ -193,7 +194,7 @@ type RecordsView struct {
 	// File is the file that lists them.
 	File string `json:"file"`
 	// Backup says this is the copy on the backup, which Keeper, the server
-	// that keeps them, puts them back from each night; Org is whose they
+	// that keeps them, puts them back from a day after a change; Org is whose they
 	// are.
 	Backup bool         `json:"backup"`
 	Keeper string       `json:"keeper"`
@@ -316,7 +317,7 @@ func (e *Env) record(ctx context.Context, c cmd) (Result, error) {
 	default:
 		lines = []Line{
 			{Text: fmt.Sprintf("%s's record is cleared here.", r.Person), Kind: KindOK},
-			{Text: fmt.Sprintf("  %s puts its records back from a backup each night: clear it there too, or it is back in %s of play.",
+			{Text: fmt.Sprintf("  %s puts its records back from a backup a day after a change: clear it there too, or it is back in %s of play.",
 				keeper.Org.Name, FormatGameDuration(BackupAfter)), Kind: KindDim},
 		}
 	}
@@ -360,13 +361,13 @@ func (e *Env) clearOwn(ctx context.Context, c cmd, keeper *world.Server, onBacku
 	case onBackup:
 		lines = []Line{
 			{Text: "The backup of your record is gone.", Kind: KindOK},
-			{Text: fmt.Sprintf("  It still counts against you: clear it on %s too, before the night's restore puts back what is cleared there.",
+			{Text: fmt.Sprintf("  It still counts against you until you clear it on %s too.",
 				keeper.Name), Kind: KindDim},
 		}
 	default:
 		lines = []Line{
 			{Text: "Your record is cleared here.", Kind: KindOK},
-			{Text: fmt.Sprintf("  %s puts its records back from a backup each night: clear it there too, or it is back in %s of play — and until it is gone from both, it counts against you.",
+			{Text: fmt.Sprintf("  %s puts its records back from a backup a day after a change: clear it there too, or it is back in %s of play — and until it is gone from both, it counts against you.",
 				keeper.Org.Name, FormatGameDuration(BackupAfter)), Kind: KindDim},
 		}
 	}
@@ -407,7 +408,7 @@ func (e *Env) purge(ctx context.Context, c cmd, f world.File, keeper *world.Serv
 	if err != nil {
 		return Result{}, err
 	}
-	after := fmt.Sprintf("  %s puts its records back from a backup each night: what the backup still holds is back in %s of play.",
+	after := fmt.Sprintf("  %s puts its records back from a backup a day after a change: what the backup still holds is back in %s of play.",
 		keeper.Org.Name, FormatGameDuration(BackupAfter))
 	// What the agent's own record will come to is what this run just did to
 	// it, read again.
