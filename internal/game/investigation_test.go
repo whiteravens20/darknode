@@ -309,6 +309,20 @@ func TestACompetentOrganisationRebuildsOneHop(t *testing.T) {
 	if walk2.Reconstructed {
 		t.Error("a company rebuilt a hop from a mark it cannot read")
 	}
+
+	// The Social Insurance Office is one of the state's offices, and as able.
+	env3, _, accounts3 := engineEnv(t, "agent")
+	run3, walk3 := afterTheBreakIn(t, env3, accounts3[0], walkSetup{
+		target: "ssn-register", route: []string{"relay-1", "relay-2"},
+		wiped: []string{"relay-2"}, withV1: true, severity: 1,
+	})
+	if walk3 == nil {
+		t.Fatal("no walk was opened against the Social Insurance Office")
+	}
+	runWalk(t, env3, walk3, run3)
+	if !walk3.Reconstructed {
+		t.Error("the Social Insurance Office did not rebuild the hop the mark gave it")
+	}
 }
 
 // TestAWalkFollowsOnlyItsOwnBreakIn keeps a later job from finishing an old

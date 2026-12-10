@@ -60,9 +60,11 @@ func investigationStart(t world.ServerType) int64 {
 }
 
 // competent reports whether this kind of organisation can rebuild a hop from
-// what a first-version wiper left behind.
+// what a first-version wiper left behind, and see through a first-version
+// LogEditor's edit: the state's offices — the Social Insurance Office among
+// them — and the banks.
 func competent(t world.ServerType) bool {
-	return t == world.TypeGovernment || t == world.TypeCriminalDatabase || t == world.TypeBank
+	return t == world.TypeGovernment || t == world.TypeSocialSecurity || t == world.TypeCriminalDatabase || t == world.TypeBank
 }
 
 // federal reports whether reaching the hop next to the gateway is already
