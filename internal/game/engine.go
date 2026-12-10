@@ -362,7 +362,7 @@ func (e *Engine) caught(ctx context.Context, b bustedRun) {
 // booked tells the player of an entry the police wrote on their record, and
 // with the third, ends the run.
 func (e *Engine) booked(ctx context.Context, account int64, run *store.Run, b store.Booking, n int) {
-	for _, text := range e.env.bookedLines(b, n) {
+	for _, text := range e.env.bookedLines(run, b, n) {
 		e.out.Publish(account, DeltaAlert, AlertDelta{Text: text, Kind: KindError})
 	}
 	if n < PrisonEntries {

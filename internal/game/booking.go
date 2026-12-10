@@ -18,8 +18,9 @@ import (
 // under the agent's name. An entry stands until it is cleared there and on
 // the terminal's archive, as anybody's record is; while entries stand, what
 // the agent takes on pays less, the best paid work from MEDIUM up goes to
-// somebody cleaner, and the state's clients will not hire them at all. The
-// third entry is prison.
+// somebody cleaner, and the state's clients will not hire them at all. Each
+// entry costs the agent reputation, and standing with the government, the
+// moment it is written. The third entry is prison.
 //
 // Anything bigger — a server above SmallSecurity, or the state's own — ends
 // the run as it always did, and a world with no police has nobody to book
@@ -160,7 +161,10 @@ func (e *Env) book(ctx context.Context, run *store.Run, s *world.Server, upTo in
 		lines = slices.DeleteFunc(lines, func(l store.LogEntry) bool { return l.ID > upTo })
 	}
 	b := store.Booking{Server: s.ID, Offence: offenceOf(lines), Month: e.Clock.Now(e.Now()).Format("2006-01")}
-	if err := e.Store.Book(ctx, run.ID, b, store.Repute{}); err != nil {
+	if err := e.Store.Book(ctx, run.ID, b, store.Repute{
+		Reputation: -EntryReputation,
+		Factions:   map[string]int{string(world.FactionGovernment): -EntryGovernment},
+	}); err != nil {
 		return store.Booking{}, 0, err
 	}
 	if err := e.Store.LearnServer(ctx, run.ID, e.World.Police.ID); err != nil {
@@ -170,15 +174,26 @@ func (e *Env) book(ctx context.Context, run *store.Run, s *world.Server, upTo in
 	return b, n, err
 }
 
+// EntryReputation is the reputation an entry costs the agent when it is
+// written, and EntryGovernment what it costs them with the government.
+// Neither comes back when the entry is cleared: the police knew.
+const (
+	EntryReputation = 5
+	EntryGovernment = 5
+)
+
 // bookedLines are what the player is told of an entry the police wrote: what
-// for, where the record is kept, and what the entries that stand cost — or,
-// with the third, that it is over.
-func (e *Env) bookedLines(b store.Booking, n int) []string {
+// for, where the record is kept, what it cost the run as it stood before it,
+// and what the entries that stand cost — or, with the third, that it is over.
+func (e *Env) bookedLines(run *store.Run, b store.Booking, n int) []string {
 	police := e.World.Police
 	lines := []string{fmt.Sprintf("%s booked you: %s. Your record is kept at %s (%s).",
 		police.Org.Name, e.entryText(b), police.Name, police.IP)}
 	if n >= PrisonEntries {
 		return append(lines, fmt.Sprintf("That is entry number %d on your record. %s came for you.", n, police.Org.Name))
+	}
+	if fall := entryFalls(run); fall != "" {
+		lines = append(lines, fall)
 	}
 	stand, jobs, next := "One entry stands", "one of the best paid jobs goes", "at three they lock you up"
 	if n > 1 {
@@ -187,6 +202,25 @@ func (e *Env) bookedLines(b store.Booking, n int) []string {
 	return append(lines, fmt.Sprintf(
 		"%s on your record: what you take on pays %d%% less, the state's clients will not hire you, and %s to somebody cleaner. Clear it at %s and on its archive; %s.",
 		stand, n*BookedPayCut, jobs, police.Name, next))
+}
+
+// entryFalls says what an entry cost the agent's name, against the run as it
+// stood before it: reputation, which never falls below nothing, and standing
+// with the government, which never falls below FactionMin.
+func entryFalls(run *store.Run) string {
+	rep := min(max(run.Reputation, 0), EntryReputation)
+	gov := run.Factions[string(world.FactionGovernment)]
+	govFall := gov - max(gov-EntryGovernment, store.FactionMin)
+	switch {
+	case rep > 0 && govFall > 0:
+		return fmt.Sprintf("Your reputation falls by %d, to %d, and your standing with the government by %d, to %d.",
+			rep, run.Reputation-rep, govFall, gov-govFall)
+	case rep > 0:
+		return fmt.Sprintf("Your reputation falls by %d, to %d.", rep, run.Reputation-rep)
+	case govFall > 0:
+		return fmt.Sprintf("Your standing with the government falls by %d, to %d.", govFall, gov-govFall)
+	}
+	return ""
 }
 
 // paid is what a contract taken on now pays an agent with entries standing on

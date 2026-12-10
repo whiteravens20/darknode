@@ -4,6 +4,7 @@ package game
 
 import (
 	"context"
+	"maps"
 	"math/rand/v2"
 	"reflect"
 	"slices"
@@ -100,6 +101,7 @@ func TestATraceAtASmallServerBooksTheAgent(t *testing.T) {
 	env, e, now, p := bookingSetup(t)
 	ctx := context.Background()
 	rec := e.out.(*recorder)
+	earn(t, env, p.AccountID, 7)
 
 	say(t, env, p, ctx, "bounce add 203.0.113.50")
 	say(t, env, p, ctx, "bounce add 203.0.113.51")
@@ -136,11 +138,16 @@ func TestATraceAtASmallServerBooksTheAgent(t *testing.T) {
 	for _, want := range []string{
 		"The trace from Fort Holdings reached your gateway, and cut your connection.",
 		"City Police booked you: " + month(env) + " break-in at Fort Holdings. Your record is kept at City Police, Records (172.16.40.1).",
+		"Your reputation falls by 5, to 2, and your standing with the government by 5, to -5.",
 		"One entry stands on your record: what you take on pays 15% less, the state's clients will not hire you, and one of the best paid jobs goes to somebody cleaner. Clear it at City Police, Records and on its archive; at three they lock you up.",
 	} {
 		if !alerted(rec, p.AccountID, want) {
 			t.Errorf("the agent was not told %q", want)
 		}
+	}
+
+	if after := mustRun(t, env, p.AccountID); after.Reputation != 2 || !maps.Equal(after.Factions, map[string]int{"GOVERNMENT": -5}) {
+		t.Errorf("after the booking the run has reputation %d and standing %v, want 2 and the government at -5", after.Reputation, after.Factions)
 	}
 
 	walks, err = env.Store.InvestigationsOfRun(ctx, run.ID)

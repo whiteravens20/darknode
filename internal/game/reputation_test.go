@@ -186,3 +186,47 @@ func statesOf(t *testing.T, env *Env, runID int64) string {
 	}
 	return strings.Join(states, " ")
 }
+
+// earn gives the run a contract done that earned it n of reputation, and
+// paid nothing.
+func earn(t *testing.T, env *Env, account int64, n int) {
+	t.Helper()
+	ctx := context.Background()
+	run := mustRun(t, env, account)
+	if err := env.Store.AddMissions(ctx, []store.Mission{{
+		RunID: run.ID, Kind: MissionDestroy, Target: "fort-main", File: "/data/earned.db",
+		Client: "Somebody", Difficulty: "TRIVIAL", Reward: 300, ReputationGain: n,
+		State: store.MissionAccepted, CreatedAt: env.Now(),
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	missions, err := env.Store.MissionsOfRun(ctx, run.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := env.Store.CompleteMission(ctx, run.ID, missions[len(missions)-1].ID, 0, store.Repute{Reputation: n}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestAnEntryCostsTheAgentsName: what an entry costs is said against the run
+// as it stood: reputation, never below nothing, and standing with the
+// government, never below -100; with neither to lose, nothing is said.
+func TestAnEntryCostsTheAgentsName(t *testing.T) {
+	for _, c := range []struct {
+		reputation, government int
+		want                   string
+	}{
+		{12, 0, "Your reputation falls by 5, to 7, and your standing with the government by 5, to -5."},
+		{3, 10, "Your reputation falls by 3, to 0, and your standing with the government by 5, to 5."},
+		{0, -40, "Your standing with the government falls by 5, to -45."},
+		{8, -100, "Your reputation falls by 5, to 3."},
+		{0, -98, "Your standing with the government falls by 2, to -100."},
+		{0, -100, ""},
+	} {
+		run := &store.Run{Reputation: c.reputation, Factions: map[string]int{"GOVERNMENT": c.government}}
+		if got := entryFalls(run); got != c.want {
+			t.Errorf("at reputation %d and government %d: %q, want %q", c.reputation, c.government, got, c.want)
+		}
+	}
+}
