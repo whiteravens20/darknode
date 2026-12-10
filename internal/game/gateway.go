@@ -71,8 +71,13 @@ func (e *Env) gateway(ctx context.Context, c cmd) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
+	used, err := e.diskUsed(ctx, c.run)
+	if err != nil {
+		return Result{}, err
+	}
+	disk := Line{Text: fmt.Sprintf("  %s of your %s disk used.", formatSize(used), formatSize(c.run.Gateway.StorageMB)), Kind: KindDim}
 	if len(files) == 0 && len(held) == 0 {
-		return Result{Lines: []Line{{Text: "Nothing on your gateway but its programs.", Kind: KindDim}}}, nil
+		return Result{Lines: []Line{{Text: "Nothing on your gateway but its programs.", Kind: KindDim}, disk}}, nil
 	}
 	var rows [][]string
 	for _, f := range files {
@@ -94,7 +99,7 @@ func (e *Env) gateway(ctx context.Context, c cmd) (Result, error) {
 			fmt.Sprintf("evidence for contract #%d", numbers[h.mission.ID])})
 	}
 	out := Result{Lines: tableLines([]string{"FILE", "SIZE", "WHAT IT IS"}, KindHead, rows, 1)}
-	out.Lines = append(out.Lines, Line{
+	out.Lines = append(out.Lines, disk, Line{
 		Text: "  A copy stays until you delete it: `gateway rm <path>`. Evidence goes with its contract.", Kind: KindDim,
 	})
 	return out, nil

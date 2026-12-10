@@ -354,8 +354,11 @@ type GatewayView struct {
 	RAMMB     int `json:"ram_mb"`
 	ModemMbps int `json:"modem_mbps"`
 	StorageMB int `json:"storage_mb"`
-	NICCount  int `json:"nic_count"`
-	Security  int `json:"security"`
+	// UsedMB is the room on the disk the programs, the copies and the
+	// evidence take.
+	UsedMB   int `json:"used_mb"`
+	NICCount int `json:"nic_count"`
+	Security int `json:"security"`
 }
 
 // SoftwareView is one installed program.
@@ -424,6 +427,9 @@ func (e *Env) RunState(ctx context.Context, p Player) (*RunView, error) {
 		GatewayAt: e.gatewayAt(r.ID),
 	}
 	if v.GatewayFiles, err = e.gatewayFileViews(ctx, r); err != nil {
+		return nil, err
+	}
+	if v.Gateway.UsedMB, err = e.diskUsed(ctx, r); err != nil {
 		return nil, err
 	}
 	down, err := e.downNow(ctx, r)

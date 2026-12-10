@@ -97,6 +97,26 @@ func (e *Env) cp(ctx context.Context, c cmd) (Result, error) {
 	if (file.Sensitive || file.Encrypted) && !hasTool(c.run, fileCopier) {
 		return e.missingTool(fileCopier), nil
 	}
+	// It has to fit. Taken again, it replaces the copy there, which makes
+	// room for it.
+	free, err := e.diskFree(ctx, c.p.AccountID, c.run)
+	if err != nil {
+		return Result{}, err
+	}
+	need := file.SizeMB
+	copies, err := e.Store.GatewayFiles(ctx, c.run.ID)
+	if err != nil {
+		return Result{}, err
+	}
+	for _, g := range copies {
+		if g.Server == c.conn.Target.ID && g.Path == file.Path {
+			need -= g.SizeMB
+		}
+	}
+	if need > free {
+		return noRoom(file.Path, file.SizeMB, free+file.SizeMB-need), nil
+	}
+
 	live, err := e.live()
 	if err != nil {
 		return Result{}, err

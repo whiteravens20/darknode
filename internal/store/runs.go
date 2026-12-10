@@ -1247,7 +1247,7 @@ func (s *Store) CopyToGateway(ctx context.Context, runID int64, f GatewayFile) e
 	_, err := s.pool.Exec(ctx, `INSERT INTO gateway_file (run_id, server, path, size_mb, copied_at, copied_exposure)
 		SELECT id, $2, $3, $4, $5, exposure_seconds FROM run WHERE id = $1
 		ON CONFLICT (run_id, server, path) DO UPDATE
-		SET copied_at = EXCLUDED.copied_at, copied_exposure = EXCLUDED.copied_exposure`,
+		SET size_mb = EXCLUDED.size_mb, copied_at = EXCLUDED.copied_at, copied_exposure = EXCLUDED.copied_exposure`,
 		runID, f.Server, f.Path, f.SizeMB, f.CopiedAt)
 	return err
 }

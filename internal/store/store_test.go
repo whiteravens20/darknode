@@ -1123,6 +1123,34 @@ func TestALaunderingIsSeenOnceByTheRunsOwnWalk(t *testing.T) {
 	}
 }
 
+// TestACopyTakenAgainTakesItsNewSize: a copy taken again replaces the one on
+// the gateway, its size included: a file that grew since takes its new room.
+func TestACopyTakenAgainTakesItsNewSize(t *testing.T) {
+	s := storetest.Open(t)
+	ctx := context.Background()
+	a, err := s.CreateAccount(ctx, newAccount("agent"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	run, err := s.CreateRun(ctx, store.NewRun{
+		AccountID: a.ID,
+		Gateway:   store.Gateway{CPUMHz: 2000, RAMMB: 4096, ModemMbps: 100_000, StorageMB: 2_000_000, NICCount: 2, Security: 1},
+		Bank:      "home-bank", Balance: 100,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, size := range []int{4, 50_000} {
+		if err := s.CopyToGateway(ctx, run, store.GatewayFile{Server: "fort-main", Path: "/data/ledger.db", SizeMB: size, CopiedAt: time.Now()}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	files, err := s.GatewayFiles(ctx, run)
+	if err != nil || len(files) != 1 || files[0].SizeMB != 50_000 {
+		t.Errorf("the copy taken again is %+v (%v), want one of 50,000 MB", files, err)
+	}
+}
+
 // TestEveryGatewayMovesToTerabytes: the files worth taking grew to
 // terabytes, and every run's gateway moves to the one a new run starts with:
 // a 2 TB disk and a 100 Gbps modem, whatever it had before.

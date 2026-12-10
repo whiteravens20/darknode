@@ -369,7 +369,7 @@ func TestRunNewThenStatusAndServers(t *testing.T) {
 		"Agent       Tester",
 		"World time  2049-01-01 01:30", // 90 real seconds after launch
 		"Balance     $100 clean, $0 dirty",
-		"CPU 2.0 GHz, RAM 4 GB, modem 100 Gbps, storage 2 TB, 2 NIC, security 1",
+		"CPU 2.0 GHz, RAM 4 GB, modem 100 Gbps, storage 2 TB (12 MB used), 2 NIC, security 1",
 		"PassBreaker v1",
 		"7 known servers",
 	} {
@@ -406,7 +406,8 @@ func TestSnapshot(t *testing.T) {
 	if err != nil || s.Run == nil {
 		t.Fatalf("snapshot with a run: %+v %v", s, err)
 	}
-	start := GatewayView{CPUMHz: 2000, RAMMB: 4096, ModemMbps: 100_000, StorageMB: 2_000_000, NICCount: 2, Security: 1}
+	// The eight programs a new gateway comes with take 12 MB of its disk.
+	start := GatewayView{CPUMHz: 2000, RAMMB: 4096, ModemMbps: 100_000, StorageMB: 2_000_000, UsedMB: 12, NICCount: 2, Security: 1}
 	if s.Run.Balance.Clean != StartBalance || s.Run.Gateway != start {
 		t.Errorf("run view: %+v", s.Run)
 	}

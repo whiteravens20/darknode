@@ -202,6 +202,14 @@ func (e *Env) shopBuy(ctx context.Context, c cmd) (Result, error) {
 			return errorResult(fmt.Sprintf("You already have %s v%d.", sw.Name, version)), nil
 		}
 	}
+	// A program takes room on the disk like anything else there.
+	free, err := e.diskFree(ctx, c.p.AccountID, c.run)
+	if err != nil {
+		return Result{}, err
+	}
+	if v.SizeMB > free {
+		return noRoom(fmt.Sprintf("%s v%d", sw.Name, version), v.SizeMB, free), nil
+	}
 
 	got, paid, err := e.Store.BuySoftware(ctx, c.run.ID, sw.ID, version, int64(v.Price), watch)
 	switch {

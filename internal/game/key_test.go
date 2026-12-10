@@ -520,7 +520,7 @@ func TestKeyWorkAsksForTheWayToIt(t *testing.T) {
 	env, _, accounts := engineEnvIn(t, keyWorld(t), "agent")
 	run := mustRun(t, env, accounts[0])
 	offer := keyContract(run, env.Now())
-	k := kit{reach: map[Layer]int{LayerProxy: 99, LayerFirewall: 99, LayerPassword: 99}, copier: true}
+	k := kit{reach: map[Layer]int{LayerProxy: 99, LayerFirewall: 99, LayerPassword: 99}, copier: true, disk: StartGateway.StorageMB}
 	if !env.workable(run, k, offer) {
 		t.Error("a kit that opens both machines and copies is not enough for a key")
 	}

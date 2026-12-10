@@ -137,13 +137,16 @@ func (e *Env) turnedAway(ctx context.Context, runID int64) (map[string]bool, err
 type kit struct {
 	reach            map[Layer]int
 	copier, shredder bool
+	// disk is the gateway's disk, in MB: a copy bigger than all of it cannot
+	// be taken, however much is deleted first.
+	disk int
 	// editor is the best security the LogEditor works on, 0 without one.
 	editor int
 }
 
 // kitOf is what the run's programs can do on its gateway.
 func (e *Env) kitOf(run *store.Run) kit {
-	k := kit{reach: map[Layer]int{}}
+	k := kit{reach: map[Layer]int{}, disk: run.Gateway.StorageMB}
 	for _, i := range run.Software {
 		sw, ok := e.World.SoftwareByID(i.Software)
 		if !ok {
@@ -192,7 +195,7 @@ func (k kit) opens(s *world.Server) bool {
 func (k kit) does(kind string, f world.File) bool {
 	switch kind {
 	case MissionSteal:
-		return k.copier || !(f.Sensitive || f.Encrypted)
+		return (k.copier || !(f.Sensitive || f.Encrypted)) && f.SizeMB <= k.disk
 	case MissionDestroy:
 		return k.shredder || !f.Sensitive
 	}
@@ -1243,6 +1246,17 @@ func (e *Env) missionAccept(ctx context.Context, c cmd, m store.Mission, all []s
 		return errorResult(fmt.Sprintf("That contract is not offered to you while %s hold a record on you.", e.World.Police.Org.Name)), nil
 	}
 	reward := paid(m.Reward, booked)
+	// The evidence of a contract to frame somebody comes to the gateway with
+	// it, and has to fit there before the contract is taken on.
+	if ev, ok := e.evidenceOf(m); ok {
+		free, err := e.diskFree(ctx, c.p.AccountID, c.run)
+		if err != nil {
+			return Result{}, err
+		}
+		if ev.SizeMB > free {
+			return noRoom(fmt.Sprintf("the client's %s", ev.Name), ev.SizeMB, free), nil
+		}
+	}
 	if c.run.Reputation < m.ReputationRequired {
 		return errorResult(fmt.Sprintf("That contract wants a reputation of %d; yours is %d.",
 			m.ReputationRequired, c.run.Reputation)), nil
@@ -1823,6 +1837,15 @@ func (e *Env) missionEvidence(ctx context.Context, c cmd, m store.Mission, numbe
 	}
 	if done {
 		return errorResult(fmt.Sprintf("%s is among %s's own files already. Hand the contract in.", m.Evidence, m.Person)), nil
+	}
+	if ev, ok := e.evidenceOf(m); ok {
+		free, err := e.diskFree(ctx, c.p.AccountID, c.run)
+		if err != nil {
+			return Result{}, err
+		}
+		if ev.SizeMB > free {
+			return noRoom(fmt.Sprintf("another %s", ev.Name), ev.SizeMB, free), nil
+		}
 	}
 	price := evidencePrice(m)
 	bought, paid, err := e.Store.AnotherCopy(ctx, c.run.ID, m.ID, price, watch)
