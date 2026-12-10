@@ -36,7 +36,7 @@ test('an agent signs up, starts a run, reads it, and comes back to it', async ({
   });
 
   await test.step('the page says the game is early, and its footer where the source is', async () => {
-    await expect(page.getByText('Early development.')).toBeVisible();
+    await expect(page.getByText('Early development — not production ready.')).toBeVisible();
     const footer = page.getByRole('contentinfo');
     for (const [name, href] of [
       ['Source', 'https://github.com/whiteravens20/darknode'],

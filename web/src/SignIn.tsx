@@ -155,9 +155,12 @@ export function SignIn({
           <p className="mt-6 flex max-w-lg gap-3 rounded-lg border border-amber-400/25 bg-amber-400/[0.07] px-4 py-3 text-sm/relaxed text-amber-100/80">
             <Icon name="alert-triangle" className="mt-0.5 size-[18px] text-amber-300" />
             <span>
-              <strong className="font-semibold text-amber-200">Early development.</strong> There is
-              no release yet. What works today is the core of the game; more kinds of work, the
-              darknet, the stock market and the story come later.
+              <strong className="font-semibold text-amber-200">
+                Early development — not production ready.
+              </strong>{' '}
+              DarkNode is under active development and there is no release yet. The rules of the
+              game and the data it keeps may change without notice, and the project has not had an
+              independent security review.
             </span>
           </p>
           <ul className="mt-10 grid max-w-xl gap-x-8 gap-y-5 sm:grid-cols-2">
