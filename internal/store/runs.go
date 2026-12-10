@@ -981,6 +981,54 @@ func (s *Store) RecordClears(ctx context.Context, runID int64) ([]RecordClear, e
 	})
 }
 
+// Social is what a run has made of somebody on a server's staff.
+type Social struct {
+	Server, Person string
+	// Analyzed says the run has looked into them; Tries is how many times it
+	// has tried them for the password; SilentUntil is the run's online time
+	// until which they will not talk to it.
+	Analyzed    bool
+	Tries       int
+	SilentUntil int64
+}
+
+// SocialOf returns what the run has made of anybody it has looked into or
+// tried.
+func (s *Store) SocialOf(ctx context.Context, runID int64) ([]Social, error) {
+	return collect(ctx, s, `SELECT server, person, analyzed, tries, silent_until FROM run_social
+		WHERE run_id = $1 ORDER BY server, person`, runID, func(row pgx.CollectableRow) (Social, error) {
+		var o Social
+		err := row.Scan(&o.Server, &o.Person, &o.Analyzed, &o.Tries, &o.SilentUntil)
+		return o, err
+	})
+}
+
+// Analyze writes down that the run has looked into somebody.
+func (s *Store) Analyze(ctx context.Context, runID int64, server, person string) error {
+	_, err := s.pool.Exec(ctx, `INSERT INTO run_social (run_id, server, person, analyzed) VALUES ($1, $2, $3, true)
+		ON CONFLICT (run_id, server, person) DO UPDATE SET analyzed = true`, runID, server, person)
+	return err
+}
+
+// Try writes down a try at somebody and returns how many there were before
+// it: what a try's chance and its dice are counted from.
+func (s *Store) Try(ctx context.Context, runID int64, server, person string) (int, error) {
+	var before int
+	err := s.pool.QueryRow(ctx, `INSERT INTO run_social (run_id, server, person, tries) VALUES ($1, $2, $3, 1)
+		ON CONFLICT (run_id, server, person) DO UPDATE SET tries = run_social.tries + 1
+		RETURNING tries - 1`, runID, server, person).Scan(&before)
+	return before, err
+}
+
+// Silence writes down that somebody will not talk to the run until an online
+// time of it.
+func (s *Store) Silence(ctx context.Context, runID int64, server, person string, until int64) error {
+	_, err := s.pool.Exec(ctx, `INSERT INTO run_social (run_id, server, person, silent_until) VALUES ($1, $2, $3, $4)
+		ON CONFLICT (run_id, server, person) DO UPDATE SET silent_until = GREATEST(run_social.silent_until, $4)`,
+		runID, server, person, until)
+	return err
+}
+
 // Laundering is dirty money on its way back clean.
 type Laundering struct {
 	ID    int64

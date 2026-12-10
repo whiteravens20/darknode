@@ -102,6 +102,10 @@ type running struct {
 	kill      string
 	restarted bool
 	downed    bool
+	// social is set for social engineering: a look into somebody, or a try
+	// at them for the password, which opens it when it finishes if it was
+	// to succeed.
+	social *socialWork
 }
 
 // editing is the LogEditor's job on a connection: one line of the server's
@@ -539,12 +543,16 @@ func (c *Connection) advanceTools(dt time.Duration, cpuMHz int) (done, cleared [
 			kept = append(kept, t)
 			continue
 		}
-		if t.Layer != "" {
+		layer := t.Layer
+		if s := t.social; s != nil && s.success {
+			layer = LayerPassword
+		}
+		if layer != "" {
 			if c.open == nil {
 				c.open = map[Layer]bool{}
 			}
-			c.open[t.Layer] = true
-			if t.Layer == LayerKey {
+			c.open[layer] = true
+			if layer == LayerKey {
 				c.keyFrom = t.keyFrom
 			}
 			// The layer that completes the way in is what wins root. On a

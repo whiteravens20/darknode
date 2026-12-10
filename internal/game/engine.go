@@ -227,7 +227,14 @@ func (e *Engine) tick(ctx context.Context, dt time.Duration, now time.Time) {
 			e.editDone(ctx, f)
 			continue
 		}
-		if f.tool.Layer == LayerPassword && !f.tool.rooted {
+		password := f.tool.Layer == LayerPassword
+		if f.tool.social != nil {
+			if !e.socialDone(ctx, f) {
+				continue
+			}
+			password = true
+		}
+		if password && !f.tool.rooted {
 			e.keyNeeded(ctx, f)
 			continue
 		}
@@ -628,6 +635,21 @@ func (e *Engine) step(dt time.Duration, now time.Time) ([]finishedTool, []busted
 			// with it: as when the player leaves, the live trace goes too, and
 			// what the logs hold is read.
 			if down {
+				dropped = append(dropped, droppedConnection{account: account, conn: r.conn})
+				r.conn = nil
+				connected = append(connected, account)
+				if r.trace != nil && !r.trace.kicked {
+					r.trace = nil
+					traced = append(traced, account)
+				}
+				continue
+			}
+			// Somebody paranoid who saw through a try reports it: the
+			// administrator cuts the connection, and what the logs hold is
+			// read, as when the player leaves.
+			if who := reportedBy(finished); who != "" {
+				alerts = append(alerts, alert{account,
+					fmt.Sprintf("%s reported you. The administrator of %s cut your connection.", who, r.conn.Target.Name), KindError})
 				dropped = append(dropped, droppedConnection{account: account, conn: r.conn})
 				r.conn = nil
 				connected = append(connected, account)

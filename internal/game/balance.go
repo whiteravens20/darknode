@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/whiteravens20/darknode/internal/store"
+	"github.com/whiteravens20/darknode/internal/world"
 )
 
 // Starting values of a new run. Every number of the game's balance lives in
@@ -102,3 +103,34 @@ const Handshake = 500 * time.Millisecond
 // the connection keeps running; when the grace passes with nobody watching,
 // it closes exactly as a disconnect would.
 const OfflineGrace = 15 * time.Second
+
+// Social engineering (decision 74). SocialBase is the chance, in points of
+// percent, that somebody of each personality falls for a try; SocialWeak is
+// what each weak point adds to a phishing e-mail and to a pretext call, in
+// that order. Looking into somebody first adds SocialAnalysisBonus, every
+// try before takes SocialTryPenalty off, and the chance stays between the
+// floor and the ceiling.
+var (
+	SocialBase = map[string]int{world.Gullible: 80, world.Cautious: 45, world.Paranoid: 15}
+	SocialWeak = map[string][2]int{
+		"curious": {15, 0}, "trusts_it": {0, 15}, "overworked": {10, 5}, "new": {0, 10}, "talkative": {0, 10},
+	}
+)
+
+const (
+	SocialAnalysisBonus = 15
+	SocialTryPenalty    = 15
+	SocialChanceFloor   = 5
+	SocialChanceCeiling = 95
+	// SocialSilence is how long somebody who saw through a try will not
+	// talk to the player again, in seconds of play: a day of the game.
+	SocialSilence = 24 * GameHour
+)
+
+// SocialAnalysisWork and SocialTryWork are the processor time looking into
+// somebody and trying them take, in MHz·seconds: three and four seconds on
+// the gateway a run starts with.
+var (
+	SocialAnalysisWork = 3 * float64(StartGateway.CPUMHz)
+	SocialTryWork      = 4 * float64(StartGateway.CPUMHz)
+)

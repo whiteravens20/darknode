@@ -30,6 +30,7 @@ const (
 	ActionShutdown = "SHUTDOWN"
 	ActionClear    = "CLEAR"
 	ActionPurge    = "PURGE"
+	ActionSocial   = "SOCIAL"
 )
 
 // logWiper is the program that clears a log, and its version decides how

@@ -132,6 +132,7 @@ func init() {
 		{name: "gateway", usage: "gateway [rm <path> [address]]", summary: "the files on your gateway, and deleting one", needRun: true, run: (*Env).gateway},
 		{name: "bank", usage: "bank [hack <account> <amount> [<client's account>]]", summary: "your accounts, or money taken out of somebody else's", needRun: true, run: (*Env).bank},
 		{name: "launder", usage: "launder [<amount>]", summary: "dirty money turned clean, less a fee, after a while of play", needRun: true, run: (*Env).launder},
+		{name: "social", usage: "social [analyze|phish|pretext <name>]", summary: "the staff of the server you are on, and working on them for its password", needRun: true, needConn: true, run: (*Env).social},
 		{name: "record", usage: "record clear <person>", summary: "clear somebody's criminal record, with root", needRun: true, needConn: true, run: (*Env).record},
 		{name: "services", usage: "services", summary: "what runs on the server you are on, for stopping it", needRun: true, needConn: true, run: (*Env).services},
 		{name: "kill", usage: "kill <service>", summary: "stop a service; the server goes down with the last, for an hour", needRun: true, needConn: true, run: (*Env).kill},
