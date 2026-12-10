@@ -66,8 +66,8 @@ function Record({ record }: { record: OwnRecord }) {
 /**
  * Upgrades are the bigger parts the shop sells: faster processors, which set
  * the pace of every program, more memory, which lets more run at once,
- * bigger disks, which hold more copies, and faster modems, which bring them
- * down sooner. They are bought here, beside the hardware they replace;
+ * bigger disks, which hold more copies, faster modems, which bring them
+ * down sooner, and more network cards, each one more relay a route may hold. They are bought here, beside the hardware they replace;
  * spending money asks first. A disk is asked for in TB and a modem in Gbps,
  * as the shop takes them.
  */
@@ -108,6 +108,15 @@ function Upgrades({ run, onCommand }: { run: RunState; onCommand: Command }) {
       size: formatSpeed,
       thing: (mbps: number) => `a ${formatSpeed(mbps)} modem`,
       typed: (mbps: number) => mbps / 1000,
+    },
+    {
+      id: 'nics',
+      heading: 'More network cards',
+      word: 'nic',
+      offers: run.upgrades.nic,
+      size: (cards: number) => `${cards} cards`,
+      thing: (cards: number) => `${cards} network cards`,
+      typed: (cards: number) => cards,
     },
   ].filter((k) => k.offers.length > 0);
   if (kinds.length === 0) return null;

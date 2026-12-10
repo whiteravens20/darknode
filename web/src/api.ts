@@ -371,13 +371,15 @@ export interface RunState {
    */
   /**
    * upgrades are the parts the shop sells bigger than the gateway's own:
-   * processors in MHz, memory and disks in MB, modems in Mbps.
+   * processors in MHz, memory and disks in MB, modems in Mbps, network
+   * cards by how many.
    */
   upgrades: {
     cpu: { size: number; price: number }[];
     ram: { size: number; price: number }[];
     disk: { size: number; price: number }[];
     modem: { size: number; price: number }[];
+    nic: { size: number; price: number }[];
   };
   /** gateway_at is where the run's gateway stands on the world map. */
   gateway_at: { x: number; y: number };
