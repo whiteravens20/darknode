@@ -390,9 +390,10 @@ function Contents({
     refusal: Refusal;
   } | null>(null);
   // The first line of the answer is the file's own path; the rest is what is
-  // in it, or why it cannot be read, and for a record its fields.
+  // in it, or why it cannot be read — a table in it with its heading — and
+  // for a record its fields.
   const text = paragraphs(
-    preview.lines.filter((l) => l.kind !== 'head' && l.kind !== 'field' && l.kind !== 'total'),
+    preview.lines.slice(1).filter((l) => l.kind !== 'field' && l.kind !== 'total'),
   );
   const fields = preview.lines.filter((l) => l.kind === 'field').map(field);
   const totals = preview.lines.filter((l) => l.kind === 'total').map(field);
@@ -425,9 +426,20 @@ function Contents({
           {line.text}
         </p>
       ))}
-      <pre className="text-xs whitespace-pre-wrap text-neutral-200">
+      <pre className="overflow-x-auto text-xs whitespace-pre-wrap text-neutral-200">
         {text.map((line, i) => (
-          <span key={i} className={line.kind === 'error' ? 'text-rose-400' : ''}>
+          <span
+            key={i}
+            className={
+              line.kind === 'error'
+                ? 'text-rose-400'
+                : line.kind === 'head'
+                  ? 'whitespace-pre font-semibold text-emerald-300'
+                  : line.kind === 'row'
+                    ? 'whitespace-pre'
+                    : ''
+            }
+          >
             {line.text}
             {'\n'}
           </span>

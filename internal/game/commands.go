@@ -27,6 +27,9 @@ const (
 	// KindTotal is what a record's fields come to, which a panel shows under
 	// them and nobody edits: a transcript's average of the marks.
 	KindTotal = "total"
+	// KindRow is a row of a table, under its heading: a panel keeps it on a
+	// line of its own, as the terminal does.
+	KindRow = "row"
 )
 
 // Line is one line of a command's output.

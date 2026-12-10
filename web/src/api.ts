@@ -15,9 +15,10 @@ export interface Line {
   /**
    * field is a field of a record, which a panel can offer to change; total is
    * what a record's fields come to — a transcript's average of the marks —
-   * shown under them and never changed.
+   * shown under them and never changed; row is a row of a table, kept on a
+   * line of its own.
    */
-  kind?: '' | 'head' | 'dim' | 'ok' | 'error' | 'field' | 'total';
+  kind?: '' | 'head' | 'dim' | 'ok' | 'error' | 'field' | 'total' | 'row';
 }
 
 /**

@@ -49,8 +49,8 @@ func columns(rows [][]string, right ...int) []string {
 	return out
 }
 
-// tableLines is a table with a heading row of the kind given and plain rows
-// under it, laid out by columns.
+// tableLines is a table with a heading row of the kind given and rows under
+// it, each of KindRow, laid out by columns.
 func tableLines(heading []string, headingKind string, rows [][]string, right ...int) []Line {
 	text := columns(append([][]string{heading}, rows...), right...)
 	lines := make([]Line, 0, len(text))
@@ -59,7 +59,7 @@ func tableLines(heading []string, headingKind string, rows [][]string, right ...
 			lines = append(lines, Line{Text: t, Kind: headingKind})
 			continue
 		}
-		lines = append(lines, Line{Text: t})
+		lines = append(lines, Line{Text: t, Kind: KindRow})
 	}
 	return lines
 }
