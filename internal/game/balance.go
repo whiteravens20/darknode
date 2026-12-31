@@ -146,3 +146,22 @@ const (
 	BookedPayCut  = 15
 	PrisonEntries = 3
 )
+
+// World events. One begins every EventEvery of the game's clock, up to
+// EventSpread later than its half day does, so that nobody can set a watch by
+// them; eventLasts says how long each kind goes on.
+const (
+	EventEvery  = 12 * time.Hour
+	EventSpread = 6 * time.Hour
+)
+
+// eventLasts is how long each kind of world event goes on, on the game's
+// clock.
+var eventLasts = map[string]time.Duration{
+	EventUpdate:     12 * time.Hour,
+	EventMonitoring: 12 * time.Hour,
+	EventRelay:      8 * time.Hour,
+	EventBounty:     24 * time.Hour,
+	EventWar:        24 * time.Hour,
+	EventManhunt:    12 * time.Hour,
+}
