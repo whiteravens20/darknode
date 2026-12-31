@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import type {
   AlertDelta,
   ConnectionDelta,
+  NewsDelta,
   RunDelta,
   Snapshot,
   ProbeDelta,
@@ -75,6 +76,12 @@ export function useStream(signedIn: boolean, onEnded: () => void) {
       const delta = read<WorldDelta>(event);
       if (!inOrder(delta.seq)) return again();
       setSnapshot((s) => (s ? { ...s, world_time: delta.world_time } : s));
+    });
+
+    source.addEventListener('news', (event) => {
+      const delta = read<NewsDelta>(event);
+      if (!inOrder(delta.seq)) return again();
+      setSnapshot((s) => (s ? { ...s, news: delta.news } : s));
     });
 
     source.addEventListener('connection', (event) => {

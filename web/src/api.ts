@@ -33,6 +33,8 @@ export interface Snapshot {
   seq: number;
   account: { username: string };
   world_time: string;
+  /** news is what is going on in the world, the same for every player. */
+  news: News;
   run: RunState | null;
   /** ended is how the last run ended, while there is no run to play. */
   ended: EndedState | null;
@@ -61,6 +63,61 @@ export interface RunDelta {
 export interface WorldDelta {
   seq: number;
   world_time: string;
+}
+
+/** NewsDelta is the news after something in it changed. */
+export interface NewsDelta {
+  seq: number;
+  news: News;
+}
+
+/** News is what is going on in the world and what has been, the same for every player. */
+export interface News {
+  /** now is what is going on, what ends first at the top. */
+  now: WorldEvent[];
+  /** earlier is what has been, the newest first. */
+  earlier: Headline[];
+}
+
+/** EventKind is the kind of something going on in the world. */
+export type EventKind =
+  'SECURITY_UPDATE' | 'MONITORING_DOWN' | 'RELAY_DOWN' | 'BOUNTY' | 'FACTION_WAR' | 'MANHUNT';
+
+/** WorldEvent is something going on in the world: what it is, what it changes, and until when. */
+export interface WorldEvent {
+  id: number;
+  kind: EventKind;
+  title: string;
+  text: string;
+  /** until is when it ends, on the game's clock. */
+  until: string;
+  /** server is the server somebody pays for root on, whose address is in the news; null otherwise. */
+  server: ServerRef | null;
+}
+
+/** Headline is a line of the news about what has been. */
+export interface Headline {
+  at: string;
+  text: string;
+}
+
+/** RunNews is what the news means for the run. */
+export interface RunNews {
+  /** notes say what something going on is to the run, where there is anything to say. */
+  notes: { event: number; text: string; kind: Line['kind'] }[];
+  /** guards are the organisations on their guard against the run, and how much longer, in the game's time. */
+  guards: { org: string; text: string; left: string }[];
+}
+
+/**
+ * Mark is something going on at a server the run knows: the few words the map
+ * writes beside its name, and the whole of it. A GUARD is its organisation on
+ * its guard against the run.
+ */
+export interface Mark {
+  kind: EventKind | 'GUARD';
+  label: string;
+  text: string;
 }
 
 /** TraceDelta is the live trace, or null once none runs. */
@@ -117,6 +174,8 @@ export interface KnownServer extends ServerRef {
   y: number;
   /** down is how long it is down yet, in the game's time; absent while it is up. */
   down?: string;
+  /** marks are what is going on there now, out of the ordinary; absent for nothing. */
+  marks?: Mark[];
 }
 
 /**
@@ -401,6 +460,8 @@ export interface RunState {
   factions: Faction[];
   /** faction_kept is how many offers on the board the hostile factions keep from the run. */
   faction_kept: number;
+  /** news is what the news means for the run. */
+  news: RunNews;
 }
 
 /**
