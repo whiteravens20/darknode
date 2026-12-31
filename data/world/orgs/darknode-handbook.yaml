@@ -33,6 +33,7 @@ servers:
             /help/record.txt       your own record, and what it costs
             /help/work.txt         contracts, money, and what you owe
             /help/factions.txt     your name, and the four factions
+            /help/news.txt         what goes on in the world meanwhile
 
           Nothing in this game is decided by your screen. Every timer, every
           roll and every outcome is the server's; the page only shows you what
@@ -59,9 +60,10 @@ servers:
           gives you names, not addresses. `lookup <text>` turns a name you
           already have an address for back into that address, and nothing more.
 
-          New addresses come two ways: a contract names the machine it wants
-          something from, and the files on machines you break into mention
-          others. There is no list of everything.
+          New addresses come three ways: a contract names the machine it
+          wants something from, the files on machines you break into mention
+          others, and the news gives the address of a server somebody pays
+          for root on. There is no list of everything.
       - path: /help/breaking-in.txt
         size_mb: 1
         content: |
@@ -152,7 +154,8 @@ servers:
 
           Two things buy you time: more relays, because each one is ground the
           trace has to cover, and a masked monitor, because a monitor makes it
-          more than half again as fast.
+          more than half again as fast. What goes on in the world can cost you
+          some of it, or give you more: /help/news.txt.
 
           On a server anybody watches — one with a monitor, or security five
           and above — the administrator answers as the trace comes in. At
@@ -218,12 +221,18 @@ servers:
           Leaving does not settle it. An organisation that finds your lines in
           its log reads them and works the route back, one operator at a time.
           It moves only while you are playing: your own time is the clock it
-          runs on, and nobody tells you it has begun — unless you keep an
+          runs on, and nobody tells you where it is — unless you keep an
           Informant, which names whoever is looking, and in its second version
           how far back along your route they have come.
 
+          Something loud is noticed whatever the log says: a copy taken, a
+          file or a record destroyed or changed, money moved. It is in the
+          news then, without your name, and the organisation is on its guard
+          against you: for a day of play a trace on you there runs a quarter
+          faster. Something loud done again starts the day over.
+
           Where it gets to decides what it costs you. If it loses the trail at
-          a log you cleared, nothing happens at all. If it works its way back
+          a log you cleared, nothing more happens. If it works its way back
           along your relays, a fine arrives. If it gets to the last hop before
           your gateway, they come for your gear and take a program. If it
           reaches the gateway, they have you: for a small server the police
@@ -441,7 +450,9 @@ servers:
           Underground; against a university, three with Academic; against a
           bank, two with Corporate and two with Government. A client who
           belongs to a faction thinks five better of you for work done, and
-          an entry on your record costs you five with Government.
+          an entry on your record costs you five with Government. While two
+          factions are at war, what a contract does to your standing with
+          either counts twice: `news` says when.
 
           A hostile faction gives you no work from MEDIUM up: its clients'
           harder offers are kept from the board, and `missions` says so. Its
@@ -460,3 +471,45 @@ servers:
           On the state's own servers a hostile government runs the trace 30%
           faster and notices a break-in sooner; a friendly one runs it 20%
           slower and notices later, an allied one 40% slower.
+      - path: /help/news.txt
+        size_mb: 1
+        content: |
+          WHAT GOES ON IN THE WORLD
+
+          The world does not wait for you. About twice in every day of the
+          game's clock something happens in it that is the same for every
+          agent, and changes the rules while it lasts, half a day or a whole
+          one. That clock runs whether you play or not. `news` says what is
+          going on, until when, and what has been.
+
+          Security update. An organisation strengthens its servers: a trace
+          there runs, and a program there works, as if they were one level
+          stronger. What your programs reach stays the same. Wait it out, or
+          be quick.
+
+          Monitoring down. An organisation's monitors watch nothing: a trace
+          there runs as with the monitor masked. If there is something hard
+          you have been putting off, this is the time.
+
+          Relay down. An operator's relay answers nobody. Build your route
+          around it or wait for it; a connection already going through it
+          holds.
+
+          Bounty. Somebody pays for root on a server, what a contract there
+          would pay, in clean money. The address is in the news. Every agent
+          who is root there while the offer stands is paid, once; root you
+          held before counts when you log in.
+
+          Faction war. Two factions fight: what a contract does to your
+          standing with either counts twice.
+
+          Manhunt. The government pays for tips about the agents it is
+          hostile to: a trace on one of them runs 30% faster, wherever they
+          are. On the state's own servers it does that already.
+
+          A trace or a program already running when something begins or ends
+          goes on as it started.
+
+          Break-ins are news as well, the loud ones: where, and what was
+          done there. The news never says whose doing it was. Clear your logs
+          and do nothing loud, and there is nothing to write about.
