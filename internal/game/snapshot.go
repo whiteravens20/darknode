@@ -20,7 +20,9 @@ type Snapshot struct {
 	Seq       uint64      `json:"seq"`
 	Account   AccountView `json:"account"`
 	WorldTime time.Time   `json:"world_time"`
-	Run       *RunView    `json:"run"`
+	// News is what is going on in the world, the same for every player.
+	News NewsView `json:"news"`
+	Run  *RunView `json:"run"`
 	// Ended is how the last run ended, while there is no run to play: what a
 	// player who comes back to a run that is over is shown, until they start
 	// another. Null while a run is under way, and before the first one.
@@ -110,6 +112,8 @@ type RunView struct {
 	// how many offers on the board the hostile ones keep from it.
 	Factions    []FactionView `json:"factions"`
 	FactionKept int           `json:"faction_kept"`
+	// News is what the news means for the run.
+	News RunNewsView `json:"news"`
 }
 
 // MapPoint is a place on the world map, each coordinate from 0 to 100.
@@ -173,6 +177,8 @@ type KnownView struct {
 	// Down is how long the server is down yet, in the game's time, or empty
 	// while it is up.
 	Down string `json:"down,omitempty"`
+	// Marks are what is going on at the server now, out of the ordinary.
+	Marks []MarkView `json:"marks,omitempty"`
 	// server is the server's id, for the terminal's own use.
 	server string
 }
@@ -211,8 +217,9 @@ func (p *ProbeView) layersText() string {
 
 // knownViews are the servers the run has the address of. The `servers` list
 // is written from the same views, so the terminal and the panel never tell a
-// server differently.
+// server differently. down is how long each server that is down is down yet.
 func (e *Env) knownViews(r *store.Run, down map[string]int64) []KnownView {
+	events := e.events()
 	out := make([]KnownView, 0, len(r.Known))
 	for _, k := range r.Known {
 		s, ok := e.World.ServerByID(k.Server)
@@ -222,6 +229,7 @@ func (e *Env) knownViews(r *store.Run, down map[string]int64) []KnownView {
 		v := KnownView{
 			IP: s.IP.String(), Name: s.Name, Root: holdsRoot(r, s.ID), Public: s.Type().Public(),
 			X: s.Location.X, Y: s.Location.Y, server: s.ID,
+			Marks: marksOf(events, r, s, k.Probed),
 		}
 		if k.Probed {
 			v.Probe = probeView(s)
@@ -387,6 +395,11 @@ func (e *Env) Snapshot(ctx context.Context, p Player) (Snapshot, error) {
 		Account:   AccountView{Username: p.Username},
 		WorldTime: e.Clock.Now(e.Now()).UTC(),
 	}
+	news, err := e.newsView(ctx)
+	if err != nil {
+		return s, err
+	}
+	s.News = news
 	run, err := e.RunState(ctx, p)
 	if err != nil {
 		return s, err
@@ -442,6 +455,7 @@ func (e *Env) RunState(ctx context.Context, p Player) (*RunView, error) {
 		return nil, err
 	}
 	v.Known = e.knownViews(r, down)
+	v.News = e.runNews(r)
 	if v.Money, err = e.moneyView(ctx, r); err != nil {
 		return nil, err
 	}

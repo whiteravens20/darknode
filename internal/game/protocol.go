@@ -25,6 +25,9 @@ const (
 	DeltaAlert = "alert"
 	// DeltaWorld is the shared clock, sent to everyone as it moves.
 	DeltaWorld = "world"
+	// DeltaNews is the news, the same for everyone, after something in it
+	// changed.
+	DeltaNews = "news"
 	// DeltaResync tells a browser to open the stream again, because the
 	// server could not say what changed.
 	DeltaResync = "resync"

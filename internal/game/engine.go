@@ -71,6 +71,10 @@ type Engine struct {
 	// worldMinute is the world minute last broadcast, so the clock is sent
 	// when it changes and not a dozen times a second.
 	worldMinute time.Time
+	// happening are the numbers of the world events going on when the loop
+	// last looked, so that one beginning or ending is noticed; nil before
+	// the first look.
+	happening map[int64]bool
 }
 
 // liveRun is what the loop keeps for one player: the time counted, and the
@@ -160,6 +164,7 @@ func (e *Engine) Run(ctx context.Context) {
 	e.worldMinute = e.env.Clock.Now(e.env.Now()).Truncate(time.Minute)
 	e.worldDay = gameDay(e.env.Clock.Now(e.env.Now()))
 	e.mu.Unlock()
+	e.eventsTurned(e.env.Now())
 
 	ticker := time.NewTicker(Tick)
 	defer ticker.Stop()
@@ -314,6 +319,9 @@ func (e *Engine) tick(ctx context.Context, dt time.Duration, now time.Time) {
 	// have moved.
 	for _, account := range e.dayTurned(now) {
 		e.refresh(ctx, account)
+	}
+	if begun, changed := e.eventsTurned(now); changed {
+		e.worldMoved(ctx, begun)
 	}
 	for _, b := range busted {
 		if b.server != nil {
@@ -877,7 +885,8 @@ func (e *Engine) ArmTrace(account int64, run *store.Run) {
 	r.meter = hasTool(run, traceTool)
 	r.trace = newTrace(r.conn, stanceOf(events, r.conn.Target), run.Gateway.Security,
 		func(server string) bool { return holdsRoot(run, server) }, now)
-	// How the government sees the agent sets the pace as well.
+	// Who the agent is to the government and to the organisation sets the
+	// pace as well.
 	r.trace.rate *= tracePace(events, run, r.conn.Target)
 	view := r.trace.view(r.meter)
 	target := r.conn.Target.Name
@@ -1026,6 +1035,18 @@ func (e *Engine) dayTurned(now time.Time) []int64 {
 	if first {
 		return nil
 	}
+	return e.onlineLocked()
+}
+
+// online are the players online.
+func (e *Engine) online() []int64 {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.onlineLocked()
+}
+
+// onlineLocked is online for a caller that holds the lock.
+func (e *Engine) onlineLocked() []int64 {
 	var online []int64
 	for account, r := range e.live {
 		if r.streams > 0 {

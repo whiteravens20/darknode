@@ -28,6 +28,9 @@ const (
 	// Reconstruct is what a competent organisation needs to rebuild the one
 	// hop a first-version wiper left a mark of.
 	Reconstruct = 60
+	// LoudAct is how heavy what was done has to be for an organisation to
+	// notice it by itself, whatever its log says.
+	LoudAct = 2
 	// FineFlat and FinePart make up a fine, and FineCap limits it. A first
 	// penalty must not put a starting player straight into a spiral of debt.
 	FineFlat = 200
@@ -100,6 +103,19 @@ func severityOf(action string, sensitive bool) int {
 	return 0
 }
 
+// weightOf is what everything done on a server comes to: on the state's own,
+// twice what it would anywhere else.
+func weightOf(target *world.Server, lines []store.LogEntry) int {
+	points := 0
+	for _, line := range lines {
+		points += line.Severity
+	}
+	if federal(target.Type()) {
+		points *= 2
+	}
+	return points
+}
+
 // OpenInvestigation starts the walk a break-in deserves, if it deserves one.
 // What the player left in the target's log is what the organisation has to go
 // on: with every line cleared there is nothing to begin from, unless what was
@@ -118,9 +134,8 @@ func (e *Env) OpenInvestigation(ctx context.Context, run *store.Run, target *wor
 		return false, err
 	}
 
-	points, standing, wipedWithV1 := 0, false, false
+	points, standing, wipedWithV1 := weightOf(target, lines), false, false
 	for _, line := range lines {
-		points += line.Severity
 		switch {
 		case !line.Wiped():
 			standing = true
@@ -128,14 +143,10 @@ func (e *Env) OpenInvestigation(ctx context.Context, run *store.Run, target *wor
 			wipedWithV1 = true
 		}
 	}
-	if federal(target.Type()) {
-		points *= 2
-	}
 	// A cleared log and a quiet visit leave nothing to notice. A loud act is
 	// noticed by its own result — a file gone is a file gone — but then the
 	// organisation has no line to follow and the walk stalls at the target.
-	loud := points >= 2
-	if !standing && !loud {
+	if !standing && points < LoudAct {
 		return false, nil
 	}
 
@@ -202,6 +213,8 @@ type investigationOutcome struct {
 	// by is the server whose log the walk set out from, and reached the
 	// node of the route it has come to: what a penalty says it is for.
 	by, reached string
+	// news is what the organisation noticed, when it was loud and new.
+	news *store.Headline
 }
 
 // StepInvestigation moves one walk one node further and says what came of it.
@@ -230,6 +243,12 @@ func (e *Env) StepInvestigation(ctx context.Context, in *store.Investigation, ru
 	// visit left on this server is that visit's to answer for, in a walk of
 	// its own.
 	lines = slices.DeleteFunc(lines, func(l store.LogEntry) bool { return l.ID > in.LastLine })
+	// The first step is the organisation noticing, trail or no trail.
+	if in.Position == 0 {
+		if out.news, err = e.notice(ctx, in, run, target, lines); err != nil {
+			return out, err
+		}
+	}
 	trail, onlyV1 := false, len(lines) > 0
 	for _, line := range lines {
 		if !line.Wiped() {
@@ -388,6 +407,21 @@ func (e *Engine) advanceInvestigations(ctx context.Context) {
 func (e *Engine) applyOutcome(ctx context.Context, in store.Investigation, run *store.Run, out investigationOutcome) {
 	changed := false
 
+	if out.news != nil {
+		// The walk that noticed it is written down already, so the run is
+		// one the organisation is on its guard against from here on.
+		changed = true
+		if err := e.env.Store.AddHeadline(ctx, *out.news, out.news.At.Add(-NewsKept)); err != nil {
+			e.log.Error("write a headline", "investigation", in.ID, "err", err)
+		} else {
+			e.publishNews(ctx)
+		}
+		if s, ok := e.env.World.ServerByID(in.Target); ok {
+			e.out.Publish(in.AccountID, DeltaAlert, AlertDelta{
+				Text: guardText(s.Org) + " It is in the news, without your name.", Kind: KindError,
+			})
+		}
+	}
 	if out.fine > 0 {
 		left, err := e.env.Store.Fine(ctx, run.ID, out.fine)
 		if err != nil {

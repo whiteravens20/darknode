@@ -129,6 +129,7 @@ func init() {
 		{name: "missions", usage: "missions", summary: "the contracts on the board and yours", needRun: true, run: (*Env).missions},
 		{name: "mission", usage: "mission …", summary: "accept, submit or abandon a contract, or buy its evidence again", needRun: true, run: (*Env).missionCmd},
 		{name: "factions", usage: "factions", summary: "how the four factions see you, and what it does", needRun: true, run: (*Env).factionsCmd},
+		{name: "news", usage: "news", summary: "what is going on in the world, and what has been", run: (*Env).newsCmd},
 		{name: "tools", usage: "tools", summary: "the programs on your gateway", needRun: true, run: (*Env).tools},
 		{name: "gateway", usage: "gateway [rm <path> [address]]", summary: "the files on your gateway, and deleting one", needRun: true, run: (*Env).gateway},
 		{name: "bank", usage: "bank [hack <account> <amount> [<client's account>]]", summary: "your accounts, or money taken out of somebody else's", needRun: true, run: (*Env).bank},
@@ -346,6 +347,9 @@ func (e *Env) servers(ctx context.Context, c cmd) (Result, error) {
 		}
 		if k.Down != "" {
 			known += fmt.Sprintf(" — down, back in %s, recovery in progress by sysadmin", k.Down)
+		}
+		for _, m := range k.Marks {
+			known += " — " + m.Label
 		}
 		rows = append(rows, []string{k.IP, k.Name, known})
 	}
@@ -640,6 +644,7 @@ func (e *Env) connect(ctx context.Context, c cmd) (Result, error) {
 	if len(conn.Route) > 0 {
 		lines = append(lines, Line{Text: "  " + routeText(serverViews(conn.Route)), Kind: KindDim})
 	}
+	lines = append(lines, e.marksAt(c.run, target)...)
 	if target.Type().Public() {
 		lines = append(lines, Line{
 			Text: "Connected. It is a public service: what it publishes is open to read, and nothing here traces you.",

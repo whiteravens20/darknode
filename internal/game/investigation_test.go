@@ -439,7 +439,7 @@ func TestNobodyInvestigatesThePracticeMachine(t *testing.T) {
 // TestAPenaltySaysWhatItIsFor: a fine names the server whose log the walk set
 // out from and the relay it followed the trail back to, with the money read
 // as money, below nothing included; taking the player's gear names the last
-// link before the gateway.
+// link before the gateway. That the organisation noticed comes before either.
 func TestAPenaltySaysWhatItIsFor(t *testing.T) {
 	env, _, accounts := engineEnv(t, "agent")
 	out := &recorder{}
@@ -466,12 +466,13 @@ func TestAPenaltySaysWhatItIsFor(t *testing.T) {
 			said = append(said, d.Text)
 		}
 	}
+	noticed := "Home Bank noticed what you did there, "
 	fine := "Home Bank followed the lines you left in its log back to " + first +
 		": a fine of $430. You have -$330 left."
 	gear := "Home Bank followed your trail to " + last +
 		", the last link before your gateway: they came for your gear and took "
-	if len(said) != 2 || said[0] != fine || !strings.HasPrefix(said[1], gear) {
-		t.Errorf("the penalties were told as %q,\nwant %q\nand %q…", said, fine, gear)
+	if len(said) != 3 || !strings.HasPrefix(said[0], noticed) || said[1] != fine || !strings.HasPrefix(said[2], gear) {
+		t.Errorf("the penalties were told as %q,\nwant %q…,\n%q\nand %q…", said, noticed, fine, gear)
 	}
 }
 
@@ -593,6 +594,17 @@ func TestAWatchedWalkIsNewsAtEveryStep(t *testing.T) {
 		})
 		if walk == nil {
 			t.Fatal("no walk was opened")
+		}
+		// It was noticed on another walk already, which was news then: this
+		// one finds nothing new.
+		earlier := *walk
+		id, err := env.Store.StartInvestigation(ctx, earlier)
+		if err != nil {
+			t.Fatal(err)
+		}
+		earlier.ID, earlier.State, earlier.Noticed = id, store.InvestigationStalled, &run.ExposureSeconds
+		if err := env.Store.SaveInvestigation(ctx, earlier); err != nil {
+			t.Fatal(err)
 		}
 		if watched {
 			if err := env.Store.InstallSoftware(ctx, run.ID, informantTool, 1); err != nil {

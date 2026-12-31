@@ -3,6 +3,7 @@
 package game
 
 import (
+	"fmt"
 	"math/rand/v2"
 	"slices"
 	"time"
@@ -281,12 +282,16 @@ func workOn(events []Event, s *world.Server, work float64) float64 {
 }
 
 // tracePace is how much faster than its own rate a trace on the run goes on a
-// server now: by how the government sees them on the state's own servers, and
-// by the tips it pays for anywhere else.
+// server now: by how the government sees them on the state's own servers, by
+// the tips it pays for anywhere else, and by the guard an organisation keeps
+// against somebody whose break-in it noticed.
 func tracePace(events []Event, run *store.Run, s *world.Server) float64 {
 	pace := statePace(run, s)
 	if hunted(events, run) && !s.Type().State() {
 		pace *= HuntedPace
+	}
+	if guardLeft(run, s.Org) > 0 {
+		pace *= GuardPace
 	}
 	return pace
 }
@@ -308,4 +313,64 @@ func atWar(events []Event, f world.Faction) bool {
 // stays online, at a moment of the game's clock.
 func (ev Event) left(now time.Time) int64 {
 	return int64((ev.End.Sub(now) + (WorldScale-1)*time.Second) / (WorldScale * time.Second))
+}
+
+// title names the kind of event it is.
+func (ev Event) title() string {
+	switch ev.Kind {
+	case EventUpdate:
+		return "Security update"
+	case EventMonitoring:
+		return "Monitoring down"
+	case EventRelay:
+		return "Relay down"
+	case EventBounty:
+		return "Bounty"
+	case EventWar:
+		return "Faction war"
+	case EventManhunt:
+		return "Manhunt"
+	}
+	return ev.Kind
+}
+
+// text says what is going on, and what it changes.
+func (ev Event) text() string {
+	switch ev.Kind {
+	case EventUpdate:
+		return fmt.Sprintf("%s is updating its security: traces there run, and programs there work, as if its servers were one level stronger.", ev.Org.Name)
+	case EventMonitoring:
+		return fmt.Sprintf("The monitoring at %s is down: a trace there runs as slowly as with the monitor masked.", ev.Org.Name)
+	case EventRelay:
+		return fmt.Sprintf("%s is down: no route goes through it, and nothing answers there.", ev.Server.Name)
+	case EventBounty:
+		return fmt.Sprintf("%s for root on %s, at %s: paid to every agent who is root there while the offer stands, once.",
+			dollars(ev.Reward), ev.Server.Name, ev.Server.IP)
+	case EventWar:
+		return fmt.Sprintf("%s and %s are at war: what a contract does to your standing with either counts twice.",
+			factionNames[ev.Between[0]], factionNames[ev.Between[1]])
+	case EventManhunt:
+		return fmt.Sprintf("The government pays for tips about the agents it is hostile to: a trace on one of them runs %.0f%% faster, on any server.",
+			(HuntedPace-1)*100)
+	}
+	return ev.Kind
+}
+
+// after says that it is over.
+func (ev Event) after() string {
+	switch ev.Kind {
+	case EventUpdate:
+		return fmt.Sprintf("%s has finished updating its security.", ev.Org.Name)
+	case EventMonitoring:
+		return fmt.Sprintf("The monitoring at %s is back.", ev.Org.Name)
+	case EventRelay:
+		return fmt.Sprintf("%s is back up.", ev.Server.Name)
+	case EventBounty:
+		return fmt.Sprintf("The offer of %s for root on %s has closed.", dollars(ev.Reward), ev.Server.Name)
+	case EventWar:
+		return fmt.Sprintf("%s and %s have made peace.", factionNames[ev.Between[0]], factionNames[ev.Between[1]])
+	case EventManhunt:
+		return "The government has stopped paying for tips."
+	}
+	return ev.Kind
 }

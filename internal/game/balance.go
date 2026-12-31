@@ -157,6 +157,15 @@ const (
 	// agent the government pays for tips about. On the state's own servers a
 	// hostile government has set the pace already.
 	HuntedPace = 1.3
+	// GuardPace is how much faster a trace runs on an agent where an
+	// organisation is on its guard against them, which it is for GuardLasts,
+	// in seconds of play, once it has noticed something loud they did.
+	GuardPace  = 1.25
+	GuardLasts = 24 * GameHour
+	// NewsKept is how far back the news goes on the game's clock, and
+	// NewsShown how much of it there is to read at most.
+	NewsKept  = 3 * 24 * time.Hour
+	NewsShown = 20
 )
 
 // eventLasts is how long each kind of world event goes on, on the game's

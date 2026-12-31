@@ -152,7 +152,11 @@ func (e *Engine) probeDone(ctx context.Context, p probedServer) {
 		}
 		return
 	}
-	for _, line := range probeLines(p.server) {
+	// What is going on there is told as to somebody who has probed it.
+	for i := range run.Known {
+		run.Known[i].Probed = run.Known[i].Probed || run.Known[i].Server == p.server.ID
+	}
+	for _, line := range append(probeLines(p.server), e.env.marksAt(run, p.server)...) {
 		e.out.Publish(p.account, DeltaAlert, AlertDelta{Text: line.Text, Kind: line.Kind})
 	}
 	e.publishRun(ctx, p.account)
