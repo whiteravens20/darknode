@@ -297,10 +297,15 @@ func (e *Engine) StartWipe(account int64, run *store.Run, sw *world.Software, ve
 // so a faster processor always helps, and nothing else does: the version of
 // the program does not enter it.
 func ToolTime(layer Layer, security, cpuMHz, parallel int) time.Duration {
+	return workTime(layerWork(layer, security), cpuMHz, parallel)
+}
+
+// workTime is how long a piece of work takes at the share of the processor it
+// gets.
+func workTime(work float64, cpuMHz, parallel int) time.Duration {
 	if cpuMHz <= 0 || parallel < 1 {
 		return 0
 	}
-	work := layerWork(layer, security)
 	seconds := work / (float64(cpuMHz) / float64(parallel))
 	return time.Duration(seconds * float64(time.Second))
 }
@@ -339,6 +344,7 @@ func (e *Engine) StartTool(account int64, run *store.Run, sw *world.Software, ve
 	if v.RAMMB > g.RAMMB {
 		return nil, ErrNotEnoughRAM
 	}
+	events := e.env.events()
 
 	e.mu.Lock()
 	r := e.live[account]
@@ -370,7 +376,7 @@ func (e *Engine) StartTool(account int64, run *store.Run, sw *world.Software, ve
 	}
 	tool := &running{
 		Software: sw.ID, Version: version, Name: sw.Name, Layer: layer,
-		work: layerWork(layer, conn.Target.Security),
+		work: workOn(events, conn.Target, layerWork(layer, conn.Target.Security)),
 	}
 	conn.tools = append(conn.tools, tool)
 	conn.reported = e.env.Now()

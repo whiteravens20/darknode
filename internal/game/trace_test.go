@@ -40,7 +40,7 @@ func traceAgainst(target *world.Server, bounces, gatewaySecurity int, spoofed bo
 	if spoofed {
 		conn.open[LayerMonitor] = true
 	}
-	return newTrace(conn, gatewaySecurity, func(string) bool { return false }, time.Time{})
+	return newTrace(conn, stanceOf(nil, conn.Target), gatewaySecurity, func(string) bool { return false }, time.Time{})
 }
 
 // TestTraceCostAndTimeMatchTheBalanceTables pins every row of the three
@@ -96,8 +96,8 @@ func TestARootedRelayHoldsTheTraceBackLonger(t *testing.T) {
 	target := server("ARC", world.TypeCorporate, 4, false, true, true)
 	conn := &Connection{Target: target, Route: relays(1), open: map[Layer]bool{}}
 
-	plain := newTrace(conn, 1, func(string) bool { return false }, time.Time{})
-	rooted := newTrace(conn, 1, func(string) bool { return true }, time.Time{})
+	plain := newTrace(conn, stanceOf(nil, conn.Target), 1, func(string) bool { return false }, time.Time{})
+	rooted := newTrace(conn, stanceOf(nil, conn.Target), 1, func(string) bool { return true }, time.Time{})
 	if want := plain.total + CostRelay*Resist(world.TypeISP)*(RootResist-1); math.Abs(rooted.total-want) > 0.01 {
 		t.Errorf("a rooted relay makes the trace cost %.2f, want %.2f", rooted.total, want)
 	}

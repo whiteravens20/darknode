@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/whiteravens20/darknode/internal/store"
 	"github.com/whiteravens20/darknode/internal/world"
@@ -85,6 +84,7 @@ var (
 // to work, as a program would be, sharing the processor with what else is
 // at work.
 func (e *Engine) StartKill(account int64, run *store.Run, service string) (*running, error) {
+	events := e.env.events()
 	e.mu.Lock()
 	r := e.live[account]
 	if r == nil || r.conn == nil {
@@ -108,7 +108,7 @@ func (e *Engine) StartKill(account int64, run *store.Run, service string) (*runn
 	}
 	tool := &running{
 		Software: "kill:" + service, Name: "kill " + service,
-		work: killWork(conn.Target.Security), kill: service,
+		work: workOn(events, conn.Target, killWork(conn.Target.Security)), kill: service,
 	}
 	conn.tools = append(conn.tools, tool)
 	conn.reported = e.env.Now()
@@ -249,8 +249,9 @@ func (e *Engine) killDone(ctx context.Context, f finishedTool) {
 	}
 }
 
-// downNow is how long each server the run took down is down yet, in seconds
-// of play; a server that is up is not in it.
+// downNow is how long each server that is down for the run is down yet, in
+// seconds of play for somebody who stays online: one it took down itself, or
+// a relay that is down for everybody. A server that is up is not in it.
 func (e *Env) downNow(ctx context.Context, run *store.Run) (map[string]int64, error) {
 	list, err := e.Store.Shutdowns(ctx, run.ID)
 	if err != nil {
@@ -262,13 +263,24 @@ func (e *Env) downNow(ctx context.Context, run *store.Run) (map[string]int64, er
 			out[d.Server] = left
 		}
 	}
+	now := e.Clock.Now(e.Now())
+	for _, ev := range e.events() {
+		if ev.Kind == EventRelay {
+			out[ev.Server.ID] = max(out[ev.Server.ID], ev.left(now))
+		}
+	}
 	return out, nil
 }
 
 // downAnswer is what a server that is down answers: nothing, which says
-// enough.
-func downAnswer(s *world.Server, left int64) Result {
-	return errorResult(fmt.Sprintf("Nothing answers at %s: %s is down, back in %s of play.", s.IP, s.Name, FormatGameDuration(left)))
+// enough. One the run took down comes back in time played; a relay that is
+// down for everybody comes back whether anybody plays or not.
+func (e *Env) downAnswer(s *world.Server, left int64) Result {
+	counted := " of play"
+	if _, ok := about(e.events(), EventRelay, s); ok {
+		counted = ""
+	}
+	return errorResult(fmt.Sprintf("Nothing answers at %s: %s is down, back in %s%s.", s.IP, s.Name, FormatGameDuration(left), counted))
 }
 
 // takingDown says why the services of the server the player is on are not
@@ -327,7 +339,7 @@ func (e *Env) kill(_ context.Context, c cmd) (Result, error) {
 	}
 	service := strings.ToLower(c.args[0])
 	target := c.conn.Target
-	_, err = live.StartKill(c.p.AccountID, c.run, service)
+	started, err := live.StartKill(c.p.AccountID, c.run, service)
 	switch {
 	case errors.Is(err, ErrNoService):
 		return errorResult(fmt.Sprintf("%s runs no %q. `services` lists what it runs.", target.Name, c.args[0])), nil
@@ -349,10 +361,9 @@ func (e *Env) kill(_ context.Context, c cmd) (Result, error) {
 	if conn := live.Connection(c.p.AccountID); conn != nil {
 		running = len(conn.tools)
 	}
-	seconds := killWork(target.Security) / (float64(c.conn.cpuMHz) / float64(running))
 	return Result{Lines: []Line{{
 		Text: fmt.Sprintf("Stopping %s on %s — about %s.", service, target.Name,
-			roundSeconds(time.Duration(seconds*float64(time.Second)))),
+			roundSeconds(workTime(started.work, c.conn.cpuMHz, running))),
 		Kind: KindOK,
 	}}}, nil
 }

@@ -81,9 +81,10 @@ var targetMoves = map[world.ServerType]map[world.Faction]int{
 	world.TypeBank:             {world.FactionCorporate: -2, world.FactionGovernment: -2},
 }
 
-// contractMoves is what a contract done does to how each faction sees the
-// agent: by the kind of server it was against, and by its client's faction.
-// A faction whose two moves cancel out is left out.
+// contractMoves is what a contract done now does to how each faction sees the
+// agent: by the kind of server it was against, and by its client's faction,
+// twice over for a faction at war. A faction whose two moves cancel out is
+// left out.
 func (e *Env) contractMoves(m store.Mission) map[string]int {
 	moves := map[string]int{}
 	if s, ok := e.World.ServerByID(m.Target); ok {
@@ -95,7 +96,33 @@ func (e *Env) contractMoves(m store.Mission) map[string]int {
 		moves[string(f)] += ClientRegard
 	}
 	maps.DeleteFunc(moves, func(_ string, move int) bool { return move == 0 })
+	events := e.events()
+	for f := range moves {
+		if atWar(events, world.Faction(f)) {
+			moves[f] *= 2
+		}
+	}
 	return moves
+}
+
+// warText says which of the moves a contract made counted twice, for the
+// factions at war now; empty when none did.
+func (e *Env) warText(moves map[string]int) string {
+	events := e.events()
+	var names []string
+	for _, f := range factionOrder {
+		if moves[string(f)] != 0 && atWar(events, f) {
+			names = append(names, factionNames[f])
+		}
+	}
+	if len(names) == 0 {
+		return ""
+	}
+	verb := "is"
+	if len(names) > 1 {
+		verb = "are"
+	}
+	return fmt.Sprintf("  %s %s at war, so that counted twice.", joinNames(names), verb)
 }
 
 // clientFaction is the faction of the organisation a client is, or none for
@@ -229,13 +256,20 @@ type FactionView struct {
 }
 
 // factionViews are the four factions as they see the run, in the order the
-// game names them.
-func factionViews(run *store.Run) []FactionView {
+// game names them, with what is going on in the world.
+func factionViews(events []Event, run *store.Run) []FactionView {
 	out := make([]FactionView, 0, len(factionOrder))
 	for _, f := range factionOrder {
 		view := viewOf(run, f)
 		r := relationOf(view)
-		out = append(out, FactionView{Name: factionNames[f], Standing: view, Relation: r.String(), Does: does(run, f, r)})
+		doing := does(run, f, r)
+		if atWar(events, f) {
+			if doing != "" {
+				doing += "; "
+			}
+			doing += "at war, so a contract counts twice with it"
+		}
+		out = append(out, FactionView{Name: factionNames[f], Standing: view, Relation: r.String(), Does: doing})
 	}
 	return out
 }
@@ -280,7 +314,7 @@ func does(run *store.Run, f world.Faction, r relation) string {
 // what it does to them now.
 func (e *Env) factionsCmd(_ context.Context, c cmd) (Result, error) {
 	var rows [][]string
-	for _, v := range factionViews(c.run) {
+	for _, v := range factionViews(e.events(), c.run) {
 		standing := fmt.Sprintf("%+d", v.Standing)
 		if v.Standing == 0 {
 			standing = "0"

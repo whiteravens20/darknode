@@ -47,12 +47,7 @@ func serve(ctx context.Context, args []string, getenv func(string) string) error
 		return fmt.Errorf("read the instance clock: %w", err)
 	}
 
-	env := &game.Env{
-		Store: db,
-		World: w,
-		Clock: game.Clock{Epoch: w.Epoch, Launched: launched},
-		Now:   time.Now,
-	}
+	env := game.NewEnv(db, w, launched, time.Now)
 
 	// One password hash holds its memory cost until it finishes, so the
 	// number that may run at once is tied to the machine, not to requests.

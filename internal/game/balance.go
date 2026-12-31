@@ -153,6 +153,10 @@ const (
 const (
 	EventEvery  = 12 * time.Hour
 	EventSpread = 6 * time.Hour
+	// HuntedPace is how much faster than its own rate a trace runs on an
+	// agent the government pays for tips about. On the state's own servers a
+	// hostile government has set the pace already.
+	HuntedPace = 1.3
 )
 
 // eventLasts is how long each kind of world event goes on, on the game's

@@ -1477,6 +1477,9 @@ func (e *Env) missionSubmit(ctx context.Context, c cmd, m store.Mission, number 
 		money(m.Reward), m.Client, m.ReputationGain), Kind: KindOK}}
 	if moved := movesText(c.run, moves); moved != "" {
 		lines = append(lines, Line{Text: moved, Kind: KindDim})
+		if war := e.warText(moves); war != "" {
+			lines = append(lines, Line{Text: war, Kind: KindDim})
+		}
 	}
 	return Result{Changed: true, Lines: lines}, nil
 }

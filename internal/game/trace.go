@@ -122,10 +122,10 @@ type trace struct {
 }
 
 // newTrace works out the cost and the rate of a trace against this
-// connection, as they stand the moment it starts. A monitor already masked
-// stays masked for the whole trace, which is what makes masking it first
-// worth doing.
-func newTrace(c *Connection, gatewaySecurity int, rooted func(string) bool, now time.Time) *trace {
+// connection, as they stand the moment it starts, the target standing as it
+// does now. A monitor already masked stays masked for the whole trace, which
+// is what makes masking it first worth doing.
+func newTrace(c *Connection, target stance, gatewaySecurity int, rooted func(string) bool, now time.Time) *trace {
 	t := &trace{target: c.Target, started: now, reported: now}
 
 	t.hops = append(t.hops, hop{id: c.Target.ID, name: c.Target.Name, cost: CostTarget})
@@ -148,11 +148,11 @@ func newTrace(c *Connection, gatewaySecurity int, rooted func(string) bool, now 
 	}
 
 	monitor := 1.0
-	if c.Target.Monitor && !c.open[LayerMonitor] {
+	if target.watched && !c.open[LayerMonitor] {
 		monitor = MonitorRate
 	}
-	t.rate = float64(c.Target.Security) / SecDiv * monitor
-	t.admin = c.Target.Monitor || c.Target.Security >= AdminMinSecurity
+	t.rate = float64(target.security) / SecDiv * monitor
+	t.admin = target.watched || c.Target.Security >= AdminMinSecurity
 	return t
 }
 

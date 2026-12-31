@@ -7,6 +7,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/whiteravens20/darknode/internal/store"
 	"github.com/whiteravens20/darknode/internal/world"
 )
 
@@ -231,4 +232,80 @@ func (s *Schedule) round(n int64) []string {
 	dice := rand.New(rand.NewPCG(s.seed, turnDice+uint64(n)))
 	dice.Shuffle(len(order), func(i, j int) { order[i], order[j] = order[j], order[i] })
 	return order
+}
+
+// events is what is going on in the world now, the oldest first.
+func (e *Env) events() []Event {
+	if e.Schedule == nil {
+		return nil
+	}
+	return e.Schedule.At(e.Clock.Now(e.Now()))
+}
+
+// about is the event of a kind that is about a server now: its organisation's
+// update or failed monitoring, its own outage, or a bounty on it.
+func about(events []Event, kind string, s *world.Server) (Event, bool) {
+	for _, ev := range events {
+		if ev.Kind == kind && (ev.Server == s || (ev.Org != nil && ev.Org == s.Org)) {
+			return ev, true
+		}
+	}
+	return Event{}, false
+}
+
+// stance is how a server stands now, as far as the pace of what goes on there
+// is concerned: its security with what an update adds, and whether a monitor
+// watches it. The programs' reach, and what a catch there comes to, go by the
+// security the catalogue gives it.
+type stance struct {
+	security int
+	watched  bool
+}
+
+func stanceOf(events []Event, s *world.Server) stance {
+	st := stance{security: s.Security, watched: s.Monitor}
+	if _, ok := about(events, EventUpdate, s); ok {
+		st.security++
+	}
+	if _, ok := about(events, EventMonitoring, s); ok {
+		st.watched = false
+	}
+	return st
+}
+
+// workOn is the processor time a piece of work on a server needs now, from
+// what it needs at the server's own security: while its organisation updates
+// that, as much more as one level more adds to breaking a password there.
+func workOn(events []Event, s *world.Server, work float64) float64 {
+	return work * float64(stanceOf(events, s).security) / float64(s.Security)
+}
+
+// tracePace is how much faster than its own rate a trace on the run goes on a
+// server now: by how the government sees them on the state's own servers, and
+// by the tips it pays for anywhere else.
+func tracePace(events []Event, run *store.Run, s *world.Server) float64 {
+	pace := statePace(run, s)
+	if hunted(events, run) && !s.Type().State() {
+		pace *= HuntedPace
+	}
+	return pace
+}
+
+// hunted reports whether the government is paying for tips about the run now.
+func hunted(events []Event, run *store.Run) bool {
+	return relationOf(viewOf(run, world.FactionGovernment)) == hostile &&
+		slices.ContainsFunc(events, func(ev Event) bool { return ev.Kind == EventManhunt })
+}
+
+// atWar reports whether a faction is at war now.
+func atWar(events []Event, f world.Faction) bool {
+	return slices.ContainsFunc(events, func(ev Event) bool {
+		return ev.Kind == EventWar && slices.Contains(ev.Between[:], f)
+	})
+}
+
+// left is how long an event goes on yet, in seconds of play for somebody who
+// stays online, at a moment of the game's clock.
+func (ev Event) left(now time.Time) int64 {
+	return int64((ev.End.Sub(now) + (WorldScale-1)*time.Second) / (WorldScale * time.Second))
 }

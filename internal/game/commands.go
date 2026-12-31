@@ -500,7 +500,7 @@ func (e *Env) probe(ctx context.Context, c cmd) (Result, error) {
 		return out, nil
 	}
 	if left := down[s.ID]; left > 0 {
-		return downAnswer(s, left), nil
+		return e.downAnswer(s, left), nil
 	}
 	if err := live.StartProbe(c.p.AccountID, c.run.ID, []*world.Server{s}); errors.Is(err, ErrProbeBusy) {
 		return e.probeBusy(live, c.p.AccountID), nil
@@ -609,7 +609,7 @@ func (e *Env) connect(ctx context.Context, c cmd) (Result, error) {
 	}
 	for _, s := range append(live.Route(c.p.AccountID), target) {
 		if left := down[s.ID]; left > 0 {
-			return downAnswer(s, left), nil
+			return e.downAnswer(s, left), nil
 		}
 	}
 	conn, err := live.Connect(c.p.AccountID, target, c.run)
@@ -1070,7 +1070,7 @@ func (e *Env) runTool(ctx context.Context, c cmd) (Result, error) {
 		return errorResult(fmt.Sprintf("Your connection was cut, and %s with it.", sw.Name)), nil
 	}
 	running := len(conn.tools)
-	left := ToolTime(toolLayer[sw.ID], conn.Target.Security, run.Gateway.CPUMHz, running)
+	left := workTime(tool.work, run.Gateway.CPUMHz, running)
 	lines := []Line{{
 		Text: fmt.Sprintf("%s v%d running against %s — about %s.",
 			sw.Name, tool.Version, conn.Target.Name, roundSeconds(left)),

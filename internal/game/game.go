@@ -19,6 +19,9 @@ type Env struct {
 	Store *store.Store
 	World *world.World
 	Clock Clock
+	// Schedule is what happens in the world, and when. A world without one
+	// is quiet.
+	Schedule *Schedule
 	// Now returns the real time; tests replace it.
 	Now func() time.Time
 	// Engine is the simulation loop, which holds everything that is live:
@@ -33,6 +36,13 @@ type Env struct {
 	// are spread over a fixed set of locks, which costs nothing per account;
 	// two players who share one only wait out each other's few milliseconds.
 	turns [64]sync.Mutex
+}
+
+// NewEnv is the game played in a world, by the clock of an instance first
+// started at the given moment, with everything that happens in it by itself.
+func NewEnv(s *store.Store, w *world.World, launched time.Time, now func() time.Time) *Env {
+	clock := Clock{Epoch: w.Epoch, Launched: launched}
+	return &Env{Store: s, World: w, Clock: clock, Schedule: NewSchedule(w, clock), Now: now}
 }
 
 // turn is the lock a player's commands take.

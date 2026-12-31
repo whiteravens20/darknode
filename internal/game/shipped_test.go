@@ -389,7 +389,7 @@ func bandModem(security int) int {
 // an administrator cuts it, on a server anybody watches, or until the trace
 // reaches the gateway.
 func window(c *Connection) time.Duration {
-	tr := newTrace(c, StartGateway.Security, func(string) bool { return false }, time.Time{})
+	tr := newTrace(c, stanceOf(nil, c.Target), StartGateway.Security, func(string) bool { return false }, time.Time{})
 	if tr.admin {
 		return time.Duration(float64(tr.TraceTime()) * AdminKicks)
 	}

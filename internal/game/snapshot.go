@@ -429,7 +429,7 @@ func (e *Env) RunState(ctx context.Context, p Player) (*RunView, error) {
 		Shop:      e.shopViews(r),
 		Upgrades:  e.upgradeViews(r),
 		GatewayAt: e.gatewayAt(r.ID),
-		Factions:  factionViews(r),
+		Factions:  factionViews(e.events(), r),
 	}
 	if v.GatewayFiles, err = e.gatewayFileViews(ctx, r); err != nil {
 		return nil, err
