@@ -265,6 +265,8 @@ func (e *Engine) tick(ctx context.Context, dt time.Duration, now time.Time) {
 		// The log is the player's to read now, and the servers its lines
 		// came from are noted.
 		e.noteFromLog(ctx, f.account, f.server)
+		// Somebody may be paying for exactly this.
+		e.payBounty(ctx, f.account, f.runID, f.server)
 		// The servers the run knows say where it holds root, so the whole run
 		// goes out again, not only the connection.
 		e.publishRun(ctx, f.account)
@@ -1057,11 +1059,11 @@ func (e *Engine) onlineLocked() []int64 {
 	return online
 }
 
-// refresh deals the player's board again and sends them their run, for a
+// refresh brings the player's run up to date and sends it to them, for a
 // change that time made rather than a command.
 func (e *Engine) refresh(ctx context.Context, account int64) {
-	if err := e.env.RefreshBoard(ctx, account); err != nil && ctx.Err() == nil {
-		e.log.Error("deal the board again", "account", account, "err", err)
+	if err := e.env.CatchUp(ctx, account); err != nil && ctx.Err() == nil {
+		e.log.Error("bring a run up to date", "account", account, "err", err)
 	}
 	e.publishRun(ctx, account)
 }

@@ -156,7 +156,11 @@ func (e *Engine) probeDone(ctx context.Context, p probedServer) {
 	for i := range run.Known {
 		run.Known[i].Probed = run.Known[i].Probed || run.Known[i].Server == p.server.ID
 	}
-	for _, line := range append(probeLines(p.server), e.env.marksAt(run, p.server)...) {
+	going, err := e.env.marksAt(ctx, run, p.server)
+	if err != nil && ctx.Err() == nil {
+		e.log.Error("read what is going on at a probed server", "run", p.runID, "server", p.server.ID, "err", err)
+	}
+	for _, line := range append(probeLines(p.server), going...) {
 		e.out.Publish(p.account, DeltaAlert, AlertDelta{Text: line.Text, Kind: line.Kind})
 	}
 	e.publishRun(ctx, p.account)

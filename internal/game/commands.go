@@ -336,8 +336,12 @@ func (e *Env) servers(ctx context.Context, c cmd) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
+	paid, err := e.bountiesPaid(ctx, c.run)
+	if err != nil {
+		return Result{}, err
+	}
 	var rows [][]string
-	for _, k := range e.knownViews(c.run, down) {
+	for _, k := range e.knownViews(c.run, down, paid) {
 		known := "not probed"
 		if p := k.Probe; p != nil {
 			known = fmt.Sprintf("%s, security %d, %s", p.Type, p.Security, p.layersText())
@@ -644,7 +648,11 @@ func (e *Env) connect(ctx context.Context, c cmd) (Result, error) {
 	if len(conn.Route) > 0 {
 		lines = append(lines, Line{Text: "  " + routeText(serverViews(conn.Route)), Kind: KindDim})
 	}
-	lines = append(lines, e.marksAt(c.run, target)...)
+	going, err := e.marksAt(ctx, c.run, target)
+	if err != nil {
+		return Result{}, err
+	}
+	lines = append(lines, going...)
 	if target.Type().Public() {
 		lines = append(lines, Line{
 			Text: "Connected. It is a public service: what it publishes is open to read, and nothing here traces you.",
@@ -669,10 +677,19 @@ func (e *Env) connect(ctx context.Context, c cmd) (Result, error) {
 		if err != nil {
 			return Result{}, err
 		}
-		return Result{Changed: len(noted) > 0, Lines: append(append(lines,
+		lines = append(append(lines,
 			Line{Text: fmt.Sprintf("Connected. You hold root here still, %s of play left.",
 				FormatGameDuration(rootLeft(c.run, target.ID))), Kind: KindOK},
-			Line{Text: "  `ls` lists what is here.", Kind: KindDim}), noted...)}, nil
+			Line{Text: "  `ls` lists what is here.", Kind: KindDim}), noted...)
+		// Somebody may be paying for root here since it was won.
+		bounty, err := e.collectBounty(ctx, c.run.ID, target.ID)
+		if err != nil {
+			return Result{}, err
+		}
+		if bounty != "" {
+			lines = append(lines, Line{Text: bounty, Kind: KindOK})
+		}
+		return Result{Changed: len(noted) > 0 || bounty != "", Lines: lines}, nil
 	}
 	lines = append(lines,
 		Line{Text: fmt.Sprintf("Connected without root. In the way: %s.", probeView(target).layersText()), Kind: KindOK},

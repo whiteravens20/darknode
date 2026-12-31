@@ -217,8 +217,9 @@ func (p *ProbeView) layersText() string {
 
 // knownViews are the servers the run has the address of. The `servers` list
 // is written from the same views, so the terminal and the panel never tell a
-// server differently. down is how long each server that is down is down yet.
-func (e *Env) knownViews(r *store.Run, down map[string]int64) []KnownView {
+// server differently. down is how long each server that is down is down yet,
+// and paid the events whose bounty the run was paid.
+func (e *Env) knownViews(r *store.Run, down map[string]int64, paid map[int64]bool) []KnownView {
 	events := e.events()
 	out := make([]KnownView, 0, len(r.Known))
 	for _, k := range r.Known {
@@ -229,7 +230,7 @@ func (e *Env) knownViews(r *store.Run, down map[string]int64) []KnownView {
 		v := KnownView{
 			IP: s.IP.String(), Name: s.Name, Root: holdsRoot(r, s.ID), Public: s.Type().Public(),
 			X: s.Location.X, Y: s.Location.Y, server: s.ID,
-			Marks: marksOf(events, r, s, k.Probed),
+			Marks: marksOf(events, r, paid, s, k.Probed),
 		}
 		if k.Probed {
 			v.Probe = probeView(s)
@@ -454,8 +455,12 @@ func (e *Env) RunState(ctx context.Context, p Player) (*RunView, error) {
 	if err != nil {
 		return nil, err
 	}
-	v.Known = e.knownViews(r, down)
-	v.News = e.runNews(r)
+	paid, err := e.bountiesPaid(ctx, r)
+	if err != nil {
+		return nil, err
+	}
+	v.Known = e.knownViews(r, down, paid)
+	v.News = e.runNews(r, paid)
 	if v.Money, err = e.moneyView(ctx, r); err != nil {
 		return nil, err
 	}

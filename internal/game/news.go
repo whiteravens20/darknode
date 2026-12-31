@@ -45,6 +45,9 @@ type EventView struct {
 	Text  string `json:"text"`
 	// Until is when it ends, on the game's clock.
 	Until time.Time `json:"until"`
+	// Server is the server somebody pays for root on: its address is in the
+	// news. Null for anything else.
+	Server *ServerView `json:"server"`
 }
 
 // HeadlineView is a line of the news about what has been.
@@ -104,7 +107,12 @@ func (e *Env) newsView(ctx context.Context) (NewsView, error) {
 	now := e.Clock.Now(e.Now()).UTC()
 	v := NewsView{Now: []EventView{}, Earlier: []HeadlineView{}}
 	for _, ev := range e.goingOn() {
-		v.Now = append(v.Now, EventView{ID: ev.ID, Kind: ev.Kind, Title: ev.title(), Text: ev.text(), Until: ev.End})
+		view := EventView{ID: ev.ID, Kind: ev.Kind, Title: ev.title(), Text: ev.text(), Until: ev.End}
+		if ev.Kind == EventBounty {
+			server := serverView(ev.Server)
+			view.Server = &server
+		}
+		v.Now = append(v.Now, view)
 	}
 	since := now.Add(-NewsKept)
 	written, err := e.Store.Headlines(ctx, since, NewsShown)
@@ -133,12 +141,17 @@ func (e *Env) goingOn() []Event {
 	return events
 }
 
-// runNews is what the news means for the run.
-func (e *Env) runNews(run *store.Run) RunNewsView {
+// runNews is what the news means for the run, with the events whose bounty it
+// was paid.
+func (e *Env) runNews(run *store.Run, paid map[int64]bool) RunNewsView {
 	v := RunNewsView{Notes: []EventNoteView{}, Guards: []GuardView{}}
 	for _, ev := range e.goingOn() {
 		note := EventNoteView{Event: ev.ID}
 		switch {
+		case ev.Kind == EventBounty && paid[ev.ID]:
+			note.Text, note.Kind = "Paid to you.", KindOK
+		case ev.Kind == EventBounty && holdsRoot(run, ev.Server.ID):
+			note.Text, note.Kind = "You hold root there: connect to it to be paid.", KindOK
 		case ev.Kind == EventManhunt && hunted([]Event{ev}, run):
 			note.Text, note.Kind = "Government is hostile to you: you are one of them.", KindError
 		case ev.Kind == EventManhunt:
@@ -156,10 +169,19 @@ func (e *Env) runNews(run *store.Run) RunNewsView {
 	return v
 }
 
+// bountiesPaid are the events whose bounty the run was paid, read only while
+// there is one to be paid.
+func (e *Env) bountiesPaid(ctx context.Context, run *store.Run) (map[int64]bool, error) {
+	if !slices.ContainsFunc(e.events(), func(ev Event) bool { return ev.Kind == EventBounty }) {
+		return nil, nil
+	}
+	return e.Store.BountiesPaid(ctx, run.ID)
+}
+
 // marksOf is what is going on at a server the run knows. What a probe would
 // have to find out is left for it: until then the mark says what the news
 // does.
-func marksOf(events []Event, run *store.Run, s *world.Server, probed bool) []MarkView {
+func marksOf(events []Event, run *store.Run, paid map[int64]bool, s *world.Server, probed bool) []MarkView {
 	var out []MarkView
 	if ev, ok := about(events, EventUpdate, s); ok && !s.Type().Public() {
 		as := "as if it were one level stronger"
@@ -173,6 +195,10 @@ func marksOf(events []Event, run *store.Run, s *world.Server, probed bool) []Mar
 		out = append(out, MarkView{Kind: ev.Kind, Label: "monitoring down",
 			Text: fmt.Sprintf("The monitoring here is down until %s.", FormatWorldTime(ev.End))})
 	}
+	if ev, ok := about(events, EventBounty, s); ok && !paid[ev.ID] {
+		out = append(out, MarkView{Kind: ev.Kind, Label: dollars(ev.Reward),
+			Text: fmt.Sprintf("Somebody pays %s for root here, until %s.", dollars(ev.Reward), FormatWorldTime(ev.End))})
+	}
 	if left := guardLeft(run, s.Org); left > 0 {
 		out = append(out, MarkView{Kind: markGuard, Label: "on guard",
 			Text: fmt.Sprintf("On guard against you for %s of play yet: a trace here runs %.0f%% faster.", FormatGameDuration(left), (GuardPace-1)*100)})
@@ -182,13 +208,17 @@ func marksOf(events []Event, run *store.Run, s *world.Server, probed bool) []Mar
 
 // marksAt are the lines a player reads about what is going on at a server they
 // have just looked at.
-func (e *Env) marksAt(run *store.Run, s *world.Server) []Line {
+func (e *Env) marksAt(ctx context.Context, run *store.Run, s *world.Server) ([]Line, error) {
+	paid, err := e.bountiesPaid(ctx, run)
+	if err != nil {
+		return nil, err
+	}
 	probed := slices.ContainsFunc(run.Known, func(k store.Known) bool { return k.Server == s.ID && k.Probed })
 	var out []Line
-	for _, m := range marksOf(e.events(), run, s, probed) {
+	for _, m := range marksOf(e.events(), run, paid, s, probed) {
 		out = append(out, Line{Text: "  " + m.Text, Kind: KindDim})
 	}
-	return out
+	return out, nil
 }
 
 // guardLeft is how much longer an organisation is on its guard against the
@@ -226,7 +256,11 @@ func (e *Env) newsCmd(ctx context.Context, c cmd) (Result, error) {
 	}
 	var own RunNewsView
 	if run != nil {
-		own = e.runNews(run)
+		paid, err := e.bountiesPaid(ctx, run)
+		if err != nil {
+			return Result{}, err
+		}
+		own = e.runNews(run, paid)
 	}
 	now := e.Clock.Now(e.Now())
 	lines := []Line{{Text: "NOW", Kind: KindHead}}
@@ -272,6 +306,63 @@ func (e *Env) notice(ctx context.Context, in *store.Investigation, run *store.Ru
 	at := run.ExposureSeconds
 	in.Noticed = &at
 	return &store.Headline{At: e.Clock.Now(e.Now()).UTC(), Server: target.ID, Offence: offenceOf(fresh)}, nil
+}
+
+// noteNews gives the run the addresses that are in the news, which everybody
+// can read.
+func (e *Env) noteNews(ctx context.Context, run *store.Run) error {
+	for _, s := range e.inTheNews() {
+		if !run.Knows(s.ID) {
+			if err := e.Store.LearnServer(ctx, run.ID, s.ID); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// inTheNews are the servers whose addresses are in the news.
+func (e *Env) inTheNews() []*world.Server {
+	var out []*world.Server
+	for _, ev := range e.events() {
+		if ev.Kind == EventBounty {
+			out = append(out, ev.Server)
+		}
+	}
+	return out
+}
+
+// CatchUp brings the player's run up to what time has done to the world since
+// it last looked: the addresses in the news are noted, and the board is dealt
+// again.
+func (e *Env) CatchUp(ctx context.Context, account int64) error {
+	run, err := e.Store.ActiveRun(ctx, account)
+	if err != nil || run == nil {
+		return err
+	}
+	if err := e.noteNews(ctx, run); err != nil {
+		return err
+	}
+	return e.RefreshBoard(ctx, account)
+}
+
+// collectBounty pays the run what somebody offers for root on a server it is
+// root on now, unless it was paid already, and says so; nothing where nobody
+// offers anything.
+func (e *Env) collectBounty(ctx context.Context, runID int64, server string) (string, error) {
+	s, ok := e.World.ServerByID(server)
+	if !ok {
+		return "", nil
+	}
+	ev, ok := about(e.events(), EventBounty, s)
+	if !ok {
+		return "", nil
+	}
+	paid, err := e.Store.PayBounty(ctx, runID, ev.ID, ev.Reward, e.Now())
+	if err != nil || !paid {
+		return "", err
+	}
+	return fmt.Sprintf("Bounty: %s for root on %s is in your account.", dollars(ev.Reward), s.Name), nil
 }
 
 // publishNews sends the news to every browser.
@@ -336,6 +427,25 @@ func (e *Engine) worldMoved(ctx context.Context, begun []Event) {
 				Text: "Government is hostile to you: you are one of them.", Kind: KindError,
 			})
 		}
+		// Somebody at work there as root already is paid where they stand.
+		if conn := e.Connection(account); conn != nil && conn.Root {
+			e.payBounty(ctx, account, run.ID, conn.Target.ID)
+		}
 		e.refresh(ctx, account)
+	}
+}
+
+// payBounty pays the player what somebody offers for root on a server, and
+// tells them.
+func (e *Engine) payBounty(ctx context.Context, account, runID int64, server string) {
+	text, err := e.env.collectBounty(ctx, runID, server)
+	if err != nil {
+		if ctx.Err() == nil {
+			e.log.Error("pay a bounty", "run", runID, "server", server, "err", err)
+		}
+		return
+	}
+	if text != "" {
+		e.out.Publish(account, DeltaAlert, AlertDelta{Text: text, Kind: KindOK})
 	}
 }

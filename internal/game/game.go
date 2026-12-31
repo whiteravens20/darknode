@@ -6,6 +6,7 @@ package game
 
 import (
 	"context"
+	"slices"
 	"sync"
 	"time"
 
@@ -71,6 +72,12 @@ func (e *Env) StartRun(ctx context.Context, p Player) error {
 	}
 	for _, s := range e.World.Start.Links {
 		n.Known = append(n.Known, s.ID)
+	}
+	// The addresses in the news are anybody's to read, a new agent's too.
+	for _, s := range e.inTheNews() {
+		if !slices.Contains(n.Known, s.ID) {
+			n.Known = append(n.Known, s.ID)
+		}
 	}
 	_, err := e.Store.CreateRun(ctx, n)
 	return err

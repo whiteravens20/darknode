@@ -43,6 +43,168 @@ func broadcasts(out *recorder) []string {
 	return texts
 }
 
+// TestABountyIsPaidForRoot: somebody pays for root on a server. Its address is
+// in the news, so everybody online has it from the moment it begins; whoever
+// wins root there is paid the whole of it, in clean money and once, and so is
+// everybody else who does; one who holds root there from before is paid as
+// they log in. When the offer closes, root there is worth nothing more.
+func TestABountyIsPaidForRoot(t *testing.T) {
+	env, e, now, players, out := eventSetup(t, "one", "two")
+	ctx := context.Background()
+	one, two := players[0], players[1]
+	const annex = "Fort Holdings, Annex"
+	during(t, env, now, "", "")
+	e.tick(ctx, Tick, env.Now())
+	if _, ok := knownAs(t, env, one, annex); ok {
+		t.Fatal("the annex is known before anybody paid for it")
+	}
+
+	ev := during(t, env, now, EventBounty, "fort-annex")
+	e.tick(ctx, Tick, env.Now())
+	want := fmt.Sprintf("News: %s for root on %s, at 172.16.0.10: paid to every agent who is root there while the offer stands, once. Until %s.",
+		dollars(ev.Reward), annex, FormatWorldTime(ev.End))
+	if got := broadcasts(out); !slices.Contains(got, want) {
+		t.Errorf("everybody was told %q, want %q", got, want)
+	}
+	for _, p := range players {
+		k, ok := knownAs(t, env, p, annex)
+		if !ok {
+			t.Fatalf("%s does not know the address in the news", p.Username)
+		}
+		if len(k.Marks) != 1 || k.Marks[0].Kind != EventBounty || k.Marks[0].Label != dollars(ev.Reward) {
+			t.Errorf("the map marks the annex %+v for %s", k.Marks, p.Username)
+		}
+		if notes := stateOf(t, env, p).News.Notes; len(notes) != 0 {
+			t.Errorf("%s is told %+v of an offer they have nothing to do with yet", p.Username, notes)
+		}
+	}
+
+	// Won there and then.
+	before := clean(t, env, one)
+	say(t, env, one, ctx, "connect 172.16.0.10")
+	tickFor(env, e, now, Handshake+Tick)
+	say(t, env, one, ctx, "run firewall_bypass")
+	tickFor(env, e, now, ToolTime(LayerFirewall, 3, StartGateway.CPUMHz, 1)+2*Tick)
+	say(t, env, one, ctx, "run pass_breaker")
+	if got := clean(t, env, one); got != before {
+		t.Fatalf("paid %d before root was won", got-before)
+	}
+	tickFor(env, e, now, ToolTime(LayerPassword, 3, StartGateway.CPUMHz, 1)+2*Tick)
+	if got := clean(t, env, one); got != before+ev.Reward {
+		t.Errorf("root won paid %d, want %d", got-before, ev.Reward)
+	}
+	paidText := fmt.Sprintf("Bounty: %s for root on %s is in your account.", dollars(ev.Reward), annex)
+	if !alerted(out, one.AccountID, paidText) {
+		t.Errorf("the player was not told %q:\n%s", paidText, alertTexts(out, one.AccountID))
+	}
+	v := stateOf(t, env, one)
+	if len(v.News.Notes) != 1 || v.News.Notes[0] != (EventNoteView{Event: ev.ID, Text: "Paid to you.", Kind: KindOK}) {
+		t.Errorf("once paid the news tells them %+v", v.News.Notes)
+	}
+	if k, _ := knownAs(t, env, one, annex); len(k.Marks) != 0 {
+		t.Errorf("once paid the map still marks the annex %+v", k.Marks)
+	}
+	say(t, env, one, ctx, "disconnect")
+	if out := say(t, env, one, ctx, "connect 172.16.0.10"); strings.Contains(out, "Bounty:") || clean(t, env, one) != before+ev.Reward {
+		t.Errorf("logging in again paid again, to %d:\n%s", clean(t, env, one), out)
+	}
+
+	// Held from before: paid at the login.
+	rootOn(t, env, two, "fort-annex")
+	before = clean(t, env, two)
+	if notes := stateOf(t, env, two).News.Notes; len(notes) != 1 || notes[0].Text != "You hold root there: connect to it to be paid." {
+		t.Errorf("one who holds root there is told %+v", notes)
+	}
+	if out := say(t, env, two, ctx, "connect 172.16.0.10"); !strings.Contains(out, paidText) {
+		t.Errorf("logging in with root held says:\n%s", out)
+	}
+	if got := clean(t, env, two); got != before+ev.Reward {
+		t.Errorf("root held paid %d, want %d", got-before, ev.Reward)
+	}
+	say(t, env, two, ctx, "disconnect")
+
+	// The offer closed: root there pays nobody.
+	setWorld(env, now, ev.End)
+	if text, err := env.collectBounty(ctx, mustRun(t, env, two.AccountID).ID, "fort-annex"); err != nil || text != "" {
+		t.Errorf("after it closed: %q, %v", text, err)
+	}
+}
+
+// TestSomebodyAtWorkAsRootIsPaidWhereTheyStand: a bounty that begins while a
+// player is logged in as root on the server pays them there, without their
+// logging in again; one connected without root is paid nothing.
+func TestSomebodyAtWorkAsRootIsPaidWhereTheyStand(t *testing.T) {
+	env, e, now, players, _ := eventSetup(t, "root", "guest")
+	ctx := context.Background()
+	ev := during(t, env, now, EventBounty, "fort-annex")
+	setWorld(env, now, ev.Start.Add(-time.Hour))
+	if slices.ContainsFunc(env.events(), func(o Event) bool { return o.Kind == EventBounty }) {
+		t.Fatal("another bounty is on just before")
+	}
+	e.tick(ctx, Tick, env.Now())
+	for i, p := range players {
+		if err := env.Store.LearnServer(ctx, mustRun(t, env, p.AccountID).ID, "fort-annex"); err != nil {
+			t.Fatal(err)
+		}
+		if i == 0 {
+			rootOn(t, env, p, "fort-annex")
+		}
+		connectTo(t, env, e, now, p, "172.16.0.10")
+	}
+	setWorld(env, now, ev.Start)
+	e.tick(ctx, Tick, env.Now())
+	if got := clean(t, env, players[0]); got != StartBalance+ev.Reward {
+		t.Errorf("the one logged in as root has %d, want %d", got, StartBalance+ev.Reward)
+	}
+	if got := clean(t, env, players[1]); got != StartBalance {
+		t.Errorf("the one logged in as a guest has %d", got)
+	}
+}
+
+// TestTheAddressesInTheNewsAreEverybodys: an agent who starts while somebody
+// pays for root on a server has its address, and so has one who comes back in
+// that time; nobody has it when nobody pays.
+func TestTheAddressesInTheNewsAreEverybodys(t *testing.T) {
+	env, _, now, players, _ := eventSetup(t, "back")
+	ctx := context.Background()
+	start := func(name string) int64 {
+		t.Helper()
+		a, err := env.Store.CreateAccount(ctx, store.NewAccount{
+			Username: name, PasswordHash: "x", SessionHash: []byte(name), SessionStarted: *now, SessionExpires: now.Add(time.Hour),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := env.StartRun(ctx, Player{AccountID: a.ID, Username: name}); err != nil {
+			t.Fatal(err)
+		}
+		return a.ID
+	}
+	during(t, env, now, "", "")
+	if err := env.CatchUp(ctx, players[0].AccountID); err != nil {
+		t.Fatal(err)
+	}
+	if mustRun(t, env, start("early")).Knows("fort-annex") || mustRun(t, env, players[0].AccountID).Knows("fort-annex") {
+		t.Fatal("the annex is known although nobody pays for it")
+	}
+	during(t, env, now, EventBounty, "fort-annex")
+	if !mustRun(t, env, start("new")).Knows("fort-annex") {
+		t.Error("an agent who starts now does not have the address in the news")
+	}
+	if err := env.CatchUp(ctx, players[0].AccountID); err != nil {
+		t.Fatal(err)
+	}
+	if !mustRun(t, env, players[0].AccountID).Knows("fort-annex") {
+		t.Error("an agent who comes back does not have the address in the news")
+	}
+	// A server a new agent has anyway is not given twice.
+	during(t, env, now, EventBounty, "home-bank")
+	known := mustRun(t, env, start("another")).Known
+	if n := len(slices.DeleteFunc(slices.Clone(known), func(k store.Known) bool { return k.Server != "home-bank" })); n != 1 {
+		t.Errorf("a new agent has the bank's address %d times", n)
+	}
+}
+
 // visit leaves lines of what was done on a server in its log, through two
 // relays, opens the walk the visit deserves and lets it take its first step,
 // which is a fine at most.
@@ -467,6 +629,80 @@ func TestTheHuntedAreTold(t *testing.T) {
 	const text = "Government is hostile to you: you are one of them."
 	if alerted(out, players[0].AccountID, text) || !alerted(out, players[1].AccountID, text) {
 		t.Errorf("told the calm one:\n%s\nand the wanted one:\n%s", alertTexts(out, players[0].AccountID), alertTexts(out, players[1].AccountID))
+	}
+}
+
+// TestASnapshotCarriesTheNews: a browser that opens has the news with the rest
+// of the state, with no address in it but the one somebody pays for.
+func TestASnapshotCarriesTheNews(t *testing.T) {
+	env, _, now, players, _ := eventSetup(t)
+	ctx := context.Background()
+	for _, kind := range eventKinds {
+		during(t, env, now, kind, "")
+		snap, err := env.Snapshot(ctx, players[0])
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(snap.News.Now) != 1 || snap.News.Now[0].Kind != kind {
+			t.Fatalf("the snapshot says %+v is going on, want a %s", snap.News.Now, kind)
+		}
+		body, err := json.Marshal(snap.News)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, s := range env.World.Servers {
+			paidFor := kind == EventBounty && snap.News.Now[0].Server != nil && snap.News.Now[0].Server.IP == s.IP.String()
+			if strings.Contains(string(body), `"`+s.IP.String()+`"`) != paidFor {
+				t.Errorf("during a %s the news gives the address of %s, or not: %s", kind, s.Name, body)
+			}
+		}
+		if (snap.News.Now[0].Server != nil) != (kind == EventBounty) {
+			t.Errorf("a %s names the server %+v", kind, snap.News.Now[0].Server)
+		}
+	}
+}
+
+// TestWhatIsMarkedOnTheMap: the marks of a server say what is going on there,
+// and nothing a probe would have to find out: whether a server has a monitor,
+// or how strong it is.
+func TestWhatIsMarkedOnTheMap(t *testing.T) {
+	w := factionWorld(t)
+	fort, _ := w.ServerByID("fort-main")
+	annex, _ := w.ServerByID("fort-annex")
+	end := time.Date(2049, 5, 1, 18, 0, 0, 0, time.UTC)
+	update := Event{ID: 1, Kind: EventUpdate, Org: fort.Org, End: end}
+	down := Event{ID: 2, Kind: EventMonitoring, Org: fort.Org, End: end}
+	offer := Event{ID: 3, Kind: EventBounty, Server: annex, Reward: 2300, End: end}
+	run := &store.Run{ExposureSeconds: 1000}
+	guarded := &store.Run{ExposureSeconds: 1000, Noticed: map[string]int64{"fort-annex": 400}}
+	for name, c := range map[string]struct {
+		events []Event
+		run    *store.Run
+		paid   map[int64]bool
+		s      *world.Server
+		probed bool
+		want   []string
+	}{
+		"an update, not probed": {[]Event{update}, run, nil, fort, false,
+			[]string{"security +1: Security update until 2049-05-01 18:00: traces run and programs work as if it were one level stronger."}},
+		"an update, probed": {[]Event{update}, run, nil, fort, true,
+			[]string{"security +1: Security update until 2049-05-01 18:00: traces run and programs work as on security 3."}},
+		"monitoring down, not probed":           {[]Event{down}, run, nil, annex, false, []string{"monitoring down: The monitoring here is down until 2049-05-01 18:00."}},
+		"monitoring down, probed with one":      {[]Event{down}, run, nil, fort, true, []string{"monitoring down: The monitoring here is down until 2049-05-01 18:00."}},
+		"monitoring down, probed without one":   {[]Event{down}, run, nil, annex, true, nil},
+		"a bounty":                              {[]Event{offer}, run, nil, annex, false, []string{"$2,300: Somebody pays $2,300 for root here, until 2049-05-01 18:00."}},
+		"a bounty paid":                         {[]Event{offer}, run, map[int64]bool{3: true}, annex, false, nil},
+		"a bounty on another server of theirs":  {[]Event{offer}, run, nil, fort, false, nil},
+		"on guard, for what was done elsewhere": {nil, guarded, nil, fort, false, []string{"on guard: On guard against you for 0d 14h 00m of play yet: a trace here runs 25% faster."}},
+		"nothing":                               {nil, run, nil, fort, true, nil},
+	} {
+		var got []string
+		for _, m := range marksOf(c.events, c.run, c.paid, c.s, c.probed) {
+			got = append(got, m.Label+": "+m.Text)
+		}
+		if !slices.Equal(got, c.want) {
+			t.Errorf("%s: marked %q, want %q", name, got, c.want)
+		}
 	}
 }
 
