@@ -87,6 +87,9 @@ type Run struct {
 	// GiftTaken says the run has had the one research program the
 	// universities give an ally.
 	GiftTaken bool
+	// Noticed are the servers where something loud the run did was noticed,
+	// each with the run's online time the last time it was.
+	Noticed map[string]int64
 }
 
 // HeldRoot is root a run won on a server, and the online time its day counts
@@ -214,6 +217,24 @@ func (s *Store) ActiveRun(ctx context.Context, accountID int64) (*Run, error) {
 	r.Factions = make(map[string]int, len(factions))
 	for _, f := range factions {
 		r.Factions[f.faction] = f.value
+	}
+	type notice struct {
+		server string
+		at     int64
+	}
+	notices, err := collect(ctx, s, `SELECT target, max(noticed) FROM investigation
+		WHERE run_id = $1 AND noticed IS NOT NULL GROUP BY target`, r.ID,
+		func(row pgx.CollectableRow) (notice, error) {
+			var n notice
+			err := row.Scan(&n.server, &n.at)
+			return n, err
+		})
+	if err != nil {
+		return nil, err
+	}
+	r.Noticed = make(map[string]int64, len(notices))
+	for _, n := range notices {
+		r.Noticed[n.server] = n.at
 	}
 	return r, nil
 }
@@ -455,6 +476,10 @@ type Investigation struct {
 	// LastLine is the run's newest log line when the walk began. The walk
 	// reads no line written after it.
 	LastLine int64
+	// Noticed is the run's online time when the organisation noticed
+	// something loud in this visit, nil when it has not, or found nothing
+	// loud there.
+	Noticed *int64
 }
 
 // StartInvestigation writes down a walk that is about to begin, with the
@@ -475,7 +500,7 @@ func (s *Store) StartInvestigation(ctx context.Context, in Investigation) (int64
 func (s *Store) DueInvestigations(ctx context.Context) ([]Investigation, error) {
 	rows, err := s.pool.Query(ctx, `SELECT i.id, i.run_id, r.account_id, i.target, i.route,
 			i.severity, i.position, i.state, i.due, i.reconstructed, i.fined, i.seized, i.started_at,
-			i.last_line
+			i.last_line, i.noticed
 		FROM investigation i JOIN run r ON r.id = i.run_id
 		WHERE i.state = $1 AND r.active AND i.due <= r.exposure_seconds
 		ORDER BY i.id`, InvestigationRunning)
@@ -489,7 +514,7 @@ func (s *Store) DueInvestigations(ctx context.Context) ([]Investigation, error) 
 func (s *Store) InvestigationsOfRun(ctx context.Context, runID int64) ([]Investigation, error) {
 	return collect(ctx, s, `SELECT i.id, i.run_id, r.account_id, i.target, i.route,
 			i.severity, i.position, i.state, i.due, i.reconstructed, i.fined, i.seized, i.started_at,
-			i.last_line
+			i.last_line, i.noticed
 		FROM investigation i JOIN run r ON r.id = i.run_id
 		WHERE i.run_id = $1 ORDER BY i.id`, runID, scanInvestigation)
 }
@@ -498,16 +523,26 @@ func scanInvestigation(row pgx.CollectableRow) (Investigation, error) {
 	var in Investigation
 	err := row.Scan(&in.ID, &in.RunID, &in.AccountID, &in.Target, &in.Route, &in.Severity,
 		&in.Position, &in.State, &in.Due, &in.Reconstructed, &in.Fined, &in.Seized, &in.StartedAt,
-		&in.LastLine)
+		&in.LastLine, &in.Noticed)
 	return in, err
 }
 
 // SaveInvestigation writes back where a walk has got to.
 func (s *Store) SaveInvestigation(ctx context.Context, in Investigation) error {
 	_, err := s.pool.Exec(ctx, `UPDATE investigation
-		SET position = $2, state = $3, due = $4, reconstructed = $5, fined = $6, seized = $7
-		WHERE id = $1`, in.ID, in.Position, in.State, in.Due, in.Reconstructed, in.Fined, in.Seized)
+		SET position = $2, state = $3, due = $4, reconstructed = $5, fined = $6, seized = $7, noticed = $8
+		WHERE id = $1`, in.ID, in.Position, in.State, in.Due, in.Reconstructed, in.Fined, in.Seized, in.Noticed)
 	return err
+}
+
+// NoticedUpTo returns the last of the run's log lines a server's organisation
+// had to go on when it last noticed something loud there, or 0 when it never
+// has: what was done after that line has not been noticed yet.
+func (s *Store) NoticedUpTo(ctx context.Context, runID int64, server string) (int64, error) {
+	var line int64
+	err := s.pool.QueryRow(ctx, `SELECT COALESCE(max(last_line), 0) FROM investigation
+		WHERE run_id = $1 AND target = $2 AND noticed IS NOT NULL`, runID, server).Scan(&line)
+	return line, err
 }
 
 // CloseWalks ends the walks still coming from a server that began at or after
